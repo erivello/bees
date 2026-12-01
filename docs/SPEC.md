@@ -1,0 +1,233 @@
+# Bees — Specifica
+
+Simulatore 3D di apicoltura nel browser. L'utente è un apicoltore che, in un apiario, apre un'arnia Dadant-Blatt realistica, estrae i telaini e osserva favi, api operaie, fuchi e regina.
+
+> Questo documento è la fonte di verità per tutti gli agenti che lavorano al progetto. Ogni scelta qui sotto è stata **decisa dall'utente**; se durante l'implementazione emerge un caso non coperto, va chiesto, non inventato. Le scelte marcate *(tecnica)* sono dettagli implementativi decisi in fase di progettazione e modificabili con motivazione nella PR.
+
+---
+
+## 1. Ambito
+
+### 1.1 In ambito
+- **Simulatore didattico** di ispezione: niente punteggi, missioni a tempo o game over (1.3)
+- **Arnia Dadant-Blatt** completa, con misure reali e componenti separabili (3)
+- **Telaini** estraibili con **favo realistico** generato dallo stato della colonia (4)
+- **Api** operaie, fuchi e **regina**, animate e con comportamenti (5)
+- **Interazione** con attrezzi (leva, affumicatore, spazzola), mani guantate visibili (6)
+- **Prima persona** nell'apiario e **vista ravvicinata** per l'ispezione (6.1)
+- **Apiario** in campagna con **stagioni e meteo** scelti dall'utente (7)
+- **Audio** spaziale e interfaccia in italiano (8)
+- **Desktop e mobile/tablet** nel browser (2)
+
+### 1.2 Fuori ambito — esplicitamente esclusi
+| Funzione | Note |
+|---|---|
+| VR / WebXR | Solo schermo, mouse e touch |
+| Punture, game over, punteggi | Il nervosismo delle api è solo un feedback visivo e sonoro (5.4) |
+| Tempo che scorre da solo | La stagione si sceglie a mano (7.2) |
+| Simulazione della colonia giorno per giorno | Lo stato dipende dalla stagione scelta, non dalla storia delle azioni (4.1) |
+| Malattie, sciamatura, raccolto del miele | Evoluzioni future |
+| Più arnie apribili | Nell'apiario ce ne sono altre, ma solo una si apre (7.1) |
+| Lingue diverse dall'italiano | Stringhe comunque centralizzate (8.2) |
+| Backend, account, salvataggi | Sito statico |
+
+---
+
+## 2. Piattaforma e stack
+
+| Parte | Tecnologia |
+|---|---|
+| Linguaggio | TypeScript |
+| Rendering | **Three.js** (senza framework UI 3D come React Three Fiber) |
+| Build | **Vite** |
+| Modelli 3D | **Script Python per Blender** eseguiti in headless, esportati in GLB (9) |
+| Test | Vitest *(tecnica)*; Playwright per i controlli nel browser *(tecnica)* |
+| Deploy | Sito statico su **GitHub Pages** (Cloudflare Pages come alternativa compatibile) (11.3) |
+| Dispositivi | Browser desktop e mobile/tablet |
+
+### 2.1 Struttura del repo *(tecnica)*
+```
+bees/
+├── src/
+│   ├── core/            # renderer, loop, input, caricamento asset, i18n
+│   ├── domain/          # logica pura: misure, colonia, favi, comportamenti (testata)
+│   └── features/        # hive, frame, comb, bees, inspection, tools, environment, audio, ui
+├── blender/             # script Python che generano i modelli
+├── public/models/       # GLB generati e committati
+├── shared/dimensions.json  # misure Dadant-Blatt lette da Blender e da TypeScript
+├── docs/
+│   ├── SPEC.md
+│   └── adr/
+└── .github/workflows/
+```
+
+---
+
+## 3. L'arnia Dadant-Blatt
+
+### 3.1 Componenti
+Dal basso verso l'alto:
+
+| Componente | Presenza | Note |
+|---|---|---|
+| Fondo antivarroa a rete con cassettino | sempre | Il cassettino si sfila |
+| Predellino di volo | sempre | |
+| Riduttore di porticina | sempre | |
+| Nido da 10 telaini | sempre | |
+| Diaframma | **opzionale, assente di default** | |
+| Tavola divisoria | **opzionale, assente di default** | |
+| Nutritore a tasca | **opzionale, assente di default** | |
+| Griglia escludiregina | sempre | |
+| Melario con i suoi telaini | uno di default, aggiungibile e rimovibile (6.3) | |
+| Coprifavo | sempre | Con foro centrale |
+| Tetto in lamiera | sempre | |
+
+Ogni componente è un oggetto separato che si toglie e si rimette.
+
+### 3.2 Misure
+- Misure **reali** della Dadant-Blatt, in millimetri, raccolte in un unico file condiviso (`shared/dimensions.json`) letto sia dagli script Blender sia dal codice *(tecnica)*.
+- Valori di partenza da confermare con l'utente (vedi 12): telaino da nido 435 × 300 mm esterni (portafavo 470 mm), telaino da melario 435 × 160 mm, cella da operaia circa 5,4 mm, cella da fuco circa 6,4 mm, passo tra i telaini circa 37 mm.
+
+### 3.3 Aspetto
+Legno con venature e usura, propoli e cera sui bordi e sui portafavi, lamiera sul tetto.
+
+---
+
+## 4. Colonia e favi
+
+### 4.1 Stato della colonia
+- Lo stato della colonia (popolazione di operaie e fuchi, estensione e fase della covata, scorte di miele e polline, celle reali, glomere) è **derivato dal mese e dal meteo scelti** con una simulazione semplice.
+- Esempi: in primavera covata in espansione e presenza di fuchi; d'estate melario pieno; in inverno niente covata o quasi, api raccolte in glomere.
+- Lo stato si calcola con **funzioni pure e deterministiche**, con un seme casuale fisso per ogni combinazione di mese e meteo, così la stessa scelta produce sempre la stessa arnia *(tecnica)*.
+
+### 4.2 Contenuto dei favi
+- Celle esagonali su entrambe le facce, con questi contenuti: vuota, **uova**, **larve** (giovani e mature), **covata opercolata**, **covata maschile** (opercoli a cupola), **polline** (in diversi colori), **nettare**, **miele opercolato**, **celle reali**.
+- Distribuzione tipica: covata al centro dei telaini centrali, corona di polline attorno, miele nella parte alta e nei telaini laterali; covata maschile verso i bordi bassi.
+- I telaini da melario contengono miele e nettare, mai covata (la regina non passa l'escludiregina).
+
+---
+
+## 5. Api
+
+### 5.1 Tipi
+- **Operaie**, **fuchi**, una **regina** (più lunga, addome affusolato), con modelli realistici.
+- La regina può essere **marcata** con il colore dell'anno *(colore e presenza della marcatura: vedi 12)*.
+
+### 5.2 Quantità e livelli di dettaglio
+- **Migliaia** di api, in numero coerente con lo stato della colonia.
+- Modelli completi sul telaino in mano; versioni semplificate e istanziate altrove *(tecnica: soglie dei livelli di dettaglio decise in base alle misure di prestazioni)*.
+
+### 5.3 Comportamenti
+- Le api **camminano** sulla superficie del favo, con zampe e ali animate.
+- Entrano ed escono in volo dalla **porticina**.
+- La regina è circondata dalla **corte**: operaie rivolte verso di lei.
+- Quando si toglie il coprifavo, le api sui portafavi sono visibili e in movimento.
+
+### 5.4 Nervosismo
+- Senza fumo o con movimenti bruschi aumentano le api in volo e il volume del ronzio.
+- Il fumo dell'affumicatore le calma per un certo tempo.
+- **Niente punture** e nessuna conseguenza oltre al feedback visivo e sonoro.
+
+---
+
+## 6. Interazione
+
+### 6.1 Viste
+- **Prima persona** per muoversi nell'apiario: WASD + mouse su desktop, joystick virtuale e trascinamento su mobile.
+- **Vista ravvicinata** quando si lavora sull'arnia o si tiene un telaino.
+- Nelle prime fasi (11.4) si usa una **telecamera orbitale** attorno all'arnia; la prima persona arriva dopo.
+
+### 6.2 Attrezzi
+- **Leva**: stacca il coprifavo e i telaini incollati dalla propoli.
+- **Affumicatore**: fumo visibile, calma le api (5.4).
+- **Spazzola**: allontana le api da un telaino.
+- **Mani guantate** e manica della tuta visibili in prima persona.
+
+### 6.3 Operazioni sull'arnia e sui telaini
+- Togliere e rimettere tetto, coprifavo, melario, escludiregina e componenti opzionali.
+- Estrarre un telaino, **sollevarlo, ruotarlo, guardare entrambe le facce**, avvicinarsi.
+- **Identificare**: toccando una cella o un'ape compare cosa è (es. "larva di operaia", "fuco", "regina").
+- **Trovare la regina** tra le operaie.
+- **Spostare e riordinare** i telaini, aggiungere o togliere un melario.
+
+---
+
+## 7. Ambiente
+
+### 7.1 Apiario
+Prato in campagna, alberi, fiori, alcune arnie. **Una sola** è apribile; le altre sono decorative.
+
+### 7.2 Stagioni e meteo
+- **Selettore manuale** di mese e meteo (es. sole, nuvoloso, pioggia).
+- La scelta cambia luce, vegetazione, fioriture, meteo e lo **stato della colonia** (4.1).
+
+---
+
+## 8. Audio e interfaccia
+
+### 8.1 Audio
+Ronzio spaziale che cresce con il nervosismo, suoni dell'ambiente (vento, uccelli, pioggia), suoni degli attrezzi.
+
+### 8.2 Interfaccia
+- Testi **solo in italiano**, ma tutti in file di traduzione centralizzati, pronti per l'inglese *(tecnica: `src/core/i18n/it.json`)*.
+- Interfaccia minimale sopra la scena: selettore di mese e meteo, attrezzo in uso, scheda di identificazione.
+
+---
+
+## 9. Modelli 3D *(tecnica, salvo dove indicato)*
+- **Tutti** i modelli si generano da script Python per Blender (decisione dell'utente): arnia e componenti, telaini, api, regina, fuco, attrezzi, mani, elementi dell'ambiente.
+- Gli script girano in headless (`blender -b -P`) con un comando npm; i GLB vanno in `public/models/` e **sono committati**, così build e CI non richiedono Blender.
+- Le misure arrivano da `shared/dimensions.json` (3.2).
+- Convenzioni: unità in metri nel GLB, asse Y verso l'alto, nomi dei nodi stabili e documentati perché il codice li cerca per nome, compressione (es. Draco o meshopt) se utile per il mobile.
+- Il contenuto delle celle **non** è nel GLB: lo genera il codice a partire da 4.2.
+
+---
+
+## 10. Architettura del codice *(tecnica)*
+- Logica di dominio pura in `src/domain/` (misure, stato della colonia, generazione dei favi, regole di comportamento), senza dipendenze da Three.js, con test unitari.
+- Rendering e interazione in `src/features/<feature>`, servizi comuni in `src/core/`.
+- Celle, opercoli, larve e api disegnati con **istanziazione** (InstancedMesh o shader) per reggere migliaia di elementi.
+- Budget di prestazioni da fissare dopo le prime misure (vedi 12).
+
+---
+
+## 11. Qualità, processo e deploy
+
+### 11.1 Test
+- **Dominio**: misure, stato della colonia per mese e meteo, distribuzione dei contenuti dei favi (covata centrale, niente covata nel melario, determinismo del seme).
+- **Browser** *(tecnica)*: controlli automatici che la scena si carichi, che l'arnia si apra e che un telaino si possa ispezionare.
+- **Modelli**: gli script Blender esportano senza errori e i GLB contengono i nodi attesi.
+
+### 11.2 Flusso di lavoro e Git
+- Ogni fase del piano (11.4) diventa un **PRD** su GitHub (`/to-prd`), diviso in **ticket a fette verticali** (`/to-tickets`); le decisioni architetturali sono **ADR** in `docs/adr/` (`/to-adr`).
+- I ticket si sviluppano con **auto-dev** (sviluppo + revisione con `/dev-loop`), una PR per ticket, PR impilate per i ticket dipendenti. Il merge lo fa sempre l'utente. Dettagli in `AGENTS.md`.
+- CI su ogni PR: lint, formattazione, tipi, test, build.
+- Ogni PR ha una **revisione da un agente indipendente** rispetto a ticket, ADR e questa specifica.
+
+### 11.3 Deploy
+- A ogni merge su `main` la CI costruisce il sito e lo pubblica su **GitHub Pages** (`erivello.github.io/bees`).
+- Il build è statico e funziona anche su **Cloudflare Pages**, attivabile in seguito senza modifiche al codice.
+
+### 11.4 Piano di lavoro
+Ordine pensato per vedere presto l'arnia e un telaino ispezionabile. Le fasi 1–3 sono il **primo traguardo**.
+
+| Fase | Contenuto | Risultato visibile |
+|---|---|---|
+| 0 | Questa specifica | — |
+| 1 | Vite + TypeScript + Three.js, CI, deploy su Pages, `dimensions.json`, pipeline Blender, modelli dell'arnia, scena con telecamera orbitale, apertura dei componenti | Arnia Dadant online che si apre pezzo per pezzo |
+| 2 | Stato della colonia (primavera), generazione dei favi, telaini con celle istanziate, estrazione e ispezione del telaino | Telaino in mano con favo realistico |
+| 3 | Modelli di operaia, fuco e regina; api istanziate che camminano sul favo con livelli di dettaglio; corte della regina; identificazione; trova la regina | Telaino coperto di api con la regina |
+| 4 | Riordino dei telaini, melario aggiunto e tolto, componenti opzionali | Arnia gestibile come quella vera |
+| 5 | Prima persona, attrezzi (leva, affumicatore, spazzola), mani guantate | L'apicoltore lavora con le mani |
+| 6 | Apiario, selettore di mese e meteo, stato della colonia per stagione | La stessa arnia a marzo e a dicembre |
+| 7 | Nervosismo, volo dalla porticina, fumo, audio spaziale | Api che reagiscono a come si lavora |
+| 8 | Comandi touch, prestazioni su mobile | Simulatore usabile da tablet e telefono |
+
+---
+
+## 12. Punti aperti da verificare
+- **Misure Dadant-Blatt** (3.2): confermare con l'utente i valori reali delle sue arnie, compresa l'altezza del melario.
+- **Marcatura della regina** (5.1): marcata di default? Con il colore dell'anno in corso?
+- **Budget di prestazioni**: FPS minimi e dispositivi di riferimento per desktop e mobile.
+- **Numero di api**: popolazione per stagione e quante api per faccia di telaino, da tarare con l'utente.
+- **Cloudflare Pages**: decidere se usarlo al posto di, o insieme a, GitHub Pages.

@@ -1,0 +1,26 @@
+# Segreti
+.env
+.env.*
+!.env.example
+
+# Sistema ed editor
+.DS_Store
+.idea/
+.vscode/
+*.log
+
+# Node / web
+node_modules/
+dist/
+coverage/
+playwright-report/
+test-results/
+
+# Blender
+*.blend1
+__pycache__/
+
+# Claude Code e auto-dev: file locali
+.claude/settings.local.json
+.claude/worktrees/
+.auto-dev/
