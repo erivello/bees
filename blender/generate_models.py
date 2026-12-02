@@ -26,7 +26,7 @@ Brood frame — ``public/models/brood-frame.glb``:
 
 Screened bottom board — ``public/models/bottom-board.glb``:
   - ``BottomBoard``           root node of the bottom board
-  - ``BottomBoard_RimFront``  front rim
+  - ``BottomBoard_RimFront``  front rim with the entrance gap
   - ``BottomBoard_RimBack``   back rim
   - ``BottomBoard_RimLeft``   left rim
   - ``BottomBoard_RimRight``  right rim
@@ -78,28 +78,37 @@ def clear_scene():
     bpy.ops.wm.read_factory_settings(use_empty=True)
 
 
-def add_box(name, minimum, maximum, material):
-    min_x, min_y, min_z = minimum
-    max_x, max_y, max_z = maximum
+def add_boxes(name, boxes, material):
+    vertices = []
+    faces = []
 
-    vertices = [
-        (min_x, min_y, min_z),
-        (max_x, min_y, min_z),
-        (max_x, max_y, min_z),
-        (min_x, max_y, min_z),
-        (min_x, min_y, max_z),
-        (max_x, min_y, max_z),
-        (max_x, max_y, max_z),
-        (min_x, max_y, max_z),
-    ]
-    faces = [
-        (0, 1, 2, 3),
-        (4, 5, 6, 7),
-        (0, 1, 5, 4),
-        (1, 2, 6, 5),
-        (2, 3, 7, 6),
-        (3, 0, 4, 7),
-    ]
+    for minimum, maximum in boxes:
+        min_x, min_y, min_z = minimum
+        max_x, max_y, max_z = maximum
+        offset = len(vertices)
+
+        vertices.extend(
+            [
+                (min_x, min_y, min_z),
+                (max_x, min_y, min_z),
+                (max_x, max_y, min_z),
+                (min_x, max_y, min_z),
+                (min_x, min_y, max_z),
+                (max_x, min_y, max_z),
+                (max_x, max_y, max_z),
+                (min_x, max_y, max_z),
+            ]
+        )
+        faces.extend(
+            [
+                (offset + 0, offset + 1, offset + 2, offset + 3),
+                (offset + 4, offset + 5, offset + 6, offset + 7),
+                (offset + 0, offset + 1, offset + 5, offset + 4),
+                (offset + 1, offset + 2, offset + 6, offset + 5),
+                (offset + 2, offset + 3, offset + 7, offset + 6),
+                (offset + 3, offset + 0, offset + 4, offset + 7),
+            ]
+        )
 
     mesh = bpy.data.meshes.new(name)
     mesh.from_pydata(vertices, [], faces)
@@ -109,6 +118,10 @@ def add_box(name, minimum, maximum, material):
     obj.data.materials.append(material)
     bpy.context.collection.objects.link(obj)
     return obj
+
+
+def add_box(name, minimum, maximum, material):
+    return add_boxes(name, [(minimum, maximum)], material)
 
 
 def make_material(name, base_color, roughness, metallic=0.0):
@@ -243,7 +256,7 @@ def build_brood_frame(frame, box):
     return root, parts
 
 
-def build_bottom_board(board):
+def build_bottom_board(board, reducer):
     wood = make_wood_material()
     screen = make_screen_material()
 
@@ -252,18 +265,40 @@ def build_bottom_board(board):
     height = board["height"] * MM_TO_M
     rim_width = board["rimWidth"] * MM_TO_M
     screen_thickness = board["screenThickness"] * MM_TO_M
+    entrance_width = reducer["width"] * MM_TO_M
+    entrance_height = reducer["height"] * MM_TO_M
+
+    if entrance_width >= length:
+        raise ValueError("The entrance must be narrower than the bottom board.")
+    if entrance_height >= height:
+        raise ValueError("The entrance must be shorter than the bottom board rim.")
 
     half_length = length / 2
     half_width = width / 2
     inner_half_length = half_length - rim_width
     inner_half_width = half_width - rim_width
+    half_entrance_width = entrance_width / 2
+    entrance_bottom = height - entrance_height
     screen_bottom = height - screen_thickness
+    front_rim_back = -half_width + rim_width
 
     parts = [
-        add_box(
+        add_boxes(
             "BottomBoard_RimFront",
-            (-half_length, -half_width, 0.0),
-            (half_length, -half_width + rim_width, height),
+            [
+                (
+                    (-half_length, -half_width, 0.0),
+                    (half_length, front_rim_back, entrance_bottom),
+                ),
+                (
+                    (-half_length, -half_width, entrance_bottom),
+                    (-half_entrance_width, front_rim_back, height),
+                ),
+                (
+                    (half_entrance_width, -half_width, entrance_bottom),
+                    (half_length, front_rim_back, height),
+                ),
+            ],
             wood,
         ),
         add_box(
@@ -406,15 +441,14 @@ def main():
 
     box = dimensions["broodBox"]
     board = dimensions["bottomBoard"]
+    reducer = dimensions["entranceReducer"]
 
     generate_model(BROOD_BOX_FILE, build_brood_box, box)
     generate_model(BROOD_FRAME_FILE, build_brood_frame, dimensions["broodFrame"], box)
-    generate_model(BOTTOM_BOARD_FILE, build_bottom_board, board)
+    generate_model(BOTTOM_BOARD_FILE, build_bottom_board, board, reducer)
     generate_model(TRAY_FILE, build_tray, board)
     generate_model(LANDING_BOARD_FILE, build_landing_board, dimensions["landingBoard"])
-    generate_model(
-        ENTRANCE_REDUCER_FILE, build_entrance_reducer, dimensions["entranceReducer"]
-    )
+    generate_model(ENTRANCE_REDUCER_FILE, build_entrance_reducer, reducer)
 
 
 if __name__ == "__main__":

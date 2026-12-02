@@ -3,6 +3,43 @@ import { dimensions, millimetresToMetres } from './dimensions';
 import { hiveCentreMetres, hiveExternalSize, hiveExternalSizeMetres, hiveLayout } from './hive';
 
 const mm = millimetresToMetres;
+const EPSILON = 1e-9;
+
+interface BoxBounds {
+  minX: number;
+  maxX: number;
+  minY: number;
+  maxY: number;
+  minZ: number;
+  maxZ: number;
+}
+
+function baseBox(
+  centre: { x: number; y: number; z: number },
+  length: number,
+  height: number,
+  depth: number,
+): BoxBounds {
+  return {
+    minX: centre.x - length / 2,
+    maxX: centre.x + length / 2,
+    minY: centre.y,
+    maxY: centre.y + height,
+    minZ: centre.z - depth / 2,
+    maxZ: centre.z + depth / 2,
+  };
+}
+
+function overlaps(a: BoxBounds, b: BoxBounds): boolean {
+  return (
+    a.minX < b.maxX - EPSILON &&
+    a.maxX > b.minX + EPSILON &&
+    a.minY < b.maxY - EPSILON &&
+    a.maxY > b.minY + EPSILON &&
+    a.minZ < b.maxZ - EPSILON &&
+    a.maxZ > b.minZ + EPSILON
+  );
+}
 
 describe('hive layout', () => {
   it('places ten frames at the configured spacing inside the brood box', () => {
@@ -36,18 +73,42 @@ describe('hive layout', () => {
     }
   });
 
-  it('puts the landing board and entrance reducer in front of the bottom board', () => {
+  it('seats the reducer in the entrance gap without overlapping the landing board', () => {
     const layout = hiveLayout();
-    const front = mm(dimensions.bottomBoard.width / 2);
+    const { bottomBoard, landingBoard, entranceReducer } = dimensions;
 
-    expect(layout.landingBoard.z).toBeGreaterThan(front);
-    expect(layout.entranceReducer.z).toBeGreaterThan(front);
-    expect(layout.landingBoard.y).toBeCloseTo(
-      mm(dimensions.bottomBoard.height - dimensions.landingBoard.thickness),
-      6,
+    const reducer = baseBox(
+      layout.entranceReducer,
+      mm(entranceReducer.width),
+      mm(entranceReducer.height),
+      mm(entranceReducer.thickness),
     );
+    const landing = baseBox(
+      layout.landingBoard,
+      mm(landingBoard.length),
+      mm(landingBoard.thickness),
+      mm(landingBoard.depth),
+    );
+    const entranceGap = {
+      minX: -mm(entranceReducer.width / 2),
+      maxX: mm(entranceReducer.width / 2),
+      minY: mm(bottomBoard.height - entranceReducer.height),
+      maxY: mm(bottomBoard.height),
+      minZ: mm(bottomBoard.width / 2 - bottomBoard.rimWidth),
+      maxZ: mm(bottomBoard.width / 2),
+    };
+
+    expect(overlaps(reducer, landing)).toBe(false);
+    expect(reducer.minX).toBeGreaterThanOrEqual(entranceGap.minX - EPSILON);
+    expect(reducer.maxX).toBeLessThanOrEqual(entranceGap.maxX + EPSILON);
+    expect(reducer.minY).toBeGreaterThanOrEqual(entranceGap.minY - EPSILON);
+    expect(reducer.maxY).toBeLessThanOrEqual(entranceGap.maxY + EPSILON);
+    expect(reducer.minZ).toBeGreaterThanOrEqual(entranceGap.minZ - EPSILON);
+    expect(reducer.maxZ).toBeLessThanOrEqual(entranceGap.maxZ + EPSILON);
+    expect(landing.minZ).toBeCloseTo(entranceGap.maxZ, 6);
+    expect(layout.landingBoard.y).toBeCloseTo(mm(bottomBoard.height - landingBoard.thickness), 6);
     expect(layout.entranceReducer.y).toBeCloseTo(
-      mm(dimensions.bottomBoard.height - dimensions.entranceReducer.height),
+      mm(bottomBoard.height - entranceReducer.height),
       6,
     );
   });

@@ -227,7 +227,7 @@ Ordine pensato per vedere presto l'arnia e un telaino ispezionabile. Le fasi 1�
 
 ## 12. Punti aperti da verificare
 - **Misure Dadant-Blatt** (3.2): confermare con l'utente i valori reali delle sue arnie, compresa l'altezza del melario.
-- **Misure del fondo** (3.1–3.2): fondo antivarroa, cassettino, predellino e riduttore di porticina in `shared/dimensions.json` sono valori di partenza da confermare con l'utente.
+- **Misure del fondo e dei telaini** (3.1–3.2): fondo antivarroa, cassettino, predellino, riduttore di porticina e listelli dei telaini in `shared/dimensions.json` sono valori di partenza da confermare con l'utente.
 - **Marcatura della regina** (5.1): marcata di default? Con il colore dell'anno in corso?
 - **Budget di prestazioni**: FPS minimi e dispositivi di riferimento per desktop e mobile.
 - **Numero di api**: popolazione per stagione e quante api per faccia di telaino, da tarare con l'utente.

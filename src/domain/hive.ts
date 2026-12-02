@@ -59,7 +59,9 @@ export function hiveCentreMetres(dimensionsInUse: HiveDimensions = dimensions): 
  *
  * Each model is centred on X/Z with its own base at Y = 0. The bottom board
  * rests on the ground, the tray slides inside it, and the brood box sits on
- * top of the bottom board with its frames hanging from the top bars.
+ * top of the bottom board. The frames stand on the screen with their top bars
+ * flush with the top of the box. The reducer fills the entrance gap in the
+ * front rim, with the landing board right in front of it.
  */
 export function hiveLayout(dimensionsInUse: HiveDimensions = dimensions): HiveLayout {
   const { bottomBoard, landingBoard, entranceReducer, broodBox } = dimensionsInUse;
@@ -78,7 +80,7 @@ export function hiveLayout(dimensionsInUse: HiveDimensions = dimensions): HiveLa
     entranceReducer: {
       x: 0,
       y: millimetresToMetres(bottomBoardHeight - entranceReducer.height),
-      z: millimetresToMetres(halfBottomBoardWidth + entranceReducer.thickness / 2),
+      z: millimetresToMetres(halfBottomBoardWidth - entranceReducer.thickness / 2),
     },
     frames: broodFrameCentres(broodBox).map((centre) => ({
       x: 0,
