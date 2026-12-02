@@ -27,7 +27,8 @@
     "screenThickness": 2,
     "trayLength": 470,
     "trayWidth": 370,
-    "trayHeight": 20
+    "trayHeight": 20,
+    "traySlideDistance": 400
   },
   "landingBoard": {
     "length": 470,

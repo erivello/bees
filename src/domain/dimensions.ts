@@ -41,6 +41,8 @@ export interface BottomBoardDimensions {
   trayLength: number;
   trayWidth: number;
   trayHeight: number;
+  /** How far the tray slides out of the bottom board, along the hive's width. */
+  traySlideDistance: number;
 }
 
 export interface LandingBoardDimensions {
@@ -168,6 +170,7 @@ function readBottomBoard(source: Record<string, unknown>): BottomBoardDimensions
     trayLength: readPositiveNumber(source, 'trayLength'),
     trayWidth: readPositiveNumber(source, 'trayWidth'),
     trayHeight: readPositiveNumber(source, 'trayHeight'),
+    traySlideDistance: readPositiveNumber(source, 'traySlideDistance'),
   };
 }
 

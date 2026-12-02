@@ -227,7 +227,7 @@ Ordine pensato per vedere presto l'arnia e un telaino ispezionabile. Le fasi 1�
 
 ## 12. Punti aperti da verificare
 - **Misure Dadant-Blatt** (3.2): confermare con l'utente i valori reali delle sue arnie, compresa l'altezza del melario.
-- **Misure del fondo e dei telaini** (3.1–3.2): fondo antivarroa, cassettino, predellino, riduttore di porticina e listelli dei telaini in `shared/dimensions.json` sono valori di partenza da confermare con l'utente.
+- **Misure del fondo e dei telaini** (3.1–3.2): fondo antivarroa, cassettino, predellino, riduttore di porticina e listelli dei telaini in `shared/dimensions.json` sono valori di partenza da confermare con l'utente. Anche la corsa del cassettino (`traySlideDistance`, 400 mm) è un valore di partenza. Il cassettino si sfila dal retro attraverso una fessura nel bordo posteriore del fondo: direzione e fessura sono da confermare con l'utente.
 - **Misure della parte alta** (3.1–3.2): numero e spaziatura delle barre dell'escludiregina, foro del coprifavo e sporgenza del tetto in `shared/dimensions.json` sono valori di partenza da confermare con l'utente.
 - **Spazio ape e battuta dei portafavi** (3.2): i telaini sono alti quanto le pareti e appoggiano con i portafavi a filo del bordo, senza battuta né spazio ape sopra di essi. Da confermare prima di modellare l'apertura dei componenti (#7).
 - **Marcatura della regina** (5.1): marcata di default? Con il colore dell'anno in corso?
