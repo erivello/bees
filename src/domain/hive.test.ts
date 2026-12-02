@@ -59,7 +59,7 @@ describe('hive layout', () => {
     }
   });
 
-  it('stacks the brood box on the bottom board with the frames on the screen', () => {
+  it('stacks the brood box on the bottom board with the frames at its base', () => {
     const layout = hiveLayout();
     const frameY = mm(dimensions.bottomBoard.height);
 
