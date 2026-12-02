@@ -45,15 +45,10 @@ export function createHiveInspection(
   const resting = restingPositions();
   const liftHeight = millimetresToMetres(dimensions.inspection.liftHeight);
 
-  const restOffsets = {} as Record<RemovableComponent, Vector3>;
-  for (const component of Object.keys(hive.removable) as RemovableComponent[]) {
+  function restOffset(component: RemovableComponent): Vector3 {
     const installed = hive.installed[component];
     const rest = resting[component];
-    restOffsets[component] = new Vector3(
-      rest.x - installed.x,
-      rest.y - installed.y,
-      rest.z - installed.z,
-    );
+    return new Vector3(rest.x - installed.x, rest.y - installed.y, rest.z - installed.z);
   }
 
   let state = createHiveOpeningState();
@@ -117,12 +112,13 @@ export function createHiveInspection(
     if (!canRemove(state, component)) {
       return;
     }
-    startMotion(component, restOffsets[component].clone());
+    startMotion(component, restOffset(component));
     state = removeComponent(state, component);
   }
 
   function onPointerDown(event: PointerEvent): void {
-    if (!event.isPrimary) {
+    if (!event.isPrimary || event.button !== 0) {
+      pressPointerId = null;
       return;
     }
     pressX = event.clientX;

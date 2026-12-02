@@ -143,10 +143,10 @@ export async function loadHive(): Promise<LoadedHive> {
   });
 
   const removable: RemovableComponents = {
-    roof: removableGroup('Roof', 'roof', [roof]),
-    innerCover: removableGroup('InnerCover', 'innerCover', [innerCover]),
-    super: removableGroup('Super', 'super', [superBox, superFrames]),
-    queenExcluder: removableGroup('QueenExcluder', 'queenExcluder', [queenExcluder]),
+    roof: removableGroup('RemovableRoof', 'roof', [roof]),
+    innerCover: removableGroup('RemovableInnerCover', 'innerCover', [innerCover]),
+    super: removableGroup('RemovableSuper', 'super', [superBox, superFrames]),
+    queenExcluder: removableGroup('RemovableQueenExcluder', 'queenExcluder', [queenExcluder]),
   };
 
   hive.add(
