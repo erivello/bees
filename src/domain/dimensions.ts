@@ -7,10 +7,9 @@ export interface BroodBoxDimensions {
   internalLength: number;
   /** Internal front-to-back width, across the frames. */
   internalWidth: number;
-  /** Height of the box walls above the floor. */
+  /** Height of the box walls above the bottom board. */
   wallHeight: number;
   wallThickness: number;
-  floorThickness: number;
   frameCount: number;
   frameSpacing: number;
   frameWidth: number;
@@ -18,15 +17,72 @@ export interface BroodBoxDimensions {
   topBarLength: number;
 }
 
+export interface BroodFrameDimensions {
+  /** Vertical thickness of the top bar. */
+  topBarThickness: number;
+  /** Front-to-back depth of the top bar. */
+  topBarDepth: number;
+  /** Left-to-right thickness of the side bars. */
+  sideBarThickness: number;
+  /** Front-to-back depth of the side bars. */
+  sideBarDepth: number;
+  /** Vertical thickness of the bottom bar. */
+  bottomBarThickness: number;
+  /** Front-to-back depth of the bottom bar. */
+  bottomBarDepth: number;
+}
+
+export interface BottomBoardDimensions {
+  length: number;
+  width: number;
+  height: number;
+  rimWidth: number;
+  screenThickness: number;
+  trayLength: number;
+  trayWidth: number;
+  trayHeight: number;
+}
+
+export interface LandingBoardDimensions {
+  length: number;
+  depth: number;
+  thickness: number;
+}
+
+export interface EntranceReducerDimensions {
+  width: number;
+  height: number;
+  thickness: number;
+  openingWidth: number;
+}
+
 export interface HiveDimensions {
   units: 'millimetres';
   broodBox: BroodBoxDimensions;
+  broodFrame: BroodFrameDimensions;
+  bottomBoard: BottomBoardDimensions;
+  landingBoard: LandingBoardDimensions;
+  entranceReducer: EntranceReducerDimensions;
 }
 
 export interface Size3 {
   length: number;
   width: number;
   height: number;
+}
+
+export interface Point3 {
+  x: number;
+  y: number;
+  z: number;
+}
+
+function readSubObject(source: Record<string, unknown>, key: string): Record<string, unknown> {
+  const value = source[key];
+  if (typeof value !== 'object' || value === null) {
+    throw new Error(`Invalid dimensions file: ${key} is missing.`);
+  }
+  return value as Record<string, unknown>;
 }
 
 function readPositiveNumber(source: Record<string, unknown>, key: string): number {
@@ -51,12 +107,52 @@ function readBroodBox(source: Record<string, unknown>): BroodBoxDimensions {
     internalWidth: readPositiveNumber(source, 'internalWidth'),
     wallHeight: readPositiveNumber(source, 'wallHeight'),
     wallThickness: readPositiveNumber(source, 'wallThickness'),
-    floorThickness: readPositiveNumber(source, 'floorThickness'),
     frameCount: readPositiveInteger(source, 'frameCount'),
     frameSpacing: readPositiveNumber(source, 'frameSpacing'),
     frameWidth: readPositiveNumber(source, 'frameWidth'),
     frameHeight: readPositiveNumber(source, 'frameHeight'),
     topBarLength: readPositiveNumber(source, 'topBarLength'),
+  };
+}
+
+function readBroodFrame(source: Record<string, unknown>): BroodFrameDimensions {
+  return {
+    topBarThickness: readPositiveNumber(source, 'topBarThickness'),
+    topBarDepth: readPositiveNumber(source, 'topBarDepth'),
+    sideBarThickness: readPositiveNumber(source, 'sideBarThickness'),
+    sideBarDepth: readPositiveNumber(source, 'sideBarDepth'),
+    bottomBarThickness: readPositiveNumber(source, 'bottomBarThickness'),
+    bottomBarDepth: readPositiveNumber(source, 'bottomBarDepth'),
+  };
+}
+
+function readBottomBoard(source: Record<string, unknown>): BottomBoardDimensions {
+  return {
+    length: readPositiveNumber(source, 'length'),
+    width: readPositiveNumber(source, 'width'),
+    height: readPositiveNumber(source, 'height'),
+    rimWidth: readPositiveNumber(source, 'rimWidth'),
+    screenThickness: readPositiveNumber(source, 'screenThickness'),
+    trayLength: readPositiveNumber(source, 'trayLength'),
+    trayWidth: readPositiveNumber(source, 'trayWidth'),
+    trayHeight: readPositiveNumber(source, 'trayHeight'),
+  };
+}
+
+function readLandingBoard(source: Record<string, unknown>): LandingBoardDimensions {
+  return {
+    length: readPositiveNumber(source, 'length'),
+    depth: readPositiveNumber(source, 'depth'),
+    thickness: readPositiveNumber(source, 'thickness'),
+  };
+}
+
+function readEntranceReducer(source: Record<string, unknown>): EntranceReducerDimensions {
+  return {
+    width: readPositiveNumber(source, 'width'),
+    height: readPositiveNumber(source, 'height'),
+    thickness: readPositiveNumber(source, 'thickness'),
+    openingWidth: readPositiveNumber(source, 'openingWidth'),
   };
 }
 
@@ -70,14 +166,13 @@ export function parseDimensions(source: unknown): HiveDimensions {
     throw new Error('Invalid dimensions file: units must be "millimetres".');
   }
 
-  const broodBox = record.broodBox;
-  if (typeof broodBox !== 'object' || broodBox === null) {
-    throw new Error('Invalid dimensions file: broodBox is missing.');
-  }
-
   return {
     units: 'millimetres',
-    broodBox: readBroodBox(broodBox as Record<string, unknown>),
+    broodBox: readBroodBox(readSubObject(record, 'broodBox')),
+    broodFrame: readBroodFrame(readSubObject(record, 'broodFrame')),
+    bottomBoard: readBottomBoard(readSubObject(record, 'bottomBoard')),
+    landingBoard: readLandingBoard(readSubObject(record, 'landingBoard')),
+    entranceReducer: readEntranceReducer(readSubObject(record, 'entranceReducer')),
   };
 }
 
@@ -87,16 +182,16 @@ export function millimetresToMetres(millimetres: number): number {
   return millimetres / MILLIMETRES_PER_METRE;
 }
 
-/** External footprint of the brood box, floor included, in millimetres. */
+/** External footprint of the open brood box, in millimetres. */
 export function broodBoxExternalSize(box: BroodBoxDimensions): Size3 {
   return {
     length: box.internalLength + 2 * box.wallThickness,
     width: box.internalWidth + 2 * box.wallThickness,
-    height: box.wallHeight + box.floorThickness,
+    height: box.wallHeight,
   };
 }
 
-/** External footprint of the brood box, floor included, in metres. */
+/** External footprint of the open brood box, in metres. */
 export function broodBoxExternalSizeMetres(box: BroodBoxDimensions): Size3 {
   const size = broodBoxExternalSize(box);
   return {
@@ -119,4 +214,10 @@ export function broodFramesFit(box: BroodBoxDimensions): boolean {
 /** Whether the frame top bars fit along the internal length of the box. */
 export function broodFramesTopBarsFit(box: BroodBoxDimensions): boolean {
   return box.topBarLength <= box.internalLength;
+}
+
+/** Offsets along the box width of the centre of every brood frame, in millimetres. */
+export function broodFrameCentres(box: BroodBoxDimensions): number[] {
+  const first = -((box.frameCount - 1) * box.frameSpacing) / 2;
+  return Array.from({ length: box.frameCount }, (_, index) => first + index * box.frameSpacing);
 }

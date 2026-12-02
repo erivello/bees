@@ -1,0 +1,139 @@
+import { describe, expect, it } from 'vitest';
+import { dimensions, millimetresToMetres } from './dimensions';
+import { hiveCentreMetres, hiveExternalSize, hiveExternalSizeMetres, hiveLayout } from './hive';
+
+const mm = millimetresToMetres;
+const EPSILON = 1e-9;
+
+interface BoxBounds {
+  minX: number;
+  maxX: number;
+  minY: number;
+  maxY: number;
+  minZ: number;
+  maxZ: number;
+}
+
+function baseBox(
+  centre: { x: number; y: number; z: number },
+  length: number,
+  height: number,
+  depth: number,
+): BoxBounds {
+  return {
+    minX: centre.x - length / 2,
+    maxX: centre.x + length / 2,
+    minY: centre.y,
+    maxY: centre.y + height,
+    minZ: centre.z - depth / 2,
+    maxZ: centre.z + depth / 2,
+  };
+}
+
+function overlaps(a: BoxBounds, b: BoxBounds): boolean {
+  return (
+    a.minX < b.maxX - EPSILON &&
+    a.maxX > b.minX + EPSILON &&
+    a.minY < b.maxY - EPSILON &&
+    a.maxY > b.minY + EPSILON &&
+    a.minZ < b.maxZ - EPSILON &&
+    a.maxZ > b.minZ + EPSILON
+  );
+}
+
+describe('hive layout', () => {
+  it('places ten frames at the configured spacing inside the brood box', () => {
+    const layout = hiveLayout();
+    const offsets = layout.frames.map((frame) => frame.z);
+
+    expect(offsets).toHaveLength(dimensions.broodBox.frameCount);
+
+    offsets.slice(1).forEach((offset, index) => {
+      const previous = offsets[index] ?? 0;
+      expect(offset - previous).toBeCloseTo(mm(dimensions.broodBox.frameSpacing), 6);
+    });
+
+    const halfInternalWidth = mm(dimensions.broodBox.internalWidth) / 2;
+    for (const offset of offsets) {
+      expect(Math.abs(offset)).toBeLessThanOrEqual(halfInternalWidth);
+    }
+  });
+
+  it('stacks the brood box on the bottom board with the frames at its base', () => {
+    const layout = hiveLayout();
+    const frameY = mm(dimensions.bottomBoard.height);
+
+    expect(layout.bottomBoard).toEqual({ x: 0, y: 0, z: 0 });
+    expect(layout.tray).toEqual({ x: 0, y: 0, z: 0 });
+    expect(layout.broodBox.y).toBeCloseTo(mm(dimensions.bottomBoard.height), 6);
+
+    for (const frame of layout.frames) {
+      expect(frame.y).toBeCloseTo(frameY, 6);
+      expect(frame.x).toBe(0);
+    }
+  });
+
+  it('seats the reducer in the entrance gap without overlapping the landing board', () => {
+    const layout = hiveLayout();
+    const { bottomBoard, landingBoard, entranceReducer } = dimensions;
+
+    const reducer = baseBox(
+      layout.entranceReducer,
+      mm(entranceReducer.width),
+      mm(entranceReducer.height),
+      mm(entranceReducer.thickness),
+    );
+    const landing = baseBox(
+      layout.landingBoard,
+      mm(landingBoard.length),
+      mm(landingBoard.thickness),
+      mm(landingBoard.depth),
+    );
+    const entranceGap = {
+      minX: -mm(entranceReducer.width / 2),
+      maxX: mm(entranceReducer.width / 2),
+      minY: mm(bottomBoard.height - entranceReducer.height),
+      maxY: mm(bottomBoard.height),
+      minZ: mm(bottomBoard.width / 2 - bottomBoard.rimWidth),
+      maxZ: mm(bottomBoard.width / 2),
+    };
+
+    expect(overlaps(reducer, landing)).toBe(false);
+    expect(reducer.minX).toBeGreaterThanOrEqual(entranceGap.minX - EPSILON);
+    expect(reducer.maxX).toBeLessThanOrEqual(entranceGap.maxX + EPSILON);
+    expect(reducer.minY).toBeGreaterThanOrEqual(entranceGap.minY - EPSILON);
+    expect(reducer.maxY).toBeLessThanOrEqual(entranceGap.maxY + EPSILON);
+    expect(reducer.minZ).toBeGreaterThanOrEqual(entranceGap.minZ - EPSILON);
+    expect(reducer.maxZ).toBeLessThanOrEqual(entranceGap.maxZ + EPSILON);
+    expect(landing.minZ).toBeCloseTo(entranceGap.maxZ, 6);
+    expect(landing.maxY).toBeLessThanOrEqual(entranceGap.minY + EPSILON);
+    expect(landing.maxY).toBeCloseTo(entranceGap.minY, 6);
+    expect(layout.landingBoard.y).toBeCloseTo(
+      mm(bottomBoard.height - entranceReducer.height - landingBoard.thickness),
+      6,
+    );
+    expect(layout.entranceReducer.y).toBeCloseTo(
+      mm(bottomBoard.height - entranceReducer.height),
+      6,
+    );
+  });
+
+  it('reports the full assembled footprint and centre in metres', () => {
+    const size = hiveExternalSize();
+    const metres = hiveExternalSizeMetres();
+    const centre = hiveCentreMetres();
+
+    expect(metres.length).toBeCloseTo(mm(size.length), 6);
+    expect(metres.width).toBeCloseTo(mm(size.width), 6);
+    expect(metres.height).toBeCloseTo(mm(size.height), 6);
+    expect(metres.width).toBeCloseTo(
+      mm(dimensions.bottomBoard.width + dimensions.landingBoard.depth),
+      6,
+    );
+    expect(metres.height).toBeCloseTo(
+      mm(dimensions.bottomBoard.height + dimensions.broodBox.wallHeight),
+      6,
+    );
+    expect(centre.y).toBeCloseTo(metres.height / 2, 6);
+  });
+});
