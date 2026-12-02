@@ -78,5 +78,10 @@
     "width": 450,
     "height": 60,
     "sheetThickness": 4
+  },
+  "inspection": {
+    "restClearance": 150,
+    "restSpacing": 80,
+    "liftHeight": 300
   }
 }

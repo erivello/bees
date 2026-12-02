@@ -6,6 +6,7 @@ import { createRenderer } from './renderer';
 import { createDaylightEnvironment } from '../features/environment/daylight';
 import { hiveCentreMetres, hiveExternalSizeMetres } from '../domain/hive';
 import { loadHive } from '../features/hive/hive';
+import { createHiveInspection, type HiveInspection } from '../features/hive/inspection';
 import type { Overlay } from '../features/ui/overlay';
 
 export async function createApp(canvas: HTMLCanvasElement, overlay: Overlay): Promise<void> {
@@ -31,9 +32,12 @@ export async function createApp(canvas: HTMLCanvasElement, overlay: Overlay): Pr
   controls.maxPolarAngle = Math.PI / 2 - 0.02;
   controls.update();
 
+  let inspection: HiveInspection | null = null;
+
   try {
     const hive = await loadHive();
-    scene.add(hive);
+    scene.add(hive.root);
+    inspection = createHiveInspection(hive, camera, renderer.domElement);
     overlay.setStatus(t('scene.hint'));
   } catch (error) {
     console.error(error);
@@ -47,8 +51,9 @@ export async function createApp(canvas: HTMLCanvasElement, overlay: Overlay): Pr
   };
   window.addEventListener('resize', resize);
 
-  startLoop(() => {
+  startLoop((deltaSeconds) => {
     controls.update();
+    inspection?.update(deltaSeconds);
     renderer.render(scene, camera);
   });
 }

@@ -4,7 +4,7 @@
   },
   "scene": {
     "loading": "Caricamento dell'arnia…",
-    "hint": "Trascina per ruotare la visuale. Usa la rotella o pizzica per zoomare.",
+    "hint": "Trascina per ruotare la visuale. Usa la rotella o pizzica per zoomare. Tocca il tetto e poi i componenti in ordine per aprire l'arnia.",
     "error": "Impossibile caricare il modello dell'arnia."
   }
 }

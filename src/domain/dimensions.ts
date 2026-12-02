@@ -83,6 +83,15 @@ export interface RoofDimensions {
   sheetThickness: number;
 }
 
+export interface InspectionDimensions {
+  /** Gap between the hive side and the nearest component set down beside it. */
+  restClearance: number;
+  /** Gap between components resting side by side beside the hive. */
+  restSpacing: number;
+  /** How high a component is lifted while it is moved on or off the hive. */
+  liftHeight: number;
+}
+
 export interface HiveDimensions {
   units: 'millimetres';
   broodBox: BroodBoxDimensions;
@@ -95,6 +104,7 @@ export interface HiveDimensions {
   superFrame: SuperFrameDimensions;
   innerCover: InnerCoverDimensions;
   roof: RoofDimensions;
+  inspection: InspectionDimensions;
 }
 
 export interface Size3 {
@@ -217,6 +227,14 @@ function readRoof(source: Record<string, unknown>): RoofDimensions {
   };
 }
 
+function readInspection(source: Record<string, unknown>): InspectionDimensions {
+  return {
+    restClearance: readPositiveNumber(source, 'restClearance'),
+    restSpacing: readPositiveNumber(source, 'restSpacing'),
+    liftHeight: readPositiveNumber(source, 'liftHeight'),
+  };
+}
+
 export function parseDimensions(source: unknown): HiveDimensions {
   if (typeof source !== 'object' || source === null) {
     throw new Error('Invalid dimensions file: expected an object.');
@@ -239,6 +257,7 @@ export function parseDimensions(source: unknown): HiveDimensions {
     superFrame: readBroodFrame(readSubObject(record, 'superFrame')),
     innerCover: readInnerCover(readSubObject(record, 'innerCover')),
     roof: readRoof(readSubObject(record, 'roof')),
+    inspection: readInspection(readSubObject(record, 'inspection')),
   };
 }
 
