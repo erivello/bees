@@ -1,0 +1,10 @@
+{
+  "app": {
+    "title": "Bees — Simulatore di apicoltura"
+  },
+  "scene": {
+    "loading": "Caricamento dell'arnia…",
+    "hint": "Trascina per ruotare la visuale. Usa la rotella o pizzica per zoomare.",
+    "error": "Impossibile caricare il modello dell'arnia."
+  }
+}

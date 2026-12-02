@@ -1,0 +1,15 @@
+{
+  "units": "millimetres",
+  "broodBox": {
+    "internalLength": 470,
+    "internalWidth": 370,
+    "wallHeight": 300,
+    "wallThickness": 20,
+    "floorThickness": 20,
+    "frameCount": 10,
+    "frameSpacing": 37,
+    "frameWidth": 435,
+    "frameHeight": 300,
+    "topBarLength": 470
+  }
+}
