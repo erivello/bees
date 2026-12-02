@@ -106,7 +106,12 @@ describe('hive layout', () => {
     expect(reducer.minZ).toBeGreaterThanOrEqual(entranceGap.minZ - EPSILON);
     expect(reducer.maxZ).toBeLessThanOrEqual(entranceGap.maxZ + EPSILON);
     expect(landing.minZ).toBeCloseTo(entranceGap.maxZ, 6);
-    expect(layout.landingBoard.y).toBeCloseTo(mm(bottomBoard.height - landingBoard.thickness), 6);
+    expect(landing.maxY).toBeLessThanOrEqual(entranceGap.minY + EPSILON);
+    expect(landing.maxY).toBeCloseTo(entranceGap.minY, 6);
+    expect(layout.landingBoard.y).toBeCloseTo(
+      mm(bottomBoard.height - entranceReducer.height - landingBoard.thickness),
+      6,
+    );
     expect(layout.entranceReducer.y).toBeCloseTo(
       mm(bottomBoard.height - entranceReducer.height),
       6,

@@ -82,11 +82,11 @@ function positionAccessors(json: GltfJson): GltfAccessor[] {
     .filter((accessor): accessor is GltfAccessor => accessor !== undefined);
 }
 
-function boundsOf(json: GltfJson): Bounds {
+function boundsOfAccessors(accessors: GltfAccessor[]): Bounds {
   const min: [number, number, number] = [Infinity, Infinity, Infinity];
   const max: [number, number, number] = [-Infinity, -Infinity, -Infinity];
 
-  for (const accessor of positionAccessors(json)) {
+  for (const accessor of accessors) {
     if (!accessor.min || !accessor.max) {
       continue;
     }
@@ -98,6 +98,31 @@ function boundsOf(json: GltfJson): Bounds {
   }
 
   return { min, max };
+}
+
+function boundsOf(json: GltfJson): Bounds {
+  return boundsOfAccessors(positionAccessors(json));
+}
+
+function nodeBounds(json: GltfJson, nodeName: string): Bounds {
+  const node = (json.nodes ?? []).find((candidate) => candidate.name === nodeName);
+  if (!node || node.mesh === undefined) {
+    throw new Error(`GLB has no mesh node "${nodeName}".`);
+  }
+
+  const mesh = (json.meshes ?? [])[node.mesh];
+  if (!mesh) {
+    throw new Error(`GLB node "${nodeName}" has no mesh.`);
+  }
+
+  const accessors = json.accessors ?? [];
+  const positions = mesh.primitives
+    .map((primitive) => primitive.attributes.POSITION)
+    .filter((index): index is number => typeof index === 'number')
+    .map((index) => accessors[index])
+    .filter((accessor): accessor is GltfAccessor => accessor !== undefined);
+
+  return boundsOfAccessors(positions);
 }
 
 function modelSpecs(): ModelSpec[] {
@@ -181,5 +206,18 @@ describe.each(modelSpecs())('public/models/$fileName', ({ fileName, nodes, size 
     expect(bounds.max[2] - bounds.min[2]).toBeCloseTo(size.width, 3);
     expect(bounds.min[1]).toBeCloseTo(0, 3);
     expect(bounds.max[0]).toBeLessThan(2);
+  });
+});
+
+describe('bottom board vertical layout', () => {
+  it('keeps the screen at or below the entrance floor and the tray under the screen', () => {
+    const bottomBoard = readGlbJson(BOTTOM_BOARD_MODEL_FILE);
+    const tray = readGlbJson(TRAY_MODEL_FILE);
+    const screen = nodeBounds(bottomBoard, BOTTOM_BOARD_NODES.screen);
+    const trayBounds = nodeBounds(tray, TRAY_NODES.base);
+    const entranceFloor = mm(dimensions.bottomBoard.height - dimensions.entranceReducer.height);
+
+    expect(screen.max[1]).toBeLessThanOrEqual(entranceFloor + 1e-6);
+    expect(trayBounds.max[1]).toBeLessThanOrEqual(screen.min[1] + 1e-6);
   });
 });

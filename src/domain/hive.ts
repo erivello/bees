@@ -74,7 +74,7 @@ export function hiveLayout(dimensionsInUse: HiveDimensions = dimensions): HiveLa
     broodBox: { x: 0, y: millimetresToMetres(bottomBoardHeight), z: 0 },
     landingBoard: {
       x: 0,
-      y: millimetresToMetres(bottomBoardHeight - landingBoard.thickness),
+      y: millimetresToMetres(bottomBoardHeight - entranceReducer.height - landingBoard.thickness),
       z: millimetresToMetres(halfBottomBoardWidth + landingBoard.depth / 2),
     },
     entranceReducer: {

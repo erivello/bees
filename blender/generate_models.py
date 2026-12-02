@@ -19,7 +19,7 @@ Brood box — ``public/models/brood-box.glb``:
 
 Brood frame — ``public/models/brood-frame.glb``:
   - ``BroodFrame``              root node of one empty brood frame
-  - ``BroodFrame_TopBar``       top bar that rests on the box
+  - ``BroodFrame_TopBar``       top bar
   - ``BroodFrame_SideBarLeft``  left side bar
   - ``BroodFrame_SideBarRight`` right side bar
   - ``BroodFrame_BottomBar``    bottom bar
@@ -279,8 +279,11 @@ def build_bottom_board(board, reducer):
     inner_half_width = half_width - rim_width
     half_entrance_width = entrance_width / 2
     entrance_bottom = height - entrance_height
-    screen_bottom = height - screen_thickness
+    screen_bottom = entrance_bottom - screen_thickness
     front_rim_back = -half_width + rim_width
+
+    if screen_bottom < board["trayHeight"] * MM_TO_M:
+        raise ValueError("The tray must fit below the screen.")
 
     parts = [
         add_boxes(
@@ -322,7 +325,7 @@ def build_bottom_board(board, reducer):
         add_box(
             "BottomBoard_Screen",
             (-inner_half_length, -inner_half_width, screen_bottom),
-            (inner_half_length, inner_half_width, height),
+            (inner_half_length, inner_half_width, entrance_bottom),
             screen,
         ),
     ]

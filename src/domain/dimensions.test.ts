@@ -64,6 +64,15 @@ describe('dimensions.json', () => {
     expect(board.trayHeight).toBeLessThan(board.height);
   });
 
+  it('keeps the screen and tray below the entrance floor', () => {
+    const board = dimensions.bottomBoard;
+    const entranceFloor = board.height - dimensions.entranceReducer.height;
+
+    expect(entranceFloor).toBeGreaterThan(0);
+    expect(board.screenThickness).toBeLessThanOrEqual(entranceFloor);
+    expect(board.trayHeight + board.screenThickness).toBeLessThanOrEqual(entranceFloor);
+  });
+
   it('keeps the entrance opening inside the reducer', () => {
     expect(dimensions.entranceReducer.openingWidth).toBeLessThan(dimensions.entranceReducer.width);
   });
