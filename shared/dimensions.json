@@ -39,5 +39,44 @@
     "height": 20,
     "thickness": 15,
     "openingWidth": 120
+  },
+  "queenExcluder": {
+    "length": 510,
+    "width": 410,
+    "thickness": 8,
+    "rimWidth": 20,
+    "barWidth": 6,
+    "barCount": 18
+  },
+  "superBox": {
+    "internalLength": 470,
+    "internalWidth": 370,
+    "wallHeight": 160,
+    "wallThickness": 20,
+    "frameCount": 10,
+    "frameSpacing": 37,
+    "frameWidth": 435,
+    "frameHeight": 160,
+    "topBarLength": 470
+  },
+  "superFrame": {
+    "topBarThickness": 18,
+    "topBarDepth": 22,
+    "sideBarThickness": 10,
+    "sideBarDepth": 10,
+    "bottomBarThickness": 10,
+    "bottomBarDepth": 10
+  },
+  "innerCover": {
+    "length": 510,
+    "width": 410,
+    "thickness": 10,
+    "holeSize": 80
+  },
+  "roof": {
+    "length": 550,
+    "width": 450,
+    "height": 60,
+    "sheetThickness": 4
   }
 }

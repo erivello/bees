@@ -118,20 +118,67 @@ describe('hive layout', () => {
     );
   });
 
+  it('stacks the queen excluder, super, inner cover and roof above the brood box', () => {
+    const layout = hiveLayout();
+    const { bottomBoard, broodBox, queenExcluder, superBox, innerCover, roof } = dimensions;
+
+    const broodBoxTop = bottomBoard.height + broodBox.wallHeight;
+    const queenExcluderTop = broodBoxTop + queenExcluder.thickness;
+    const superBoxTop = queenExcluderTop + superBox.wallHeight;
+    const innerCoverTop = superBoxTop + innerCover.thickness;
+
+    const roofSkirtHeight = roof.height - roof.sheetThickness;
+    const roofSheetBottom = innerCoverTop;
+
+    expect(layout.queenExcluder.y).toBeCloseTo(mm(broodBoxTop), 6);
+    expect(layout.superBox.y).toBeCloseTo(mm(queenExcluderTop), 6);
+    expect(layout.innerCover.y).toBeCloseTo(mm(superBoxTop), 6);
+
+    expect(layout.roof.y).toBeCloseTo(mm(roofSheetBottom - roofSkirtHeight), 6);
+    expect(layout.roof.y + mm(roofSkirtHeight)).toBeCloseTo(mm(roofSheetBottom), 6);
+    expect(layout.roof.y).toBeLessThan(mm(superBoxTop));
+    expect(layout.roof.y + mm(roof.height)).toBeCloseTo(mm(hiveExternalSize().height), 6);
+  });
+
+  it('places ten super frames at the configured spacing inside the super', () => {
+    const layout = hiveLayout();
+    const offsets = layout.superFrames.map((frame) => frame.z);
+
+    expect(offsets).toHaveLength(dimensions.superBox.frameCount);
+
+    offsets.slice(1).forEach((offset, index) => {
+      const previous = offsets[index] ?? 0;
+      expect(offset - previous).toBeCloseTo(mm(dimensions.superBox.frameSpacing), 6);
+    });
+
+    const halfInternalWidth = mm(dimensions.superBox.internalWidth) / 2;
+    const halfTopBarDepth = mm(dimensions.superFrame.topBarDepth) / 2;
+    for (const position of layout.superFrames) {
+      expect(position.y).toBeCloseTo(layout.superBox.y, 6);
+      expect(Math.abs(position.z) + halfTopBarDepth).toBeLessThanOrEqual(halfInternalWidth);
+    }
+  });
+
   it('reports the full assembled footprint and centre in metres', () => {
     const size = hiveExternalSize();
     const metres = hiveExternalSizeMetres();
     const centre = hiveCentreMetres();
+    const { bottomBoard, broodBox, queenExcluder, superBox, innerCover, roof } = dimensions;
 
     expect(metres.length).toBeCloseTo(mm(size.length), 6);
     expect(metres.width).toBeCloseTo(mm(size.width), 6);
     expect(metres.height).toBeCloseTo(mm(size.height), 6);
-    expect(metres.width).toBeCloseTo(
-      mm(dimensions.bottomBoard.width + dimensions.landingBoard.depth),
-      6,
-    );
+    expect(metres.width).toBeCloseTo(mm(bottomBoard.width + dimensions.landingBoard.depth), 6);
+    expect(metres.length).toBeCloseTo(mm(roof.length), 6);
     expect(metres.height).toBeCloseTo(
-      mm(dimensions.bottomBoard.height + dimensions.broodBox.wallHeight),
+      mm(
+        bottomBoard.height +
+          broodBox.wallHeight +
+          queenExcluder.thickness +
+          superBox.wallHeight +
+          innerCover.thickness +
+          roof.sheetThickness,
+      ),
       6,
     );
     expect(centre.y).toBeCloseTo(metres.height / 2, 6);

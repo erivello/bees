@@ -1,8 +1,9 @@
 import {
-  broodBoxExternalSize,
+  boxExternalSize,
   broodFrameCentres,
   dimensions,
   millimetresToMetres,
+  superFrameCentres,
   type HiveDimensions,
   type Point3,
   type Size3,
@@ -16,21 +17,58 @@ export interface HiveLayout {
   landingBoard: Point3;
   entranceReducer: Point3;
   frames: Point3[];
+  queenExcluder: Point3;
+  superBox: Point3;
+  superFrames: Point3[];
+  innerCover: Point3;
+  roof: Point3;
 }
 
-/** Overall footprint of the assembled bottom of the hive, in millimetres. */
+/** Overall footprint of the closed hive, in millimetres. */
 export function hiveExternalSize(dimensionsInUse: HiveDimensions = dimensions): Size3 {
-  const { bottomBoard, landingBoard, entranceReducer, broodBox } = dimensionsInUse;
-  const box = broodBoxExternalSize(broodBox);
+  const {
+    bottomBoard,
+    landingBoard,
+    entranceReducer,
+    broodBox,
+    superBox,
+    queenExcluder,
+    innerCover,
+    roof,
+  } = dimensionsInUse;
+  const brood = boxExternalSize(broodBox);
+  const sup = boxExternalSize(superBox);
 
   return {
-    length: Math.max(bottomBoard.length, box.length, landingBoard.length, entranceReducer.width),
-    width: Math.max(bottomBoard.width + landingBoard.depth, box.width),
-    height: bottomBoard.height + box.height,
+    length: Math.max(
+      bottomBoard.length,
+      brood.length,
+      sup.length,
+      landingBoard.length,
+      entranceReducer.width,
+      queenExcluder.length,
+      innerCover.length,
+      roof.length,
+    ),
+    width: Math.max(
+      bottomBoard.width + landingBoard.depth,
+      brood.width,
+      sup.width,
+      queenExcluder.width,
+      innerCover.width,
+      roof.width,
+    ),
+    height:
+      bottomBoard.height +
+      broodBox.wallHeight +
+      queenExcluder.thickness +
+      superBox.wallHeight +
+      innerCover.thickness +
+      roof.sheetThickness,
   };
 }
 
-/** Overall footprint of the assembled bottom of the hive, in metres. */
+/** Overall footprint of the closed hive, in metres. */
 export function hiveExternalSizeMetres(dimensionsInUse: HiveDimensions = dimensions): Size3 {
   const size = hiveExternalSize(dimensionsInUse);
   return {
@@ -61,13 +99,33 @@ export function hiveCentreMetres(dimensionsInUse: HiveDimensions = dimensions): 
  * rests on the ground, the tray slides inside it, and the brood box sits on
  * top of the bottom board. The frames stand at the base of the brood box,
  * above the screen, with their top bars flush with the top of the box (no
- * top-bar rebate is modelled yet). The reducer fills the entrance gap in the
- * front rim, with the landing board right in front of it.
+ * top-bar rebate is modelled yet). Above the brood box stack the queen
+ * excluder, the super with its frames and the inner cover, all flush with the
+ * outer box footprint. The metal roof rests its top sheet on the inner cover,
+ * with its skirts hanging down around the top of the super. The reducer fills
+ * the entrance gap in the front rim, with the landing board right in front of
+ * it.
  */
 export function hiveLayout(dimensionsInUse: HiveDimensions = dimensions): HiveLayout {
-  const { bottomBoard, landingBoard, entranceReducer, broodBox } = dimensionsInUse;
+  const {
+    bottomBoard,
+    landingBoard,
+    entranceReducer,
+    broodBox,
+    superBox,
+    queenExcluder,
+    innerCover,
+    roof,
+  } = dimensionsInUse;
   const bottomBoardHeight = bottomBoard.height;
   const halfBottomBoardWidth = bottomBoard.width / 2;
+
+  const broodBoxTop = bottomBoardHeight + broodBox.wallHeight;
+  const queenExcluderTop = broodBoxTop + queenExcluder.thickness;
+  const superBoxTop = queenExcluderTop + superBox.wallHeight;
+  const innerCoverTop = superBoxTop + innerCover.thickness;
+  const roofSkirtHeight = roof.height - roof.sheetThickness;
+  const roofBottom = innerCoverTop - roofSkirtHeight;
 
   return {
     bottomBoard: { x: 0, y: 0, z: 0 },
@@ -88,5 +146,14 @@ export function hiveLayout(dimensionsInUse: HiveDimensions = dimensions): HiveLa
       y: millimetresToMetres(bottomBoardHeight),
       z: millimetresToMetres(centre),
     })),
+    queenExcluder: { x: 0, y: millimetresToMetres(broodBoxTop), z: 0 },
+    superBox: { x: 0, y: millimetresToMetres(queenExcluderTop), z: 0 },
+    superFrames: superFrameCentres(superBox).map((centre) => ({
+      x: 0,
+      y: millimetresToMetres(queenExcluderTop),
+      z: millimetresToMetres(centre),
+    })),
+    innerCover: { x: 0, y: millimetresToMetres(superBoxTop), z: 0 },
+    roof: { x: 0, y: millimetresToMetres(roofBottom), z: 0 },
   };
 }

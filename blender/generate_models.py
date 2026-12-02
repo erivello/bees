@@ -45,6 +45,37 @@ Entrance reducer — ``public/models/entrance-reducer.glb``:
   - ``EntranceReducer_Left``   left half, leaving the entrance opening
   - ``EntranceReducer_Right``  right half, leaving the entrance opening
 
+Queen excluder — ``public/models/queen-excluder.glb``:
+  - ``QueenExcluder``       root node of the queen excluder
+  - ``QueenExcluder_Rim``   wooden rim
+  - ``QueenExcluder_Bars``  metal bars
+
+Super box — ``public/models/super-box.glb``:
+  - ``SuperBox``             root node of the open super
+  - ``SuperBox_WallFront``   wall at the front (+Z after the Y-up export)
+  - ``SuperBox_WallBack``    wall at the back (-Z after the Y-up export)
+  - ``SuperBox_WallLeft``    wall on the left (-X)
+  - ``SuperBox_WallRight``   wall on the right (+X)
+
+Super frame — ``public/models/super-frame.glb``:
+  - ``SuperFrame``              root node of one empty super frame
+  - ``SuperFrame_TopBar``       top bar
+  - ``SuperFrame_SideBarLeft``  left side bar
+  - ``SuperFrame_SideBarRight`` right side bar
+  - ``SuperFrame_BottomBar``    bottom bar
+
+Inner cover — ``public/models/inner-cover.glb``:
+  - ``InnerCover``        root node of the inner cover
+  - ``InnerCover_Board``  board with the central hole
+
+Roof — ``public/models/roof.glb``:
+  - ``Roof``              root node of the metal roof
+  - ``Roof_Top``          metal top sheet
+  - ``Roof_SkirtFront``   front skirt (+Z after the Y-up export)
+  - ``Roof_SkirtBack``    back skirt (-Z after the Y-up export)
+  - ``Roof_SkirtLeft``    left skirt (-X)
+  - ``Roof_SkirtRight``   right skirt (+X)
+
 Keep these names stable: the app loads the model by file and looks up the root
 node by name.
 """
@@ -62,6 +93,11 @@ BOTTOM_BOARD_FILE = "bottom-board.glb"
 TRAY_FILE = "tray.glb"
 LANDING_BOARD_FILE = "landing-board.glb"
 ENTRANCE_REDUCER_FILE = "entrance-reducer.glb"
+QUEEN_EXCLUDER_FILE = "queen-excluder.glb"
+SUPER_BOX_FILE = "super-box.glb"
+SUPER_FRAME_FILE = "super-frame.glb"
+INNER_COVER_FILE = "inner-cover.glb"
+ROOF_FILE = "roof.glb"
 
 
 def repo_root():
@@ -143,6 +179,10 @@ def make_screen_material():
     return make_material("HiveScreen", (0.25, 0.25, 0.25), 0.4, metallic=0.8)
 
 
+def make_metal_material():
+    return make_material("HiveMetal", (0.72, 0.73, 0.75), 0.35, metallic=0.9)
+
+
 def make_root(name):
     root = bpy.data.objects.new(name, None)
     bpy.context.collection.objects.link(root)
@@ -154,7 +194,7 @@ def parent_parts(root, parts):
         part.parent = root
 
 
-def build_brood_box(box):
+def build_box(root_name, box):
     material = make_wood_material()
 
     internal_length = box["internalLength"] * MM_TO_M
@@ -172,37 +212,45 @@ def build_brood_box(box):
 
     parts = [
         add_box(
-            "BroodBox_WallFront",
+            f"{root_name}_WallFront",
             (-half_length, -half_width, 0.0),
             (half_length, -half_width + wall_thickness, wall_top),
             material,
         ),
         add_box(
-            "BroodBox_WallBack",
+            f"{root_name}_WallBack",
             (-half_length, half_width - wall_thickness, 0.0),
             (half_length, half_width, wall_top),
             material,
         ),
         add_box(
-            "BroodBox_WallLeft",
+            f"{root_name}_WallLeft",
             (-half_length, -half_internal_width, 0.0),
             (-half_length + wall_thickness, half_internal_width, wall_top),
             material,
         ),
         add_box(
-            "BroodBox_WallRight",
+            f"{root_name}_WallRight",
             (half_length - wall_thickness, -half_internal_width, 0.0),
             (half_length, half_internal_width, wall_top),
             material,
         ),
     ]
 
-    root = make_root("BroodBox")
+    root = make_root(root_name)
     parent_parts(root, parts)
     return root, parts
 
 
-def build_brood_frame(frame, box):
+def build_brood_box(box):
+    return build_box("BroodBox", box)
+
+
+def build_super_box(box):
+    return build_box("SuperBox", box)
+
+
+def build_frame(root_name, frame, box):
     material = make_wood_material()
 
     frame_width = box["frameWidth"] * MM_TO_M
@@ -226,34 +274,42 @@ def build_brood_frame(frame, box):
 
     parts = [
         add_box(
-            "BroodFrame_TopBar",
+            f"{root_name}_TopBar",
             (-half_top_bar_length, -half_top_bar_depth, top_bar_bottom),
             (half_top_bar_length, half_top_bar_depth, frame_height),
             material,
         ),
         add_box(
-            "BroodFrame_SideBarLeft",
+            f"{root_name}_SideBarLeft",
             (-half_frame_width, -half_side_bar_depth, bottom_bar_thickness),
             (-side_bar_right, half_side_bar_depth, top_bar_bottom),
             material,
         ),
         add_box(
-            "BroodFrame_SideBarRight",
+            f"{root_name}_SideBarRight",
             (side_bar_right, -half_side_bar_depth, bottom_bar_thickness),
             (half_frame_width, half_side_bar_depth, top_bar_bottom),
             material,
         ),
         add_box(
-            "BroodFrame_BottomBar",
+            f"{root_name}_BottomBar",
             (-half_frame_width, -half_bottom_bar_depth, 0.0),
             (half_frame_width, half_bottom_bar_depth, bottom_bar_thickness),
             material,
         ),
     ]
 
-    root = make_root("BroodFrame")
+    root = make_root(root_name)
     parent_parts(root, parts)
     return root, parts
+
+
+def build_brood_frame(frame, box):
+    return build_frame("BroodFrame", frame, box)
+
+
+def build_super_frame(frame, box):
+    return build_frame("SuperFrame", frame, box)
 
 
 def build_bottom_board(board, reducer):
@@ -409,6 +465,169 @@ def build_entrance_reducer(reducer):
     return root, parts
 
 
+def build_queen_excluder(excluder):
+    wood = make_wood_material()
+    metal = make_metal_material()
+
+    length = excluder["length"] * MM_TO_M
+    width = excluder["width"] * MM_TO_M
+    thickness = excluder["thickness"] * MM_TO_M
+    rim_width = excluder["rimWidth"] * MM_TO_M
+    bar_width = excluder["barWidth"] * MM_TO_M
+    bar_count = excluder["barCount"]
+
+    usable_width = width - 2 * rim_width
+    if usable_width <= 0:
+        raise ValueError("The queen excluder rim must be narrower than the board.")
+    if bar_count <= 0:
+        raise ValueError("The queen excluder needs at least one bar.")
+
+    bar_spacing = usable_width / bar_count
+    if bar_width >= bar_spacing:
+        raise ValueError("The queen excluder bars must not touch each other.")
+
+    half_length = length / 2
+    half_width = width / 2
+
+    bars = []
+    for index in range(bar_count):
+        centre = -usable_width / 2 + bar_spacing * (index + 0.5)
+        bars.append(
+            (
+                (-half_length + rim_width, centre - bar_width / 2, 0.0),
+                (half_length - rim_width, centre + bar_width / 2, thickness),
+            )
+        )
+
+    parts = [
+        add_boxes(
+            "QueenExcluder_Rim",
+            [
+                (
+                    (-half_length, -half_width, 0.0),
+                    (half_length, -half_width + rim_width, thickness),
+                ),
+                (
+                    (-half_length, half_width - rim_width, 0.0),
+                    (half_length, half_width, thickness),
+                ),
+                (
+                    (-half_length, -half_width + rim_width, 0.0),
+                    (-half_length + rim_width, half_width - rim_width, thickness),
+                ),
+                (
+                    (half_length - rim_width, -half_width + rim_width, 0.0),
+                    (half_length, half_width - rim_width, thickness),
+                ),
+            ],
+            wood,
+        ),
+        add_boxes("QueenExcluder_Bars", bars, metal),
+    ]
+
+    root = make_root("QueenExcluder")
+    parent_parts(root, parts)
+    return root, parts
+
+
+def build_inner_cover(cover):
+    material = make_wood_material()
+
+    length = cover["length"] * MM_TO_M
+    width = cover["width"] * MM_TO_M
+    thickness = cover["thickness"] * MM_TO_M
+    hole_size = cover["holeSize"] * MM_TO_M
+
+    half_length = length / 2
+    half_width = width / 2
+    half_hole = hole_size / 2
+
+    if hole_size <= 0 or hole_size >= min(length, width):
+        raise ValueError("The inner cover hole must fit inside the board.")
+
+    parts = [
+        add_boxes(
+            "InnerCover_Board",
+            [
+                (
+                    (-half_length, -half_width, 0.0),
+                    (half_length, -half_hole, thickness),
+                ),
+                (
+                    (-half_length, half_hole, 0.0),
+                    (half_length, half_width, thickness),
+                ),
+                (
+                    (-half_length, -half_hole, 0.0),
+                    (-half_hole, half_hole, thickness),
+                ),
+                (
+                    (half_hole, -half_hole, 0.0),
+                    (half_length, half_hole, thickness),
+                ),
+            ],
+            material,
+        )
+    ]
+
+    root = make_root("InnerCover")
+    parent_parts(root, parts)
+    return root, parts
+
+
+def build_roof(roof):
+    material = make_metal_material()
+
+    length = roof["length"] * MM_TO_M
+    width = roof["width"] * MM_TO_M
+    height = roof["height"] * MM_TO_M
+    sheet_thickness = roof["sheetThickness"] * MM_TO_M
+
+    if sheet_thickness <= 0 or sheet_thickness >= height:
+        raise ValueError("The roof sheet must be thinner than the roof height.")
+
+    half_length = length / 2
+    half_width = width / 2
+    skirt_top = height - sheet_thickness
+
+    parts = [
+        add_box(
+            "Roof_Top",
+            (-half_length, -half_width, skirt_top),
+            (half_length, half_width, height),
+            material,
+        ),
+        add_box(
+            "Roof_SkirtFront",
+            (-half_length, -half_width, 0.0),
+            (half_length, -half_width + sheet_thickness, skirt_top),
+            material,
+        ),
+        add_box(
+            "Roof_SkirtBack",
+            (-half_length, half_width - sheet_thickness, 0.0),
+            (half_length, half_width, skirt_top),
+            material,
+        ),
+        add_box(
+            "Roof_SkirtLeft",
+            (-half_length, -half_width + sheet_thickness, 0.0),
+            (-half_length + sheet_thickness, half_width - sheet_thickness, skirt_top),
+            material,
+        ),
+        add_box(
+            "Roof_SkirtRight",
+            (half_length - sheet_thickness, -half_width + sheet_thickness, 0.0),
+            (half_length, half_width - sheet_thickness, skirt_top),
+            material,
+        ),
+    ]
+
+    root = make_root("Roof")
+    parent_parts(root, parts)
+    return root, parts
+
+
 def export_glb(file_name, root, parts):
     output_dir = os.path.join(repo_root(), "public", "models")
     os.makedirs(output_dir, exist_ok=True)
@@ -446,12 +665,19 @@ def main():
     board = dimensions["bottomBoard"]
     reducer = dimensions["entranceReducer"]
 
+    super_box = dimensions["superBox"]
+
     generate_model(BROOD_BOX_FILE, build_brood_box, box)
     generate_model(BROOD_FRAME_FILE, build_brood_frame, dimensions["broodFrame"], box)
     generate_model(BOTTOM_BOARD_FILE, build_bottom_board, board, reducer)
     generate_model(TRAY_FILE, build_tray, board)
     generate_model(LANDING_BOARD_FILE, build_landing_board, dimensions["landingBoard"])
     generate_model(ENTRANCE_REDUCER_FILE, build_entrance_reducer, reducer)
+    generate_model(QUEEN_EXCLUDER_FILE, build_queen_excluder, dimensions["queenExcluder"])
+    generate_model(SUPER_BOX_FILE, build_super_box, super_box)
+    generate_model(SUPER_FRAME_FILE, build_super_frame, dimensions["superFrame"], super_box)
+    generate_model(INNER_COVER_FILE, build_inner_cover, dimensions["innerCover"])
+    generate_model(ROOF_FILE, build_roof, dimensions["roof"])
 
 
 if __name__ == "__main__":

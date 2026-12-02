@@ -14,8 +14,9 @@ Richiede Blender installato (`brew install --cask blender`). Lo script legge le
 misure da `shared/dimensions.json` (millimetri), converte in metri ed esporta con
 Y verso l'alto. Quando cambia una misura o uno script, rigenera i GLB e
 committali nella stessa PR. Le misure del fondo antivarroa, del cassettino, del
-predellino, del riduttore di porticina e dei listelli dei telaini sono valori di
-partenza da confermare con l'utente (SPEC §12).
+predellino, del riduttore di porticina, dei listelli dei telaini, del melario,
+dell'escludiregina, del coprifavo e del tetto sono valori di partenza da
+confermare con l'utente (SPEC §12).
 
 ## Contratto dei nodi
 
@@ -74,6 +75,52 @@ documentati qui; cambiarli richiede di aggiornare codice e test insieme.
 | `EntranceReducer`       | radice del riduttore di porticina         |
 | `EntranceReducer_Left`  | metà sinistra, lascia aperta la porticina |
 | `EntranceReducer_Right` | metà destra, lascia aperta la porticina   |
+
+### `public/models/queen-excluder.glb`
+
+| Nodo                 | Descrizione                        |
+| -------------------- | ---------------------------------- |
+| `QueenExcluder`      | radice della griglia escludiregina |
+| `QueenExcluder_Rim`  | cornice in legno                   |
+| `QueenExcluder_Bars` | barre metalliche                   |
+
+### `public/models/super-box.glb`
+
+| Nodo                 | Descrizione                                     |
+| -------------------- | ----------------------------------------------- |
+| `SuperBox`           | radice del melario aperto                       |
+| `SuperBox_WallFront` | parete anteriore (+Z dopo l'esportazione Y up)  |
+| `SuperBox_WallBack`  | parete posteriore (‑Z dopo l'esportazione Y up) |
+| `SuperBox_WallLeft`  | parete sinistra (‑X)                            |
+| `SuperBox_WallRight` | parete destra (+X)                              |
+
+### `public/models/super-frame.glb`
+
+| Nodo                      | Descrizione                           |
+| ------------------------- | ------------------------------------- |
+| `SuperFrame`              | radice di un telaino da melario vuoto |
+| `SuperFrame_TopBar`       | portafavo superiore                   |
+| `SuperFrame_SideBarLeft`  | montante sinistro                     |
+| `SuperFrame_SideBarRight` | montante destro                       |
+| `SuperFrame_BottomBar`    | traversa inferiore                    |
+
+### `public/models/inner-cover.glb`
+
+| Nodo               | Descrizione                 |
+| ------------------ | --------------------------- |
+| `InnerCover`       | radice del coprifavo        |
+| `InnerCover_Board` | tavola con il foro centrale |
+
+### `public/models/roof.glb`
+
+| Nodo              | Descrizione                                     |
+| ----------------- | ----------------------------------------------- |
+| `Roof`            | radice del tetto in lamiera                     |
+| `Roof_Top`        | lamiera superiore                               |
+| `Roof_SkirtFront` | fascia anteriore (+Z dopo l'esportazione Y up)  |
+| `Roof_SkirtBack`  | fascia posteriore (‑Z dopo l'esportazione Y up) |
+| `Roof_SkirtLeft`  | fascia sinistra (‑X)                            |
+| `Roof_SkirtRight` | fascia destra (+X)                              |
 
 Il test `tests/models.test.ts` verifica che ogni GLB committato contenga i nodi
 documentati, che le misure siano in metri e che l'asse Y sia quello verticale,

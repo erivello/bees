@@ -5,6 +5,11 @@ export const BOTTOM_BOARD_MODEL_FILE = 'bottom-board.glb';
 export const TRAY_MODEL_FILE = 'tray.glb';
 export const LANDING_BOARD_MODEL_FILE = 'landing-board.glb';
 export const ENTRANCE_REDUCER_MODEL_FILE = 'entrance-reducer.glb';
+export const QUEEN_EXCLUDER_MODEL_FILE = 'queen-excluder.glb';
+export const SUPER_BOX_MODEL_FILE = 'super-box.glb';
+export const SUPER_FRAME_MODEL_FILE = 'super-frame.glb';
+export const INNER_COVER_MODEL_FILE = 'inner-cover.glb';
+export const ROOF_MODEL_FILE = 'roof.glb';
 
 export const BROOD_BOX_NODES = {
   root: 'BroodBox',
@@ -45,4 +50,40 @@ export const ENTRANCE_REDUCER_NODES = {
   root: 'EntranceReducer',
   left: 'EntranceReducer_Left',
   right: 'EntranceReducer_Right',
+} as const;
+
+export const QUEEN_EXCLUDER_NODES = {
+  root: 'QueenExcluder',
+  rim: 'QueenExcluder_Rim',
+  bars: 'QueenExcluder_Bars',
+} as const;
+
+export const SUPER_BOX_NODES = {
+  root: 'SuperBox',
+  wallFront: 'SuperBox_WallFront',
+  wallBack: 'SuperBox_WallBack',
+  wallLeft: 'SuperBox_WallLeft',
+  wallRight: 'SuperBox_WallRight',
+} as const;
+
+export const SUPER_FRAME_NODES = {
+  root: 'SuperFrame',
+  topBar: 'SuperFrame_TopBar',
+  sideBarLeft: 'SuperFrame_SideBarLeft',
+  sideBarRight: 'SuperFrame_SideBarRight',
+  bottomBar: 'SuperFrame_BottomBar',
+} as const;
+
+export const INNER_COVER_NODES = {
+  root: 'InnerCover',
+  board: 'InnerCover_Board',
+} as const;
+
+export const ROOF_NODES = {
+  root: 'Roof',
+  top: 'Roof_Top',
+  skirtFront: 'Roof_SkirtFront',
+  skirtBack: 'Roof_SkirtBack',
+  skirtLeft: 'Roof_SkirtLeft',
+  skirtRight: 'Roof_SkirtRight',
 } as const;
