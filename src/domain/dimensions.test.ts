@@ -11,6 +11,7 @@ import {
   dimensions,
   framesFit,
   framesSpan,
+  framesTopBarsFit,
   millimetresToMetres,
   parseDimensions,
   queenExcluderBarCentres,
@@ -98,6 +99,7 @@ describe('dimensions.json', () => {
     expect(centres).toHaveLength(superBox.frameCount);
     expect(framesSpan(superBox)).toBe(superBox.frameCount * superBox.frameSpacing);
     expect(framesFit(superBox)).toBe(true);
+    expect(framesTopBarsFit(superBox)).toBe(true);
     for (let index = 1; index < centres.length; index += 1) {
       const previous = centres[index - 1] ?? 0;
       const current = centres[index] ?? 0;

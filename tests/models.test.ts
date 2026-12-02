@@ -282,6 +282,18 @@ describe('top of the hive', () => {
     expect(roof.max[0] - roof.min[0]).toBeGreaterThan(cover.max[0] - cover.min[0]);
     expect(roof.max[2] - roof.min[2]).toBeGreaterThan(cover.max[2] - cover.min[2]);
   });
+
+  it('puts the roof top sheet above the skirts so it can rest on the inner cover', () => {
+    const roof = readGlbJson(ROOF_MODEL_FILE);
+    const top = nodeBounds(roof, ROOF_NODES.top);
+    const skirt = nodeBounds(roof, ROOF_NODES.skirtFront);
+    const skirtTop = mm(dimensions.roof.height - dimensions.roof.sheetThickness);
+
+    expect(top.min[1]).toBeCloseTo(skirtTop, 4);
+    expect(top.max[1] - top.min[1]).toBeCloseTo(mm(dimensions.roof.sheetThickness), 4);
+    expect(skirt.max[1]).toBeCloseTo(top.min[1], 4);
+    expect(skirt.min[1]).toBeCloseTo(0, 4);
+  });
 });
 
 describe('bottom board vertical layout', () => {

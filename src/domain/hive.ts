@@ -64,7 +64,7 @@ export function hiveExternalSize(dimensionsInUse: HiveDimensions = dimensions): 
       queenExcluder.thickness +
       superBox.wallHeight +
       innerCover.thickness +
-      roof.height,
+      roof.sheetThickness,
   };
 }
 
@@ -100,9 +100,11 @@ export function hiveCentreMetres(dimensionsInUse: HiveDimensions = dimensions): 
  * top of the bottom board. The frames stand at the base of the brood box,
  * above the screen, with their top bars flush with the top of the box (no
  * top-bar rebate is modelled yet). Above the brood box stack the queen
- * excluder, the super with its frames, the inner cover and the metal roof, all
- * flush with the outer box footprint. The reducer fills the entrance gap in
- * the front rim, with the landing board right in front of it.
+ * excluder, the super with its frames and the inner cover, all flush with the
+ * outer box footprint. The metal roof rests its top sheet on the inner cover,
+ * with its skirts hanging down around the top of the super. The reducer fills
+ * the entrance gap in the front rim, with the landing board right in front of
+ * it.
  */
 export function hiveLayout(dimensionsInUse: HiveDimensions = dimensions): HiveLayout {
   const {
@@ -113,6 +115,7 @@ export function hiveLayout(dimensionsInUse: HiveDimensions = dimensions): HiveLa
     superBox,
     queenExcluder,
     innerCover,
+    roof,
   } = dimensionsInUse;
   const bottomBoardHeight = bottomBoard.height;
   const halfBottomBoardWidth = bottomBoard.width / 2;
@@ -121,6 +124,8 @@ export function hiveLayout(dimensionsInUse: HiveDimensions = dimensions): HiveLa
   const queenExcluderTop = broodBoxTop + queenExcluder.thickness;
   const superBoxTop = queenExcluderTop + superBox.wallHeight;
   const innerCoverTop = superBoxTop + innerCover.thickness;
+  const roofSkirtHeight = roof.height - roof.sheetThickness;
+  const roofBottom = innerCoverTop - roofSkirtHeight;
 
   return {
     bottomBoard: { x: 0, y: 0, z: 0 },
@@ -149,6 +154,6 @@ export function hiveLayout(dimensionsInUse: HiveDimensions = dimensions): HiveLa
       z: millimetresToMetres(centre),
     })),
     innerCover: { x: 0, y: millimetresToMetres(superBoxTop), z: 0 },
-    roof: { x: 0, y: millimetresToMetres(innerCoverTop), z: 0 },
+    roof: { x: 0, y: millimetresToMetres(roofBottom), z: 0 },
   };
 }

@@ -127,10 +127,16 @@ describe('hive layout', () => {
     const superBoxTop = queenExcluderTop + superBox.wallHeight;
     const innerCoverTop = superBoxTop + innerCover.thickness;
 
+    const roofSkirtHeight = roof.height - roof.sheetThickness;
+    const roofSheetBottom = innerCoverTop;
+
     expect(layout.queenExcluder.y).toBeCloseTo(mm(broodBoxTop), 6);
     expect(layout.superBox.y).toBeCloseTo(mm(queenExcluderTop), 6);
     expect(layout.innerCover.y).toBeCloseTo(mm(superBoxTop), 6);
-    expect(layout.roof.y).toBeCloseTo(mm(innerCoverTop), 6);
+
+    expect(layout.roof.y).toBeCloseTo(mm(roofSheetBottom - roofSkirtHeight), 6);
+    expect(layout.roof.y + mm(roofSkirtHeight)).toBeCloseTo(mm(roofSheetBottom), 6);
+    expect(layout.roof.y).toBeLessThan(mm(superBoxTop));
     expect(layout.roof.y + mm(roof.height)).toBeCloseTo(mm(hiveExternalSize().height), 6);
   });
 
@@ -146,9 +152,10 @@ describe('hive layout', () => {
     });
 
     const halfInternalWidth = mm(dimensions.superBox.internalWidth) / 2;
+    const halfTopBarDepth = mm(dimensions.superFrame.topBarDepth) / 2;
     for (const position of layout.superFrames) {
       expect(position.y).toBeCloseTo(layout.superBox.y, 6);
-      expect(Math.abs(position.z)).toBeLessThanOrEqual(halfInternalWidth);
+      expect(Math.abs(position.z) + halfTopBarDepth).toBeLessThanOrEqual(halfInternalWidth);
     }
   });
 
@@ -170,7 +177,7 @@ describe('hive layout', () => {
           queenExcluder.thickness +
           superBox.wallHeight +
           innerCover.thickness +
-          roof.height,
+          roof.sheetThickness,
       ),
       6,
     );
