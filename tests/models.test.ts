@@ -1,8 +1,26 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { broodBoxExternalSizeMetres, dimensions } from '../src/domain/dimensions';
-import { BROOD_BOX_NODES } from '../src/domain/model-contract';
+import {
+  broodBoxExternalSizeMetres,
+  dimensions,
+  millimetresToMetres,
+  type Size3,
+} from '../src/domain/dimensions';
+import {
+  BOTTOM_BOARD_MODEL_FILE,
+  BOTTOM_BOARD_NODES,
+  BROOD_BOX_MODEL_FILE,
+  BROOD_BOX_NODES,
+  BROOD_FRAME_MODEL_FILE,
+  BROOD_FRAME_NODES,
+  ENTRANCE_REDUCER_MODEL_FILE,
+  ENTRANCE_REDUCER_NODES,
+  LANDING_BOARD_MODEL_FILE,
+  LANDING_BOARD_NODES,
+  TRAY_MODEL_FILE,
+  TRAY_NODES,
+} from '../src/domain/model-contract';
 
 const GLB_MAGIC = 0x46546c67;
 const GLB_JSON_CHUNK = 0x4e4f534a;
@@ -29,9 +47,21 @@ interface GltfJson {
   accessors?: GltfAccessor[];
 }
 
-const EXPECTED_BROOD_BOX_NODES = Object.values(BROOD_BOX_NODES);
+interface Bounds {
+  min: [number, number, number];
+  max: [number, number, number];
+}
 
-function readGlbJson(filePath: string): GltfJson {
+interface ModelSpec {
+  fileName: string;
+  nodes: readonly string[];
+  size: Size3;
+}
+
+const mm = millimetresToMetres;
+
+function readGlbJson(fileName: string): GltfJson {
+  const filePath = resolve(process.cwd(), 'public/models', fileName);
   const buffer = readFileSync(filePath);
   expect(buffer.readUInt32LE(0)).toBe(GLB_MAGIC);
   expect(buffer.readUInt32LE(16)).toBe(GLB_JSON_CHUNK);
@@ -52,46 +82,104 @@ function positionAccessors(json: GltfJson): GltfAccessor[] {
     .filter((accessor): accessor is GltfAccessor => accessor !== undefined);
 }
 
-describe('public/models/brood-box.glb', () => {
-  const glb = readGlbJson(resolve(process.cwd(), 'public/models/brood-box.glb'));
+function boundsOf(json: GltfJson): Bounds {
+  const min: [number, number, number] = [Infinity, Infinity, Infinity];
+  const max: [number, number, number] = [-Infinity, -Infinity, -Infinity];
+
+  for (const accessor of positionAccessors(json)) {
+    if (!accessor.min || !accessor.max) {
+      continue;
+    }
+
+    for (let axis = 0; axis < 3; axis += 1) {
+      min[axis] = Math.min(min[axis] ?? Infinity, accessor.min[axis] ?? Infinity);
+      max[axis] = Math.max(max[axis] ?? -Infinity, accessor.max[axis] ?? -Infinity);
+    }
+  }
+
+  return { min, max };
+}
+
+function modelSpecs(): ModelSpec[] {
+  const { broodBox, broodFrame, bottomBoard, landingBoard, entranceReducer } = dimensions;
+
+  return [
+    {
+      fileName: BROOD_BOX_MODEL_FILE,
+      nodes: Object.values(BROOD_BOX_NODES),
+      size: broodBoxExternalSizeMetres(broodBox),
+    },
+    {
+      fileName: BROOD_FRAME_MODEL_FILE,
+      nodes: Object.values(BROOD_FRAME_NODES),
+      size: {
+        length: mm(broodBox.topBarLength),
+        width: mm(
+          Math.max(broodFrame.topBarDepth, broodFrame.sideBarDepth, broodFrame.bottomBarDepth),
+        ),
+        height: mm(broodBox.frameHeight),
+      },
+    },
+    {
+      fileName: BOTTOM_BOARD_MODEL_FILE,
+      nodes: Object.values(BOTTOM_BOARD_NODES),
+      size: {
+        length: mm(bottomBoard.length),
+        width: mm(bottomBoard.width),
+        height: mm(bottomBoard.height),
+      },
+    },
+    {
+      fileName: TRAY_MODEL_FILE,
+      nodes: Object.values(TRAY_NODES),
+      size: {
+        length: mm(bottomBoard.trayLength),
+        width: mm(bottomBoard.trayWidth),
+        height: mm(bottomBoard.trayHeight),
+      },
+    },
+    {
+      fileName: LANDING_BOARD_MODEL_FILE,
+      nodes: Object.values(LANDING_BOARD_NODES),
+      size: {
+        length: mm(landingBoard.length),
+        width: mm(landingBoard.depth),
+        height: mm(landingBoard.thickness),
+      },
+    },
+    {
+      fileName: ENTRANCE_REDUCER_MODEL_FILE,
+      nodes: Object.values(ENTRANCE_REDUCER_NODES),
+      size: {
+        length: mm(entranceReducer.width),
+        width: mm(entranceReducer.thickness),
+        height: mm(entranceReducer.height),
+      },
+    },
+  ];
+}
+
+describe.each(modelSpecs())('public/models/$fileName', ({ fileName, nodes, size }) => {
+  const glb = readGlbJson(fileName);
 
   it('contains the documented node names the code looks up', () => {
     const nodeNames = (glb.nodes ?? []).map((node) => node.name);
 
-    for (const expectedName of EXPECTED_BROOD_BOX_NODES) {
+    for (const expectedName of nodes) {
       expect(nodeNames).toContain(expectedName);
     }
   });
 
   it('is expressed in metres with Y up, matching dimensions.json', () => {
-    const accessors = positionAccessors(glb);
-    expect(accessors.length).toBeGreaterThan(0);
+    const bounds = boundsOf(glb);
+    expect(bounds.max[0]).toBeGreaterThan(bounds.min[0]);
+    expect(bounds.max[1]).toBeGreaterThan(bounds.min[1]);
+    expect(bounds.max[2]).toBeGreaterThan(bounds.min[2]);
 
-    let minX = Infinity;
-    let minY = Infinity;
-    let minZ = Infinity;
-    let maxX = -Infinity;
-    let maxY = -Infinity;
-    let maxZ = -Infinity;
-
-    for (const accessor of accessors) {
-      if (!accessor.min || !accessor.max) {
-        continue;
-      }
-      minX = Math.min(minX, accessor.min[0] ?? Infinity);
-      minY = Math.min(minY, accessor.min[1] ?? Infinity);
-      minZ = Math.min(minZ, accessor.min[2] ?? Infinity);
-      maxX = Math.max(maxX, accessor.max[0] ?? -Infinity);
-      maxY = Math.max(maxY, accessor.max[1] ?? -Infinity);
-      maxZ = Math.max(maxZ, accessor.max[2] ?? -Infinity);
-    }
-
-    const size = broodBoxExternalSizeMetres(dimensions.broodBox);
-
-    expect(maxX - minX).toBeCloseTo(size.length, 3);
-    expect(maxY - minY).toBeCloseTo(size.height, 3);
-    expect(maxZ - minZ).toBeCloseTo(size.width, 3);
-    expect(minY).toBeCloseTo(0, 3);
-    expect(maxX).toBeLessThan(2);
+    expect(bounds.max[0] - bounds.min[0]).toBeCloseTo(size.length, 3);
+    expect(bounds.max[1] - bounds.min[1]).toBeCloseTo(size.height, 3);
+    expect(bounds.max[2] - bounds.min[2]).toBeCloseTo(size.width, 3);
+    expect(bounds.min[1]).toBeCloseTo(0, 3);
+    expect(bounds.max[0]).toBeLessThan(2);
   });
 });

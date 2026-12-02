@@ -12,7 +12,10 @@ npm run models
 
 Richiede Blender installato (`brew install --cask blender`). Lo script legge le
 misure da `shared/dimensions.json` (millimetri), converte in metri ed esporta con
-Y verso l'alto.
+Y verso l'alto. Quando cambia una misura o uno script, rigenera i GLB e
+committali nella stessa PR. Le misure del fondo antivarroa, del cassettino, del
+predellino e del riduttore di porticina sono valori di partenza da confermare
+con l'utente (SPEC §12).
 
 ## Contratto dei nodi
 
@@ -23,13 +26,55 @@ documentati qui; cambiarli richiede di aggiornare codice e test insieme.
 
 | Nodo                 | Descrizione                                     |
 | -------------------- | ----------------------------------------------- |
-| `BroodBox`           | radice del nido Dadant-Blatt                    |
-| `BroodBox_Floor`     | fondo solido                                    |
+| `BroodBox`           | radice del nido Dadant-Blatt aperto             |
 | `BroodBox_WallFront` | parete anteriore (+Z dopo l'esportazione Y up)  |
 | `BroodBox_WallBack`  | parete posteriore (‑Z dopo l'esportazione Y up) |
 | `BroodBox_WallLeft`  | parete sinistra (‑X)                            |
 | `BroodBox_WallRight` | parete destra (+X)                              |
 
-Il test `tests/models.test.ts` verifica che il GLB committato contenga questi
-nodi, che le misure siano in metri e che l'asse Y sia quello verticale, senza
-bisogno di Blender.
+### `public/models/brood-frame.glb`
+
+| Nodo                      | Descrizione                        |
+| ------------------------- | ---------------------------------- |
+| `BroodFrame`              | radice di un telaino da nido vuoto |
+| `BroodFrame_TopBar`       | portafavo superiore                |
+| `BroodFrame_SideBarLeft`  | montante sinistro                  |
+| `BroodFrame_SideBarRight` | montante destro                    |
+| `BroodFrame_BottomBar`    | traversa inferiore                 |
+
+### `public/models/bottom-board.glb`
+
+| Nodo                   | Descrizione                 |
+| ---------------------- | --------------------------- |
+| `BottomBoard`          | radice del fondo antivarroa |
+| `BottomBoard_RimFront` | bordo anteriore (+Z)        |
+| `BottomBoard_RimBack`  | bordo posteriore (‑Z)       |
+| `BottomBoard_RimLeft`  | bordo sinistro (‑X)         |
+| `BottomBoard_RimRight` | bordo destro (+X)           |
+| `BottomBoard_Screen`   | rete antivarroa             |
+
+### `public/models/tray.glb`
+
+| Nodo        | Descrizione                      |
+| ----------- | -------------------------------- |
+| `Tray`      | radice del cassettino estraibile |
+| `Tray_Base` | corpo del cassettino             |
+
+### `public/models/landing-board.glb`
+
+| Nodo                 | Descrizione           |
+| -------------------- | --------------------- |
+| `LandingBoard`       | radice del predellino |
+| `LandingBoard_Board` | piano del predellino  |
+
+### `public/models/entrance-reducer.glb`
+
+| Nodo                    | Descrizione                               |
+| ----------------------- | ----------------------------------------- |
+| `EntranceReducer`       | radice del riduttore di porticina         |
+| `EntranceReducer_Left`  | metà sinistra, lascia aperta la porticina |
+| `EntranceReducer_Right` | metà destra, lascia aperta la porticina   |
+
+Il test `tests/models.test.ts` verifica che ogni GLB committato contenga i nodi
+documentati, che le misure siano in metri e che l'asse Y sia quello verticale,
+senza bisogno di Blender.

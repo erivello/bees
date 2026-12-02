@@ -5,11 +5,39 @@
     "internalWidth": 370,
     "wallHeight": 300,
     "wallThickness": 20,
-    "floorThickness": 20,
     "frameCount": 10,
     "frameSpacing": 37,
     "frameWidth": 435,
     "frameHeight": 300,
     "topBarLength": 470
+  },
+  "broodFrame": {
+    "topBarThickness": 20,
+    "topBarDepth": 25,
+    "sideBarThickness": 10,
+    "sideBarDepth": 10,
+    "bottomBarThickness": 10,
+    "bottomBarDepth": 10
+  },
+  "bottomBoard": {
+    "length": 530,
+    "width": 430,
+    "height": 40,
+    "rimWidth": 30,
+    "screenThickness": 2,
+    "trayLength": 470,
+    "trayWidth": 370,
+    "trayHeight": 20
+  },
+  "landingBoard": {
+    "length": 470,
+    "depth": 100,
+    "thickness": 20
+  },
+  "entranceReducer": {
+    "width": 470,
+    "height": 20,
+    "thickness": 15,
+    "openingWidth": 120
   }
 }

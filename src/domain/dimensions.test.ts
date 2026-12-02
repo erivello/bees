@@ -3,6 +3,7 @@ import rawDimensions from '../../shared/dimensions.json';
 import {
   broodBoxExternalSize,
   broodBoxExternalSizeMetres,
+  broodFrameCentres,
   broodFramesFit,
   broodFramesSpan,
   broodFramesTopBarsFit,
@@ -20,6 +21,14 @@ describe('dimensions.json', () => {
     expect(dimensions.broodBox.frameCount).toBe(10);
   });
 
+  it('loads the bottom-of-the-hive measurements from the shared file', () => {
+    expect(dimensions.broodFrame.topBarThickness).toBeGreaterThan(0);
+    expect(dimensions.bottomBoard.length).toBeGreaterThan(0);
+    expect(dimensions.bottomBoard.trayLength).toBeGreaterThan(0);
+    expect(dimensions.landingBoard.depth).toBeGreaterThan(0);
+    expect(dimensions.entranceReducer.openingWidth).toBeGreaterThan(0);
+  });
+
   it('fits ten brood frames at the configured frame spacing', () => {
     const box = dimensions.broodBox;
     expect(broodFramesSpan(box)).toBe(box.frameCount * box.frameSpacing);
@@ -27,13 +36,36 @@ describe('dimensions.json', () => {
     expect(broodFramesTopBarsFit(box)).toBe(true);
   });
 
-  it('derives the external brood box size including walls and floor', () => {
+  it('spaces the brood frames evenly across the box', () => {
+    const box = dimensions.broodBox;
+    const centres = broodFrameCentres(box);
+
+    expect(centres).toHaveLength(box.frameCount);
+    for (let index = 1; index < centres.length; index += 1) {
+      const previous = centres[index - 1] ?? 0;
+      const current = centres[index] ?? 0;
+      expect(current - previous).toBeCloseTo(box.frameSpacing);
+    }
+  });
+
+  it('derives the external size of the open brood box', () => {
     const box = dimensions.broodBox;
     expect(broodBoxExternalSize(box)).toEqual({
       length: box.internalLength + 2 * box.wallThickness,
       width: box.internalWidth + 2 * box.wallThickness,
-      height: box.wallHeight + box.floorThickness,
+      height: box.wallHeight,
     });
+  });
+
+  it('keeps the tray inside the bottom board rims', () => {
+    const board = dimensions.bottomBoard;
+    expect(board.trayLength).toBeLessThanOrEqual(board.length - 2 * board.rimWidth);
+    expect(board.trayWidth).toBeLessThanOrEqual(board.width - 2 * board.rimWidth);
+    expect(board.trayHeight).toBeLessThan(board.height);
+  });
+
+  it('keeps the entrance opening inside the reducer', () => {
+    expect(dimensions.entranceReducer.openingWidth).toBeLessThan(dimensions.entranceReducer.width);
   });
 
   it('converts millimetres to metres for the 3D scene', () => {
@@ -51,9 +83,20 @@ describe('dimensions.json', () => {
     expect(() => parseDimensions({ units: 'metres', broodBox: {} })).toThrow();
     expect(() =>
       parseDimensions({
-        units: 'millimetres',
+        ...rawDimensions,
         broodBox: { ...rawDimensions.broodBox, frameCount: 10.5 },
       }),
     ).toThrow();
+    expect(() =>
+      parseDimensions({
+        ...rawDimensions,
+        bottomBoard: { ...rawDimensions.bottomBoard, trayLength: 0 },
+      }),
+    ).toThrow();
+    expect(() => {
+      const missing = { ...rawDimensions } as Record<string, unknown>;
+      delete missing.landingBoard;
+      return parseDimensions(missing);
+    }).toThrow();
   });
 });
