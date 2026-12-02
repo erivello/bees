@@ -56,6 +56,33 @@ export interface EntranceReducerDimensions {
   openingWidth: number;
 }
 
+export interface QueenExcluderDimensions {
+  length: number;
+  width: number;
+  thickness: number;
+  rimWidth: number;
+  barWidth: number;
+  barCount: number;
+}
+
+export type SuperBoxDimensions = BroodBoxDimensions;
+
+export type SuperFrameDimensions = BroodFrameDimensions;
+
+export interface InnerCoverDimensions {
+  length: number;
+  width: number;
+  thickness: number;
+  holeSize: number;
+}
+
+export interface RoofDimensions {
+  length: number;
+  width: number;
+  height: number;
+  sheetThickness: number;
+}
+
 export interface HiveDimensions {
   units: 'millimetres';
   broodBox: BroodBoxDimensions;
@@ -63,6 +90,11 @@ export interface HiveDimensions {
   bottomBoard: BottomBoardDimensions;
   landingBoard: LandingBoardDimensions;
   entranceReducer: EntranceReducerDimensions;
+  queenExcluder: QueenExcluderDimensions;
+  superBox: SuperBoxDimensions;
+  superFrame: SuperFrameDimensions;
+  innerCover: InnerCoverDimensions;
+  roof: RoofDimensions;
 }
 
 export interface Size3 {
@@ -156,6 +188,35 @@ function readEntranceReducer(source: Record<string, unknown>): EntranceReducerDi
   };
 }
 
+function readQueenExcluder(source: Record<string, unknown>): QueenExcluderDimensions {
+  return {
+    length: readPositiveNumber(source, 'length'),
+    width: readPositiveNumber(source, 'width'),
+    thickness: readPositiveNumber(source, 'thickness'),
+    rimWidth: readPositiveNumber(source, 'rimWidth'),
+    barWidth: readPositiveNumber(source, 'barWidth'),
+    barCount: readPositiveInteger(source, 'barCount'),
+  };
+}
+
+function readInnerCover(source: Record<string, unknown>): InnerCoverDimensions {
+  return {
+    length: readPositiveNumber(source, 'length'),
+    width: readPositiveNumber(source, 'width'),
+    thickness: readPositiveNumber(source, 'thickness'),
+    holeSize: readPositiveNumber(source, 'holeSize'),
+  };
+}
+
+function readRoof(source: Record<string, unknown>): RoofDimensions {
+  return {
+    length: readPositiveNumber(source, 'length'),
+    width: readPositiveNumber(source, 'width'),
+    height: readPositiveNumber(source, 'height'),
+    sheetThickness: readPositiveNumber(source, 'sheetThickness'),
+  };
+}
+
 export function parseDimensions(source: unknown): HiveDimensions {
   if (typeof source !== 'object' || source === null) {
     throw new Error('Invalid dimensions file: expected an object.');
@@ -173,6 +234,11 @@ export function parseDimensions(source: unknown): HiveDimensions {
     bottomBoard: readBottomBoard(readSubObject(record, 'bottomBoard')),
     landingBoard: readLandingBoard(readSubObject(record, 'landingBoard')),
     entranceReducer: readEntranceReducer(readSubObject(record, 'entranceReducer')),
+    queenExcluder: readQueenExcluder(readSubObject(record, 'queenExcluder')),
+    superBox: readBroodBox(readSubObject(record, 'superBox')),
+    superFrame: readBroodFrame(readSubObject(record, 'superFrame')),
+    innerCover: readInnerCover(readSubObject(record, 'innerCover')),
+    roof: readRoof(readSubObject(record, 'roof')),
   };
 }
 
@@ -182,8 +248,17 @@ export function millimetresToMetres(millimetres: number): number {
   return millimetres / MILLIMETRES_PER_METRE;
 }
 
-/** External footprint of the open brood box, in millimetres. */
-export function broodBoxExternalSize(box: BroodBoxDimensions): Size3 {
+/** Measurements that describe a box holding frames side by side. */
+export interface FrameLayout {
+  frameCount: number;
+  frameSpacing: number;
+  internalWidth: number;
+  internalLength: number;
+  topBarLength: number;
+}
+
+/** External footprint of an open box, in millimetres. */
+export function boxExternalSize(box: BroodBoxDimensions): Size3 {
   return {
     length: box.internalLength + 2 * box.wallThickness,
     width: box.internalWidth + 2 * box.wallThickness,
@@ -191,9 +266,9 @@ export function broodBoxExternalSize(box: BroodBoxDimensions): Size3 {
   };
 }
 
-/** External footprint of the open brood box, in metres. */
-export function broodBoxExternalSizeMetres(box: BroodBoxDimensions): Size3 {
-  const size = broodBoxExternalSize(box);
+/** External footprint of an open box, in metres. */
+export function boxExternalSizeMetres(box: BroodBoxDimensions): Size3 {
+  const size = boxExternalSize(box);
   return {
     length: millimetresToMetres(size.length),
     width: millimetresToMetres(size.width),
@@ -201,23 +276,76 @@ export function broodBoxExternalSizeMetres(box: BroodBoxDimensions): Size3 {
   };
 }
 
-/** Space taken by all frames sitting side by side at the configured spacing. */
-export function broodFramesSpan(box: BroodBoxDimensions): number {
-  return box.frameCount * box.frameSpacing;
+/** External footprint of the open brood box, in millimetres. */
+export function broodBoxExternalSize(box: BroodBoxDimensions): Size3 {
+  return boxExternalSize(box);
 }
 
-/** Whether the configured frames fit inside the brood box. */
-export function broodFramesFit(box: BroodBoxDimensions): boolean {
-  return broodFramesSpan(box) <= box.internalWidth;
+/** External footprint of the open brood box, in metres. */
+export function broodBoxExternalSizeMetres(box: BroodBoxDimensions): Size3 {
+  return boxExternalSizeMetres(box);
+}
+
+/** Space taken by all frames sitting side by side at the configured spacing. */
+export function framesSpan(layout: FrameLayout): number {
+  return layout.frameCount * layout.frameSpacing;
+}
+
+/** Whether the configured frames fit inside the box. */
+export function framesFit(layout: FrameLayout): boolean {
+  return framesSpan(layout) <= layout.internalWidth;
 }
 
 /** Whether the frame top bars fit along the internal length of the box. */
+export function framesTopBarsFit(layout: FrameLayout): boolean {
+  return layout.topBarLength <= layout.internalLength;
+}
+
+/** Offsets along the box width of the centre of every frame, in millimetres. */
+export function frameCentres(layout: FrameLayout): number[] {
+  const first = -((layout.frameCount - 1) * layout.frameSpacing) / 2;
+  return Array.from(
+    { length: layout.frameCount },
+    (_, index) => first + index * layout.frameSpacing,
+  );
+}
+
+/** Space taken by all brood frames sitting side by side at the configured spacing. */
+export function broodFramesSpan(box: BroodBoxDimensions): number {
+  return framesSpan(box);
+}
+
+/** Whether the configured brood frames fit inside the brood box. */
+export function broodFramesFit(box: BroodBoxDimensions): boolean {
+  return framesFit(box);
+}
+
+/** Whether the brood frame top bars fit along the internal length of the box. */
 export function broodFramesTopBarsFit(box: BroodBoxDimensions): boolean {
-  return box.topBarLength <= box.internalLength;
+  return framesTopBarsFit(box);
 }
 
 /** Offsets along the box width of the centre of every brood frame, in millimetres. */
 export function broodFrameCentres(box: BroodBoxDimensions): number[] {
-  const first = -((box.frameCount - 1) * box.frameSpacing) / 2;
-  return Array.from({ length: box.frameCount }, (_, index) => first + index * box.frameSpacing);
+  return frameCentres(box);
+}
+
+/** Space taken by all super frames sitting side by side at the configured spacing. */
+export function superFramesSpan(box: SuperBoxDimensions): number {
+  return framesSpan(box);
+}
+
+/** Offsets along the box width of the centre of every super frame, in millimetres. */
+export function superFrameCentres(box: SuperBoxDimensions): number[] {
+  return frameCentres(box);
+}
+
+/** Offsets along the width of every queen excluder bar, in millimetres. */
+export function queenExcluderBarCentres(excluder: QueenExcluderDimensions): number[] {
+  const usableWidth = excluder.width - 2 * excluder.rimWidth;
+  const spacing = usableWidth / excluder.barCount;
+  return Array.from(
+    { length: excluder.barCount },
+    (_, index) => -usableWidth / 2 + spacing * (index + 0.5),
+  );
 }

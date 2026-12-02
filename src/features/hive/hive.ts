@@ -9,8 +9,18 @@ import {
   BROOD_FRAME_NODES,
   ENTRANCE_REDUCER_MODEL_FILE,
   ENTRANCE_REDUCER_NODES,
+  INNER_COVER_MODEL_FILE,
+  INNER_COVER_NODES,
   LANDING_BOARD_MODEL_FILE,
   LANDING_BOARD_NODES,
+  QUEEN_EXCLUDER_MODEL_FILE,
+  QUEEN_EXCLUDER_NODES,
+  ROOF_MODEL_FILE,
+  ROOF_NODES,
+  SUPER_BOX_MODEL_FILE,
+  SUPER_BOX_NODES,
+  SUPER_FRAME_MODEL_FILE,
+  SUPER_FRAME_NODES,
   TRAY_MODEL_FILE,
   TRAY_NODES,
 } from '../../domain/model-contract';
@@ -38,18 +48,36 @@ function place(object: Object3D, position: Point3): void {
 }
 
 /**
- * Loads the modelled hive components and assembles the bottom of the hive:
- * screened bottom board, tray, landing board, entrance reducer, brood box and
- * ten empty brood frames at the spacing from dimensions.json.
+ * Loads the modelled hive components and assembles the complete closed hive:
+ * screened bottom board, tray, landing board, entrance reducer, brood box with
+ * ten empty brood frames, queen excluder, super with ten empty super frames,
+ * inner cover and metal roof. Frames sit at the spacing from dimensions.json.
  */
 export async function loadHive(): Promise<Group> {
-  const [bottomBoard, tray, landingBoard, entranceReducer, broodBox, frame] = await Promise.all([
+  const [
+    bottomBoard,
+    tray,
+    landingBoard,
+    entranceReducer,
+    broodBox,
+    frame,
+    queenExcluder,
+    superBox,
+    superFrame,
+    innerCover,
+    roof,
+  ] = await Promise.all([
     loadComponent(BOTTOM_BOARD_MODEL_FILE, BOTTOM_BOARD_NODES.root),
     loadComponent(TRAY_MODEL_FILE, TRAY_NODES.root),
     loadComponent(LANDING_BOARD_MODEL_FILE, LANDING_BOARD_NODES.root),
     loadComponent(ENTRANCE_REDUCER_MODEL_FILE, ENTRANCE_REDUCER_NODES.root),
     loadBroodBox(),
     loadComponent(BROOD_FRAME_MODEL_FILE, BROOD_FRAME_NODES.root),
+    loadComponent(QUEEN_EXCLUDER_MODEL_FILE, QUEEN_EXCLUDER_NODES.root),
+    loadComponent(SUPER_BOX_MODEL_FILE, SUPER_BOX_NODES.root),
+    loadComponent(SUPER_FRAME_MODEL_FILE, SUPER_FRAME_NODES.root),
+    loadComponent(INNER_COVER_MODEL_FILE, INNER_COVER_NODES.root),
+    loadComponent(ROOF_MODEL_FILE, ROOF_NODES.root),
   ]);
 
   const layout = hiveLayout();
@@ -61,6 +89,10 @@ export async function loadHive(): Promise<Group> {
   place(landingBoard, layout.landingBoard);
   place(entranceReducer, layout.entranceReducer);
   place(broodBox, layout.broodBox);
+  place(queenExcluder, layout.queenExcluder);
+  place(superBox, layout.superBox);
+  place(innerCover, layout.innerCover);
+  place(roof, layout.roof);
 
   const frames = new Group();
   frames.name = 'BroodFrames';
@@ -72,6 +104,28 @@ export async function loadHive(): Promise<Group> {
     frames.add(clone);
   });
 
-  hive.add(bottomBoard, tray, landingBoard, entranceReducer, broodBox, frames);
+  const superFrames = new Group();
+  superFrames.name = 'SuperFrames';
+
+  layout.superFrames.forEach((position, index) => {
+    const clone = superFrame.clone(true);
+    clone.name = `SuperFrame_${index + 1}`;
+    place(clone, position);
+    superFrames.add(clone);
+  });
+
+  hive.add(
+    bottomBoard,
+    tray,
+    landingBoard,
+    entranceReducer,
+    broodBox,
+    frames,
+    queenExcluder,
+    superBox,
+    superFrames,
+    innerCover,
+    roof,
+  );
   return hive;
 }

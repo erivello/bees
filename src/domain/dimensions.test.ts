@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import rawDimensions from '../../shared/dimensions.json';
 import {
+  boxExternalSizeMetres,
   broodBoxExternalSize,
   broodBoxExternalSizeMetres,
   broodFrameCentres,
@@ -8,8 +9,12 @@ import {
   broodFramesSpan,
   broodFramesTopBarsFit,
   dimensions,
+  framesFit,
+  framesSpan,
   millimetresToMetres,
   parseDimensions,
+  queenExcluderBarCentres,
+  superFrameCentres,
 } from './dimensions';
 
 describe('dimensions.json', () => {
@@ -77,6 +82,55 @@ describe('dimensions.json', () => {
     expect(dimensions.entranceReducer.openingWidth).toBeLessThan(dimensions.entranceReducer.width);
   });
 
+  it('loads the top-of-the-hive measurements from the shared file', () => {
+    expect(dimensions.queenExcluder.length).toBeGreaterThan(0);
+    expect(dimensions.queenExcluder.barCount).toBeGreaterThan(0);
+    expect(dimensions.superBox.frameCount).toBe(10);
+    expect(dimensions.superFrame.topBarThickness).toBeGreaterThan(0);
+    expect(dimensions.innerCover.holeSize).toBeGreaterThan(0);
+    expect(dimensions.roof.length).toBeGreaterThan(0);
+  });
+
+  it('fits ten super frames at the configured frame spacing', () => {
+    const superBox = dimensions.superBox;
+    const centres = superFrameCentres(superBox);
+
+    expect(centres).toHaveLength(superBox.frameCount);
+    expect(framesSpan(superBox)).toBe(superBox.frameCount * superBox.frameSpacing);
+    expect(framesFit(superBox)).toBe(true);
+    for (let index = 1; index < centres.length; index += 1) {
+      const previous = centres[index - 1] ?? 0;
+      const current = centres[index] ?? 0;
+      expect(current - previous).toBeCloseTo(superBox.frameSpacing);
+    }
+  });
+
+  it('spaces the queen excluder bars evenly without touching', () => {
+    const excluder = dimensions.queenExcluder;
+    const centres = queenExcluderBarCentres(excluder);
+    const usableWidth = excluder.width - 2 * excluder.rimWidth;
+    const spacing = usableWidth / excluder.barCount;
+
+    expect(centres).toHaveLength(excluder.barCount);
+    expect(excluder.barWidth).toBeLessThan(spacing);
+    for (let index = 1; index < centres.length; index += 1) {
+      const previous = centres[index - 1] ?? 0;
+      const current = centres[index] ?? 0;
+      expect(current - previous).toBeCloseTo(spacing);
+    }
+  });
+
+  it('keeps the inner cover hole inside the board and the roof over the boxes', () => {
+    const { innerCover, roof, superBox } = dimensions;
+    const superExternal = boxExternalSizeMetres(superBox);
+
+    expect(innerCover.holeSize).toBeLessThan(innerCover.length);
+    expect(innerCover.holeSize).toBeLessThan(innerCover.width);
+    expect(millimetresToMetres(roof.length)).toBeGreaterThan(superExternal.length);
+    expect(millimetresToMetres(roof.width)).toBeGreaterThan(superExternal.width);
+    expect(roof.sheetThickness).toBeLessThan(roof.height);
+  });
+
   it('converts millimetres to metres for the 3D scene', () => {
     const box = dimensions.broodBox;
     const external = broodBoxExternalSize(box);
@@ -105,6 +159,11 @@ describe('dimensions.json', () => {
     expect(() => {
       const missing = { ...rawDimensions } as Record<string, unknown>;
       delete missing.landingBoard;
+      return parseDimensions(missing);
+    }).toThrow();
+    expect(() => {
+      const missing = { ...rawDimensions } as Record<string, unknown>;
+      delete missing.roof;
       return parseDimensions(missing);
     }).toThrow();
   });

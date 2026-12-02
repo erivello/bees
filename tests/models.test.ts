@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
+  boxExternalSizeMetres,
   broodBoxExternalSizeMetres,
   dimensions,
   millimetresToMetres,
@@ -16,8 +17,18 @@ import {
   BROOD_FRAME_NODES,
   ENTRANCE_REDUCER_MODEL_FILE,
   ENTRANCE_REDUCER_NODES,
+  INNER_COVER_MODEL_FILE,
+  INNER_COVER_NODES,
   LANDING_BOARD_MODEL_FILE,
   LANDING_BOARD_NODES,
+  QUEEN_EXCLUDER_MODEL_FILE,
+  QUEEN_EXCLUDER_NODES,
+  ROOF_MODEL_FILE,
+  ROOF_NODES,
+  SUPER_BOX_MODEL_FILE,
+  SUPER_BOX_NODES,
+  SUPER_FRAME_MODEL_FILE,
+  SUPER_FRAME_NODES,
   TRAY_MODEL_FILE,
   TRAY_NODES,
 } from '../src/domain/model-contract';
@@ -126,7 +137,18 @@ function nodeBounds(json: GltfJson, nodeName: string): Bounds {
 }
 
 function modelSpecs(): ModelSpec[] {
-  const { broodBox, broodFrame, bottomBoard, landingBoard, entranceReducer } = dimensions;
+  const {
+    broodBox,
+    broodFrame,
+    bottomBoard,
+    landingBoard,
+    entranceReducer,
+    queenExcluder,
+    superBox,
+    superFrame,
+    innerCover,
+    roof,
+  } = dimensions;
 
   return [
     {
@@ -181,6 +203,49 @@ function modelSpecs(): ModelSpec[] {
         height: mm(entranceReducer.height),
       },
     },
+    {
+      fileName: QUEEN_EXCLUDER_MODEL_FILE,
+      nodes: Object.values(QUEEN_EXCLUDER_NODES),
+      size: {
+        length: mm(queenExcluder.length),
+        width: mm(queenExcluder.width),
+        height: mm(queenExcluder.thickness),
+      },
+    },
+    {
+      fileName: SUPER_BOX_MODEL_FILE,
+      nodes: Object.values(SUPER_BOX_NODES),
+      size: boxExternalSizeMetres(superBox),
+    },
+    {
+      fileName: SUPER_FRAME_MODEL_FILE,
+      nodes: Object.values(SUPER_FRAME_NODES),
+      size: {
+        length: mm(superBox.topBarLength),
+        width: mm(
+          Math.max(superFrame.topBarDepth, superFrame.sideBarDepth, superFrame.bottomBarDepth),
+        ),
+        height: mm(superBox.frameHeight),
+      },
+    },
+    {
+      fileName: INNER_COVER_MODEL_FILE,
+      nodes: Object.values(INNER_COVER_NODES),
+      size: {
+        length: mm(innerCover.length),
+        width: mm(innerCover.width),
+        height: mm(innerCover.thickness),
+      },
+    },
+    {
+      fileName: ROOF_MODEL_FILE,
+      nodes: Object.values(ROOF_NODES),
+      size: {
+        length: mm(roof.length),
+        width: mm(roof.width),
+        height: mm(roof.height),
+      },
+    },
   ];
 }
 
@@ -206,6 +271,16 @@ describe.each(modelSpecs())('public/models/$fileName', ({ fileName, nodes, size 
     expect(bounds.max[2] - bounds.min[2]).toBeCloseTo(size.width, 3);
     expect(bounds.min[1]).toBeCloseTo(0, 3);
     expect(bounds.max[0]).toBeLessThan(2);
+  });
+});
+
+describe('top of the hive', () => {
+  it('overhangs the roof beyond the inner cover on every side', () => {
+    const roof = boundsOf(readGlbJson(ROOF_MODEL_FILE));
+    const cover = boundsOf(readGlbJson(INNER_COVER_MODEL_FILE));
+
+    expect(roof.max[0] - roof.min[0]).toBeGreaterThan(cover.max[0] - cover.min[0]);
+    expect(roof.max[2] - roof.min[2]).toBeGreaterThan(cover.max[2] - cover.min[2]);
   });
 });
 
