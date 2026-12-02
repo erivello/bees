@@ -41,6 +41,8 @@ npm run models     # rigenera i GLB in public/models/ (richiede Blender)
 
 La CI (`.github/workflows/ci.yml`) esegue lint, controllo formattazione, tipi, test e build su ogni pull request e su ogni push a `main`. Non richiede Blender: i GLB sono committati.
 
+Al push su `main` il workflow di deploy (`.github/workflows/deploy.yml`) riesegue gli stessi controlli, costruisce il sito e lo pubblica su GitHub Pages (`https://erivello.github.io/bees/`, sottocartella `/bees/`). Va impostato una tantum nelle impostazioni del repo: Settings → Pages → Source: **GitHub Actions**.
+
 ## Regole sul 3D
 
 - Le misure dell'arnia stanno **solo** in `shared/dimensions.json`: nessun numero magico nel codice o negli script Blender.
