@@ -12,7 +12,7 @@
     "format:check": "prettier --check .",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "models": "blender -b -P blender/generate_models.py"
+    "models": "blender -b --python-exit-code 1 -P blender/generate_models.py"
   },
   "dependencies": {
     "three": "^0.187.0"
