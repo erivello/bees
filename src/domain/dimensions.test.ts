@@ -19,6 +19,8 @@ import {
   parseDimensions,
   queenExcluderBarCentres,
   rebateShelfInBox,
+  roofFrameHeight,
+  roofFrameOffset,
   superFrameCentres,
 } from './dimensions';
 
@@ -182,7 +184,8 @@ describe('dimensions.json', () => {
     expect(dimensions.queenExcluder.barCount).toBeGreaterThan(0);
     expect(dimensions.superBox.frameCount).toBe(9);
     expect(dimensions.superFrame.topBarThickness).toBeGreaterThan(0);
-    expect(dimensions.innerCover.holeSize).toBeGreaterThan(0);
+    expect(dimensions.innerCover.holeDiameter).toBeGreaterThan(0);
+    expect(dimensions.innerCover.height).toBeGreaterThan(0);
     expect(dimensions.roof.length).toBeGreaterThan(0);
   });
 
@@ -222,15 +225,78 @@ describe('dimensions.json', () => {
     expect(dimensions.inspection.liftHeight).toBeGreaterThan(0);
   });
 
-  it('keeps the inner cover hole inside the board and the roof over the boxes', () => {
+  it('keeps the inner cover feeder hole inside the tray board and the roof over the boxes', () => {
     const { innerCover, roof, superBox } = dimensions;
     const superExternal = boxExternalSizeMetres(superBox);
 
-    expect(innerCover.holeSize).toBeLessThan(innerCover.length);
-    expect(innerCover.holeSize).toBeLessThan(innerCover.width);
+    expect(innerCover.holeDiameter).toBeLessThan(innerCover.length);
+    expect(innerCover.holeDiameter).toBeLessThan(innerCover.width);
+    expect(innerCover.holeDiameter).toBeLessThan(innerCover.length - 2 * innerCover.rimWidth);
+    expect(innerCover.boardThickness).toBeLessThan(innerCover.height);
+    expect(innerCover.rimWidth * 2).toBeLessThan(innerCover.length);
     expect(millimetresToMetres(roof.length)).toBeGreaterThan(superExternal.length);
     expect(millimetresToMetres(roof.width)).toBeGreaterThan(superExternal.width);
     expect(roof.sheetThickness).toBeLessThan(roof.height);
+  });
+
+  it('makes the roof sheet reach down over the 75 mm inner cover to the super top', () => {
+    const { roof, innerCover } = dimensions;
+    const frameHeight = roofFrameHeight(roof, innerCover);
+    const frameOffset = roofFrameOffset(roof, innerCover);
+
+    expect(innerCover.height).toBe(75);
+    expect(frameHeight).toBeGreaterThan(0);
+    expect(frameOffset).toBe(innerCover.height);
+    expect(frameHeight + frameOffset + roof.sheetThickness).toBe(roof.height);
+  });
+
+  it('keeps the roof hem and corner folds within the sheet', () => {
+    const { roof } = dimensions;
+    const skirtHeight = roof.height - roof.sheetThickness;
+
+    expect(roof.hemHeight).toBeGreaterThan(0);
+    expect(roof.hemHeight).toBeLessThan(skirtHeight);
+    expect(roof.hemDepth).toBeGreaterThan(0);
+    expect(roof.hemDepth).toBeLessThan(roof.width / 2);
+    expect(roof.cornerFoldWidth).toBeGreaterThan(roof.sheetThickness);
+    expect(roof.cornerFoldWidth * 2).toBeLessThan(roof.length);
+    expect(roof.frameWidth * 2).toBeLessThan(roof.length);
+  });
+
+  it('fits the handles, hand-holds and corner clips on the boxes', () => {
+    const { hardware, broodBox, superBox, broodFrame, superFrame, bottomBoard } = dimensions;
+    const broodShelf = rebateShelfInBox(broodBox, broodFrame);
+    const superShelf = rebateShelfInBox(superBox, superFrame);
+
+    expect(hardware.handleWidth).toBeLessThan(broodBox.internalDepth);
+    expect(hardware.handleHeight).toBeLessThan(broodShelf);
+    expect(hardware.handleThickness).toBeLessThan(broodBox.wallThickness);
+    expect(hardware.handleArmWidth * 2).toBeLessThan(hardware.handleWidth);
+    expect(hardware.handleGripHeight).toBeLessThan(hardware.handleHeight);
+
+    expect(hardware.handholdWidth).toBeLessThan(superBox.internalDepth);
+    expect(hardware.handholdHeight).toBeLessThan(superShelf);
+    expect(hardware.handholdDepth).toBeLessThan(superBox.wallThickness);
+    expect(hardware.handholdLinerThickness).toBeLessThan(hardware.handholdDepth);
+
+    expect(hardware.cornerClipWidth * 2).toBeLessThan(bottomBoard.length);
+    expect(hardware.cornerClipWidth * 2).toBeLessThan(bottomBoard.width);
+    expect(hardware.cornerClipHeight).toBeLessThanOrEqual(bottomBoard.height);
+    expect(hardware.cornerClipHeight).toBeLessThan(broodBox.wallHeight);
+    expect(hardware.cornerClipHeight).toBeLessThan(superBox.wallHeight);
+    expect(hardware.cornerClipThickness).toBeLessThan(broodBox.wallThickness);
+    expect(hardware.cornerClipProud).toBeLessThan(hardware.cornerClipThickness);
+  });
+
+  it('keeps the bottom-board clips clear of the entrance and the tray slot', () => {
+    const { hardware, bottomBoard, entranceReducer } = dimensions;
+    const clipInnerEdge = bottomBoard.length / 2 - hardware.bottomBoardCornerClipWidth;
+    const entranceHalfWidth = entranceReducer.width / 2;
+    const traySlotHalfWidth = bottomBoard.trayLength / 2;
+
+    expect(hardware.bottomBoardCornerClipWidth).toBeLessThan(hardware.cornerClipWidth);
+    expect(clipInnerEdge).toBeGreaterThan(entranceHalfWidth);
+    expect(clipInnerEdge).toBeGreaterThan(traySlotHalfWidth);
   });
 
   it('converts millimetres to metres for the 3D scene', () => {
@@ -273,6 +339,17 @@ describe('dimensions.json', () => {
       delete missing.roof;
       return parseDimensions(missing);
     }).toThrow();
+    expect(() => {
+      const missing = { ...rawDimensions } as Record<string, unknown>;
+      delete missing.hardware;
+      return parseDimensions(missing);
+    }).toThrow();
+    expect(() =>
+      parseDimensions({
+        ...rawDimensions,
+        innerCover: { ...rawDimensions.innerCover, holeDiameter: 0 },
+      }),
+    ).toThrow();
     expect(() =>
       parseDimensions({
         ...rawDimensions,

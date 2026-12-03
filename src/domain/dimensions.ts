@@ -95,8 +95,13 @@ export type SuperFrameDimensions = BroodFrameDimensions;
 export interface InnerCoverDimensions {
   length: number;
   width: number;
-  thickness: number;
-  holeSize: number;
+  height: number;
+  /** Thickness of the board that closes the bottom of the tray. */
+  boardThickness: number;
+  /** Width of the wooden rim around the tray. */
+  rimWidth: number;
+  /** Diameter of the round central feeder hole. */
+  holeDiameter: number;
 }
 
 export interface RoofDimensions {
@@ -104,6 +109,45 @@ export interface RoofDimensions {
   width: number;
   height: number;
   sheetThickness: number;
+  /** Height of the inward hem folded along the bottom of the metal skirts. */
+  hemHeight: number;
+  /** How far the hem folds inward from the metal skirt. */
+  hemDepth: number;
+  /** Width of the folded metal overlap at each roof corner. */
+  cornerFoldWidth: number;
+  /** Section of the wooden frame under the metal sheet. */
+  frameWidth: number;
+}
+
+export interface HardwareDimensions {
+  /** Length of the metal folding handle on the brood box long sides. */
+  handleWidth: number;
+  /** Height of the metal folding handle. */
+  handleHeight: number;
+  /** Thickness of the folded handle and of the seat cut for it. */
+  handleThickness: number;
+  /** Width of each of the two arms of the folding handle. */
+  handleArmWidth: number;
+  /** Height of the grip bar that joins the two arms. */
+  handleGripHeight: number;
+  /** Length of the hand-hold recess on the super long sides. */
+  handholdWidth: number;
+  /** Height of the hand-hold recess. */
+  handholdHeight: number;
+  /** Depth of the hand-hold recess into the super wall. */
+  handholdDepth: number;
+  /** Thickness of the wooden liner at the back of the hand-hold recess. */
+  handholdLinerThickness: number;
+  /** Length of each leg of the metal corner clips. */
+  cornerClipWidth: number;
+  /** Shorter corner-clip legs on the bottom board, to clear the entrance and tray slot. */
+  bottomBoardCornerClipWidth: number;
+  /** Height of the metal corner clips. */
+  cornerClipHeight: number;
+  /** Thickness of the metal corner clips. */
+  cornerClipThickness: number;
+  /** How far the corner clips stand proud of the component they fasten. */
+  cornerClipProud: number;
 }
 
 export interface InspectionDimensions {
@@ -128,6 +172,7 @@ export interface HiveDimensions {
   superFrame: SuperFrameDimensions;
   innerCover: InnerCoverDimensions;
   roof: RoofDimensions;
+  hardware: HardwareDimensions;
   inspection: InspectionDimensions;
 }
 
@@ -251,8 +296,10 @@ function readInnerCover(source: Record<string, unknown>): InnerCoverDimensions {
   return {
     length: readPositiveNumber(source, 'length'),
     width: readPositiveNumber(source, 'width'),
-    thickness: readPositiveNumber(source, 'thickness'),
-    holeSize: readPositiveNumber(source, 'holeSize'),
+    height: readPositiveNumber(source, 'height'),
+    boardThickness: readPositiveNumber(source, 'boardThickness'),
+    rimWidth: readPositiveNumber(source, 'rimWidth'),
+    holeDiameter: readPositiveNumber(source, 'holeDiameter'),
   };
 }
 
@@ -262,6 +309,29 @@ function readRoof(source: Record<string, unknown>): RoofDimensions {
     width: readPositiveNumber(source, 'width'),
     height: readPositiveNumber(source, 'height'),
     sheetThickness: readPositiveNumber(source, 'sheetThickness'),
+    hemHeight: readPositiveNumber(source, 'hemHeight'),
+    hemDepth: readPositiveNumber(source, 'hemDepth'),
+    cornerFoldWidth: readPositiveNumber(source, 'cornerFoldWidth'),
+    frameWidth: readPositiveNumber(source, 'frameWidth'),
+  };
+}
+
+function readHardware(source: Record<string, unknown>): HardwareDimensions {
+  return {
+    handleWidth: readPositiveNumber(source, 'handleWidth'),
+    handleHeight: readPositiveNumber(source, 'handleHeight'),
+    handleThickness: readPositiveNumber(source, 'handleThickness'),
+    handleArmWidth: readPositiveNumber(source, 'handleArmWidth'),
+    handleGripHeight: readPositiveNumber(source, 'handleGripHeight'),
+    handholdWidth: readPositiveNumber(source, 'handholdWidth'),
+    handholdHeight: readPositiveNumber(source, 'handholdHeight'),
+    handholdDepth: readPositiveNumber(source, 'handholdDepth'),
+    handholdLinerThickness: readPositiveNumber(source, 'handholdLinerThickness'),
+    cornerClipWidth: readPositiveNumber(source, 'cornerClipWidth'),
+    bottomBoardCornerClipWidth: readPositiveNumber(source, 'bottomBoardCornerClipWidth'),
+    cornerClipHeight: readPositiveNumber(source, 'cornerClipHeight'),
+    cornerClipThickness: readPositiveNumber(source, 'cornerClipThickness'),
+    cornerClipProud: readPositiveNumber(source, 'cornerClipProud'),
   };
 }
 
@@ -296,6 +366,7 @@ export function parseDimensions(source: unknown): HiveDimensions {
     superFrame: readBroodFrame(readSubObject(record, 'superFrame')),
     innerCover: readInnerCover(readSubObject(record, 'innerCover')),
     roof: readRoof(readSubObject(record, 'roof')),
+    hardware: readHardware(readSubObject(record, 'hardware')),
     inspection: readInspection(readSubObject(record, 'inspection')),
   };
 }
@@ -442,4 +513,22 @@ export function queenExcluderBarCentres(excluder: QueenExcluderDimensions): numb
     { length: excluder.barCount },
     (_, index) => -usableWidth / 2 + spacing * (index + 0.5),
   );
+}
+
+/**
+ * Height of the roof's wooden frame, derived so the folded sheet reaches down
+ * to the top of the super: the roof rests on the inner cover and its metal
+ * skirts cover the tray from the super top up. In millimetres.
+ */
+export function roofFrameHeight(roof: RoofDimensions, innerCover: InnerCoverDimensions): number {
+  return roof.height - roof.sheetThickness - innerCover.height;
+}
+
+/**
+ * Distance from the bottom of the metal skirts (the roof origin) up to the
+ * bottom of the wooden frame, which is the surface that rests on the inner
+ * cover. In millimetres.
+ */
+export function roofFrameOffset(roof: RoofDimensions, innerCover: InnerCoverDimensions): number {
+  return roof.height - roof.sheetThickness - roofFrameHeight(roof, innerCover);
 }

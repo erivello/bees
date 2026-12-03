@@ -70,17 +70,17 @@ Dal basso verso l'alto:
 
 | Componente | Presenza | Note |
 |---|---|---|
-| Fondo antivarroa a rete con cassettino | sempre | Il cassettino si sfila |
+| Fondo antivarroa a rete con cassettino | sempre | Il cassettino si sfila; clip metalliche da nomadismo ai quattro angoli |
 | Predellino di volo | sempre | |
 | Riduttore di porticina | sempre | |
-| Nido da 10 telaini | sempre | |
+| Nido da 10 telaini | sempre | Maniglia metallica pieghevole su ciascun lato lungo; clip da nomadismo ai quattro angoli |
 | Diaframma | **opzionale, assente di default** | |
 | Tavola divisoria | **opzionale, assente di default** | |
 | Nutritore a tasca | **opzionale, assente di default** | |
 | Griglia escludiregina | sempre | |
-| Melario con i suoi telaini | uno di default, aggiungibile e rimovibile (6.3) | |
-| Coprifavo | sempre | Con foro centrale |
-| Tetto in lamiera | sempre | |
+| Melario con i suoi telaini | uno di default, aggiungibile e rimovibile (6.3) | Incavo per la mano su ciascun lato lungo; clip da nomadismo ai quattro angoli |
+| Coprifavo a cassetta | sempre | Cassetta da 75 mm con cornice in legno, tavola di fondo e foro centrale rotondo per il nutritore |
+| Tetto in lamiera | sempre | Lamiera zincata piegata su un telaio in legno visibile da sotto |
 
 Ogni componente è un oggetto separato che si toglie e si rimette.
 
@@ -91,7 +91,7 @@ Ogni componente è un oggetto separato che si toglie e si rimette.
 | Componente | Larghezza (lato porticina) | Profondità (fronte‑retro) | Altezza |
 |---|---|---|---|
 | Tetto | 485 | 550 | 100 |
-| Coprifavo | 435 | 500 | 10 |
+| Coprifavo a cassetta | 435 | 500 | 75 |
 | Melario | 435 | 500 | 173 |
 | Nido | 435 | 500 | 345 |
 | Fondo antivarroa, predellino incluso | 435 | 580 | 50 |
@@ -111,9 +111,12 @@ Ogni componente è un oggetto separato che si toglie e si rimette.
 
 - Il telaino pende dalle **alette da 10 mm**, quindi la battuta e lo spazio ape sopra i portafavi si misurano dall'aletta. Lo spazio ape standard (circa 8–10 mm) resta sopra i portafavi e sotto le traverse inferiori: nel nido sopra la rete, nel melario sopra i telaini sottostanti, attraverso l'escludiregina. Nel melario (173 mm, telaino da 160) i portafavi stanno **10 mm sotto il bordo** e le traverse inferiori **3 mm sopra il fondo della cassa**, cioè sopra l'escludiregina (decisione dell'utente, 2026-12-03). La scanalatura del foglio cereo e i fili non sono modellati in questa fase.
 - Cella da operaia circa 5,4 mm, cella da fuco circa 6,4 mm.
+- **Tetto**: lamiera zincata piegata su un telaio in legno. La lamiera copre il piano superiore e si ripiega verso il basso su quattro fasce con **orlo ripiegato all'interno** e **pieghe visibili agli angoli**; il telaio in legno si vede da sotto. Il telaio poggia sul coprifavo a cassetta, quindi le fasce metalliche arrivano fino al bordo superiore del melario. La lamiera è spessa `sheetThickness`, l'orlo `hemHeight × hemDepth`, le pieghe d'angolo `cornerFoldWidth` e il telaio ha sezione `frameWidth` (valori di partenza, §12).
+- **Coprifavo**: cassetta da 75 mm (435 × 500), con **cornice in legno**, **tavola di fondo** e **foro centrale rotondo** per il nutritore (Ø 40 mm, valore di partenza, §12). Resta un pezzo unico rimovibile. Il tetto poggia sulla cornice della cassetta.
+- **Ferramenta**: il nido ha una **maniglia metallica pieghevole** su ciascun lato lungo (i due lati da 500 mm); il melario ha un **incavo per la mano** su ciascun lato lungo; fondo, nido e melario hanno **clip metalliche da nomadismo** ai quattro angoli. Maniglie, incavi e clip fanno parte dei rispettivi GLB, non cambiano l'impronta usata per impilare i pezzi e non impediscono l'estrazione nell'ordine di ispezione (R9). Le misure (larghezza, altezza, spessore, profondità) sono valori di partenza in `shared/dimensions.json` (§12).
 
 ### 3.3 Aspetto
-Legno con venature e usura, propoli e cera sui bordi e sui portafavi, lamiera sul tetto.
+Legno con venature e usura, propoli e cera sui bordi e sui portafavi, lamiera zincata sul tetto e sulle ferramenta metalliche.
 
 ---
 
@@ -258,7 +261,11 @@ Ordine pensato per vedere presto l'arnia e un telaino ispezionabile. Le fasi 1�
   - passo dei telaini di nido (`frameSpacing`, ora 38,5 mm) e di melario (ora 42,7 mm);
   - spessore e altezza dei denti dei distanziatori (`castellationThickness` 1 mm, `castellationHeight` 4 mm).
 - **Misure del fondo** (3.1–3.2): fondo antivarroa, cassettino, predellino e riduttore di porticina in `shared/dimensions.json` sono valori di partenza da confermare con l'utente. Anche la corsa del cassettino (`traySlideDistance`, 470 mm) è un valore di partenza. Il cassettino si sfila dal retro attraverso una fessura nel bordo posteriore del fondo: direzione e fessura sono da confermare con l'utente. Le sezioni dei telaini sono invece decise (3.2) e non sono più un punto aperto.
-- **Misure della parte alta** (3.1–3.2): numero e spaziatura delle barre dell'escludiregina, foro del coprifavo e sporgenza del tetto in `shared/dimensions.json` sono valori di partenza da confermare con l'utente.
+- **Misure della parte alta** (3.1–3.3): sono valori di partenza da confermare con l'utente, tutti in `shared/dimensions.json`:
+  - numero e spaziatura delle barre dell'escludiregina e sporgenza del tetto (già presenti);
+  - coprifavo a cassetta: altezza (75 mm), spessore della tavola di fondo (`boardThickness` 10 mm), larghezza della cornice (`rimWidth` 20 mm) e **diametro del foro del nutritore** (`holeDiameter` 40 mm, dal disegno di riferimento);
+  - tetto: orlo inferiore (`hemHeight` 8 mm, `hemDepth` 5 mm), pieghe d'angolo (`cornerFoldWidth` 15 mm) e sezione del telaio in legno (`frameWidth` 25 mm); l'altezza del telaio è derivata perché le fasce arrivino al bordo del melario;
+  - ferramenta: maniglia pieghevole (`handleWidth` 140 mm, `handleHeight` 60 mm, `handleThickness` 6 mm, `handleArmWidth` 16 mm, `handleGripHeight` 16 mm), incavo del melario (`handholdWidth` 140 mm, `handholdHeight` 50 mm, `handholdDepth` 12 mm, `handholdLinerThickness` 2 mm) e clip da nomadismo (`cornerClipWidth` 45 mm, `cornerClipHeight` 40 mm, `cornerClipThickness` 3 mm, sporgenza `cornerClipProud` 0,2 mm). Sul fondo le clip hanno gambe più corte (`bottomBoardCornerClipWidth` 15 mm) per lasciare liberi la porticina e la fessura del cassettino; le clip finiscono a filo del bordo superiore dei pezzi, così non invadono il pezzo sopra.
 - **Spazio ape e battuta dei portafavi** (3.2): decisione presa il 2026-12-02 (issue #14). I telaini sono a freddo e stanno appesi con le alette del portafavo su battute ricavate nelle pareti della cassa, con spazio ape standard sotto le traverse inferiori e sopra i portafavi. Nel melario (173 mm, telaino da 160) la divisione è decisa dall'utente il 2026-12-03: 10 mm sopra i portafavi e 3 mm sotto le traverse inferiori; lo spazio ape vero e proprio sotto la traversa è quello sopra i telaini del nido, attraverso l'escludiregina (21 mm).
 - **Posizione dei componenti tolti dall'arnia** (6.3): `restClearance`, `restSpacing` e `liftHeight` in `shared/dimensions.json` e la disposizione in fila a terra sul lato sinistro (‑X), in ordine di ispezione, sono valori di partenza da confermare con l'utente.
 - **Marcatura della regina** (5.1): marcata di default? Con il colore dell'anno in corso?

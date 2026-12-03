@@ -85,14 +85,36 @@
   "innerCover": {
     "length": 435,
     "width": 500,
-    "thickness": 10,
-    "holeSize": 80
+    "height": 75,
+    "boardThickness": 10,
+    "rimWidth": 20,
+    "holeDiameter": 40
   },
   "roof": {
     "length": 485,
     "width": 550,
     "height": 100,
-    "sheetThickness": 4
+    "sheetThickness": 4,
+    "hemHeight": 8,
+    "hemDepth": 5,
+    "cornerFoldWidth": 15,
+    "frameWidth": 25
+  },
+  "hardware": {
+    "handleWidth": 140,
+    "handleHeight": 60,
+    "handleThickness": 6,
+    "handleArmWidth": 16,
+    "handleGripHeight": 16,
+    "handholdWidth": 140,
+    "handholdHeight": 50,
+    "handholdDepth": 12,
+    "handholdLinerThickness": 2,
+    "cornerClipWidth": 45,
+    "bottomBoardCornerClipWidth": 15,
+    "cornerClipHeight": 40,
+    "cornerClipThickness": 3,
+    "cornerClipProud": 0.2
   },
   "inspection": {
     "restClearance": 150,

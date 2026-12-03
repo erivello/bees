@@ -24,6 +24,9 @@ Brood box — ``public/models/brood-box.glb``:
   - ``BroodBox_WallRight``   wall on the right (+X)
   - ``BroodBox_CastellationsFront`` notched metal spacer on the front rebate
   - ``BroodBox_CastellationsBack``  notched metal spacer on the back rebate
+  - ``BroodBox_HandleLeft``     metal folding handle on the left long side
+  - ``BroodBox_HandleRight``    metal folding handle on the right long side
+  - ``BroodBox_CornerClips``    metal migratory clips at the four corners
 
 Brood frame — ``public/models/brood-frame.glb``:
   - ``BroodFrame``              root node of one empty brood frame
@@ -37,8 +40,9 @@ Screened bottom board — ``public/models/bottom-board.glb``:
   - ``BottomBoard_RimFront``  front rim with the entrance gap
   - ``BottomBoard_RimBack``   back rim with a slot to slide the tray out
   - ``BottomBoard_RimLeft``   left rim
-  - ``BottomBoard_RimRight``  right rim
+  - ``BottomBoard_RimRight``   right rim
   - ``BottomBoard_Screen``    varroa screen
+  - ``BottomBoard_CornerClips`` metal migratory clips at the four corners
 
 Removable tray — ``public/models/tray.glb``:
   - ``Tray``       root node of the tray
@@ -66,6 +70,9 @@ Super box — ``public/models/super-box.glb``:
   - ``SuperBox_WallRight``   wall on the right (+X)
   - ``SuperBox_CastellationsFront`` notched metal spacer on the front rebate
   - ``SuperBox_CastellationsBack``  notched metal spacer on the back rebate
+  - ``SuperBox_HandHoldLeft``   hand-hold recess liner on the left long side
+  - ``SuperBox_HandHoldRight``  hand-hold recess liner on the right long side
+  - ``SuperBox_CornerClips``    metal migratory clips at the four corners
 
 Super frame — ``public/models/super-frame.glb``:
   - ``SuperFrame``              root node of one empty super frame
@@ -75,8 +82,9 @@ Super frame — ``public/models/super-frame.glb``:
   - ``SuperFrame_BottomBar``    bottom bar
 
 Inner cover — ``public/models/inner-cover.glb``:
-  - ``InnerCover``        root node of the inner cover
-  - ``InnerCover_Board``  board with the central hole
+  - ``InnerCover``        root node of the 75 mm tray inner cover
+  - ``InnerCover_Rim``    wooden rim of the tray
+  - ``InnerCover_Board``  base board with the round central feeder hole
 
 Roof — ``public/models/roof.glb``:
   - ``Roof``              root node of the metal roof
@@ -85,6 +93,9 @@ Roof — ``public/models/roof.glb``:
   - ``Roof_SkirtBack``    back skirt (-Z after the Y-up export)
   - ``Roof_SkirtLeft``    left skirt (-X)
   - ``Roof_SkirtRight``   right skirt (+X)
+  - ``Roof_Hem``          inward hem folded along the bottom of the skirts
+  - ``Roof_CornerFolds``  folded metal overlaps at the four corners
+  - ``Roof_Frame``        wooden frame visible from below
 
 Keep these names stable: the app loads the model by file and looks up the root
 node by name.
@@ -95,10 +106,14 @@ import os
 import shutil
 import tempfile
 
+import bmesh
 import bpy
 import numpy as np
 
 MM_TO_M = 0.001
+# Small inset that keeps inset metal parts from z-fighting with the wood they
+# sit in. It is a modelling tolerance, not a hive dimension.
+HARDWARE_INSET_METRES = 0.0002
 
 # Procedural texture settings. These are material parameters, not hive
 # dimensions, so they live here rather than in shared/dimensions.json.
@@ -478,6 +493,163 @@ def add_box(
     )
 
 
+def subtract_recess_along_x(minimum, maximum, outer_side, depth, y_range, z_range):
+    """Split a box to leave a rectangular recess in its outer X face.
+
+    ``outer_side`` is ``"xmin"`` or ``"xmax"``; ``depth`` cuts inward from that
+    face; ``y_range`` and ``z_range`` are the extents of the recess in the two
+    other axes (Blender Y is depth, Z is up). Returns the remaining wall boxes
+    and the recess cavity bounds.
+    """
+    x_min, y_min, z_min = minimum
+    x_max, y_max, z_max = maximum
+    y_start, y_end = y_range
+    z_start, z_end = z_range
+
+    if not (y_min < y_start < y_end < y_max):
+        raise ValueError("The recess must sit inside the wall.")
+    if not (z_min < z_start < z_end < z_max):
+        raise ValueError("The recess must sit inside the wall height.")
+    if not 0 < depth < x_max - x_min:
+        raise ValueError("The recess must be shallower than the wall.")
+
+    if outer_side == "xmin":
+        inner = x_min + depth
+        outer_boxes = [
+            ((x_min, y_min, z_min), (inner, y_start, z_max)),
+            ((x_min, y_end, z_min), (inner, y_max, z_max)),
+            ((x_min, y_start, z_min), (inner, y_end, z_start)),
+            ((x_min, y_start, z_end), (inner, y_end, z_max)),
+        ]
+        behind = ((inner, y_min, z_min), (x_max, y_max, z_max))
+        recess = ((x_min, y_start, z_start), (inner, y_end, z_end))
+    elif outer_side == "xmax":
+        inner = x_max - depth
+        outer_boxes = [
+            ((inner, y_min, z_min), (x_max, y_start, z_max)),
+            ((inner, y_end, z_min), (x_max, y_max, z_max)),
+            ((inner, y_start, z_min), (x_max, y_end, z_start)),
+            ((inner, y_start, z_end), (x_max, y_end, z_max)),
+        ]
+        behind = ((x_min, y_min, z_min), (inner, y_max, z_max))
+        recess = ((inner, y_start, z_start), (x_max, y_end, z_end))
+    else:
+        raise ValueError('outer_side must be "xmin" or "xmax".')
+
+    return outer_boxes + [behind], recess
+
+
+def handle_boxes(recess, hardware, inset=HARDWARE_INSET_METRES):
+    """Metal U-shaped folding handle lying flat inside its recess."""
+    (x_min, y_min, z_min), (x_max, y_max, z_max) = recess
+    arm_width = hardware["handleArmWidth"] * MM_TO_M
+    grip_height = hardware["handleGripHeight"] * MM_TO_M
+
+    x0, x1 = x_min + inset, x_max - inset
+    y0, y1 = y_min + inset, y_max - inset
+    z0, z1 = z_min + inset, z_max - inset
+
+    if arm_width * 2 >= y1 - y0:
+        raise ValueError("The handle arms do not fit across the grip.")
+    if grip_height >= z1 - z0:
+        raise ValueError("The handle grip must be shorter than the handle.")
+
+    return [
+        ((x0, y0, z0), (x1, y0 + arm_width, z1)),
+        ((x0, y1 - arm_width, z0), (x1, y1, z1)),
+        ((x0, y0, z0), (x1, y1, z0 + grip_height)),
+    ]
+
+
+def handhold_liner_boxes(recess, liner_thickness):
+    """Wooden liner at the back of a hand-hold recess."""
+    (x_min, y_min, z_min), (x_max, y_max, z_max) = recess
+
+    if x_min < 0:
+        return [((x_max - liner_thickness, y_min, z_min), (x_max, y_max, z_max))]
+    return [((x_min, y_min, z_min), (x_min + liner_thickness, y_max, z_max))]
+
+
+def corner_clip_boxes(length, depth, y_bottom, y_top, hardware, leg_width=None):
+    """Metal L-shaped migratory clips at the four vertical corners.
+
+    ``leg_width`` overrides the leg length in millimetres; the bottom board
+    uses shorter legs so its clips clear the entrance and the tray slot.
+    """
+    width = (leg_width if leg_width is not None else hardware["cornerClipWidth"]) * MM_TO_M
+    height = hardware["cornerClipHeight"] * MM_TO_M
+    thickness = hardware["cornerClipThickness"] * MM_TO_M
+    proud = hardware["cornerClipProud"] * MM_TO_M
+
+    half_length = length / 2
+    half_depth = depth / 2
+    # Flush with the component top: the piece above touches the clip instead of
+    # overlapping it.
+    top = y_top
+    bottom = y_top - height
+
+    if bottom < y_bottom:
+        raise ValueError("The corner clips do not fit on the component.")
+    if width * 2 >= depth or width * 2 >= length:
+        raise ValueError("The corner clips must not meet in the middle.")
+
+    boxes = []
+    for x_sign in (-1, 1):
+        for y_sign in (-1, 1):
+            if x_sign > 0:
+                x_outer = half_length
+                x_plate = (x_outer + proud - thickness, x_outer + proud)
+                x_leg = (half_length - width, half_length)
+            else:
+                x_outer = -half_length
+                x_plate = (x_outer - proud, x_outer - proud + thickness)
+                x_leg = (-half_length, -half_length + width)
+
+            if y_sign > 0:
+                y_outer = half_depth
+                y_plate = (y_outer + proud - thickness, y_outer + proud)
+                y_leg = (half_depth - width, half_depth)
+            else:
+                y_outer = -half_depth
+                y_plate = (y_outer - proud, y_outer - proud + thickness)
+                y_leg = (-half_depth, -half_depth + width)
+
+            boxes.append(
+                ((x_plate[0], y_leg[0], bottom), (x_plate[1], y_leg[1], top))
+            )
+            boxes.append(
+                ((x_leg[0], y_plate[0], bottom), (x_leg[1], y_plate[1], top))
+            )
+
+    return boxes
+
+
+def cut_cylinder_hole(obj, radius, depth, centre):
+    """Cut a vertical round hole through a mesh object and apply the boolean."""
+    # Booleans need consistent outward normals; the box builder does not set
+    # them explicitly.
+    mesh = obj.data
+    bm = bmesh.new()
+    bm.from_mesh(mesh)
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    bm.to_mesh(mesh)
+    bm.free()
+
+    bpy.ops.object.select_all(action="DESELECT")
+    bpy.ops.mesh.primitive_cylinder_add(
+        vertices=48, radius=radius, depth=depth * 2, location=centre
+    )
+    cutter = bpy.context.active_object
+    modifier = obj.modifiers.new(name="FeederHole", type="BOOLEAN")
+    modifier.operation = "DIFFERENCE"
+    modifier.object = cutter
+    modifier.solver = "EXACT"
+    obj.select_set(True)
+    bpy.context.view_layer.objects.active = obj
+    bpy.ops.object.modifier_apply(modifier=modifier.name)
+    bpy.data.objects.remove(cutter, do_unlink=True)
+
+
 def make_material(name, base_color, roughness, metallic=0.0):
     material = bpy.data.materials.new(name)
     material.use_nodes = True
@@ -541,12 +713,24 @@ def frame_centres(box):
     return [first + index * spacing for index in range(count)]
 
 
-def build_box(root_name, box, frame, rest, materials):
+def build_box(
+    root_name,
+    box,
+    frame,
+    rest,
+    materials,
+    hardware=None,
+    handles=False,
+    handholds=False,
+    corner_clips=False,
+):
     """Build an open box with the cold-way top-bar rebates and castellations.
 
     The frames are cold-way: their top bars run front to back (Blender Y) and
     the lugs rest on a shelf cut into the front and back walls. The notched
-    metal castellation strips on those shelves set the frame spacing.
+    metal castellation strips on those shelves set the frame spacing. The two
+    long sides can carry a folded metal handle (brood box), a hand-hold recess
+    (super) and metal migratory corner clips.
     """
     wood = materials["wood"]
     edge = materials["edge"]
@@ -590,6 +774,86 @@ def build_box(root_name, box, frame, rest, materials):
     front_notch_outer = inner_front - rebate_depth
     back_notch_outer = inner_back + rebate_depth
 
+    left_lower = [
+        (
+            (-half_width, -half_internal_depth, 0.0),
+            (-half_width + wall_thickness, half_internal_depth, shelf_top),
+        )
+    ]
+    right_lower = [
+        (
+            (half_width - wall_thickness, -half_internal_depth, 0.0),
+            (half_width, half_internal_depth, shelf_top),
+        )
+    ]
+    hardware_parts = []
+
+    if (handles or handholds) and hardware is None:
+        raise ValueError("Hardware dimensions are required for handles or hand-holds.")
+
+    if handles:
+        handle_height = hardware["handleHeight"] * MM_TO_M
+        handle_width = hardware["handleWidth"] * MM_TO_M
+        handle_thickness = hardware["handleThickness"] * MM_TO_M
+        centre = wall_height * 0.5
+        y_range = (-handle_width / 2, handle_width / 2)
+        z_range = (centre - handle_height / 2, centre + handle_height / 2)
+
+        if z_range[1] >= shelf_top:
+            raise ValueError("The folding handle must fit below the frame rebate.")
+
+        minimum, maximum = left_lower[0]
+        left_lower, left_recess = subtract_recess_along_x(
+            minimum, maximum, "xmin", handle_thickness, y_range, z_range
+        )
+        minimum, maximum = right_lower[0]
+        right_lower, right_recess = subtract_recess_along_x(
+            minimum, maximum, "xmax", handle_thickness, y_range, z_range
+        )
+
+        hardware_parts.append(
+            add_boxes(f"{root_name}_HandleLeft", handle_boxes(left_recess, hardware), metal)
+        )
+        hardware_parts.append(
+            add_boxes(f"{root_name}_HandleRight", handle_boxes(right_recess, hardware), metal)
+        )
+
+    if handholds:
+        handhold_height = hardware["handholdHeight"] * MM_TO_M
+        handhold_width = hardware["handholdWidth"] * MM_TO_M
+        handhold_depth = hardware["handholdDepth"] * MM_TO_M
+        liner_thickness = hardware["handholdLinerThickness"] * MM_TO_M
+        centre = wall_height * 0.5
+        y_range = (-handhold_width / 2, handhold_width / 2)
+        z_range = (centre - handhold_height / 2, centre + handhold_height / 2)
+
+        if z_range[1] >= shelf_top:
+            raise ValueError("The hand-hold recess must fit below the frame rebate.")
+
+        minimum, maximum = left_lower[0]
+        left_lower, left_recess = subtract_recess_along_x(
+            minimum, maximum, "xmin", handhold_depth, y_range, z_range
+        )
+        minimum, maximum = right_lower[0]
+        right_lower, right_recess = subtract_recess_along_x(
+            minimum, maximum, "xmax", handhold_depth, y_range, z_range
+        )
+
+        hardware_parts.append(
+            add_boxes(
+                f"{root_name}_HandHoldLeft",
+                handhold_liner_boxes(left_recess, liner_thickness),
+                wood,
+            )
+        )
+        hardware_parts.append(
+            add_boxes(
+                f"{root_name}_HandHoldRight",
+                handhold_liner_boxes(right_recess, liner_thickness),
+                wood,
+            )
+        )
+
     parts = [
         add_boxes(
             f"{root_name}_WallFront",
@@ -627,15 +891,12 @@ def build_box(root_name, box, frame, rest, materials):
         # corners stay closed; below the shelf they stop at the interior.
         add_boxes(
             f"{root_name}_WallLeft",
-            [
-                (
-                    (-half_width, -half_internal_depth, 0.0),
-                    (-half_width + wall_thickness, half_internal_depth, shelf_top),
-                ),
+            left_lower
+            + [
                 (
                     (-half_width, front_notch_outer, shelf_top),
                     (-half_width + wall_thickness, back_notch_outer, wall_height),
-                ),
+                )
             ],
             wood,
             top_material=edge,
@@ -643,21 +904,31 @@ def build_box(root_name, box, frame, rest, materials):
         ),
         add_boxes(
             f"{root_name}_WallRight",
-            [
-                (
-                    (half_width - wall_thickness, -half_internal_depth, 0.0),
-                    (half_width, half_internal_depth, shelf_top),
-                ),
+            right_lower
+            + [
                 (
                     (half_width - wall_thickness, front_notch_outer, shelf_top),
                     (half_width, back_notch_outer, wall_height),
-                ),
+                )
             ],
             wood,
             top_material=edge,
             edge_top_uvs=True,
         ),
     ]
+
+    parts.extend(hardware_parts)
+
+    if corner_clips:
+        if hardware is None:
+            raise ValueError("Hardware dimensions are required for the corner clips.")
+        parts.append(
+            add_boxes(
+                f"{root_name}_CornerClips",
+                corner_clip_boxes(external_width, external_depth, 0.0, wall_height, hardware),
+                metal,
+            )
+        )
 
     centres = frame_centres(box)
     teeth = [centres[0] - spacing / 2]
@@ -693,12 +964,23 @@ def build_box(root_name, box, frame, rest, materials):
     return root, parts
 
 
-def build_brood_box(box, frame, rest, materials):
-    return build_box("BroodBox", box, frame, rest, materials)
+def build_brood_box(box, frame, rest, hardware, materials):
+    return build_box(
+        "BroodBox", box, frame, rest, materials, hardware=hardware, handles=True, corner_clips=True
+    )
 
 
-def build_super_box(box, frame, rest, materials):
-    return build_box("SuperBox", box, frame, rest, materials)
+def build_super_box(box, frame, rest, hardware, materials):
+    return build_box(
+        "SuperBox",
+        box,
+        frame,
+        rest,
+        materials,
+        hardware=hardware,
+        handholds=True,
+        corner_clips=True,
+    )
 
 
 def build_frame(root_name, frame, box, materials):
@@ -792,9 +1074,10 @@ def build_super_frame(frame, box, materials):
     return build_frame("SuperFrame", frame, box, materials)
 
 
-def build_bottom_board(board, reducer, materials):
+def build_bottom_board(board, reducer, hardware, materials):
     wood = materials["wood"]
     edge = materials["edge"]
+    metal = materials["metal"]
     screen = materials["screen"]
 
     length = board["length"] * MM_TO_M
@@ -893,6 +1176,18 @@ def build_bottom_board(board, reducer, materials):
             (-inner_half_length, -inner_half_width, screen_bottom),
             (inner_half_length, inner_half_width, entrance_bottom),
             screen,
+        ),
+        add_boxes(
+            "BottomBoard_CornerClips",
+            corner_clip_boxes(
+                length,
+                width,
+                0.0,
+                height,
+                hardware,
+                leg_width=hardware["bottomBoardCornerClipWidth"],
+            ),
+            metal,
         ),
     ]
 
@@ -1044,46 +1339,65 @@ def build_queen_excluder(excluder, materials):
 
 
 def build_inner_cover(cover, materials):
+    """Build the 75 mm tray: a board with a round feeder hole and a wooden rim."""
     material = materials["wood"]
     edge = materials["edge"]
 
     length = cover["length"] * MM_TO_M
     width = cover["width"] * MM_TO_M
-    thickness = cover["thickness"] * MM_TO_M
-    hole_size = cover["holeSize"] * MM_TO_M
+    height = cover["height"] * MM_TO_M
+    board_thickness = cover["boardThickness"] * MM_TO_M
+    rim_width = cover["rimWidth"] * MM_TO_M
+    hole_diameter = cover["holeDiameter"] * MM_TO_M
 
     half_length = length / 2
     half_width = width / 2
-    half_hole = hole_size / 2
+    half_hole = hole_diameter / 2
 
-    if hole_size <= 0 or hole_size >= min(length, width):
-        raise ValueError("The inner cover hole must fit inside the board.")
+    if hole_diameter <= 0 or hole_diameter >= min(length, width):
+        raise ValueError("The inner cover feeder hole must fit inside the board.")
+    if board_thickness <= 0 or board_thickness >= height:
+        raise ValueError("The inner cover board must be thinner than the tray.")
+    if 2 * rim_width >= min(length, width):
+        raise ValueError("The inner cover rim must be narrower than the tray.")
 
+    board = add_box(
+        "InnerCover_Board",
+        (-half_length, -half_width, 0.0),
+        (half_length, half_width, board_thickness),
+        material,
+        top_material=edge,
+        edge_top_uvs=True,
+    )
+    cut_cylinder_hole(board, half_hole, board_thickness, (0.0, 0.0, board_thickness / 2))
+
+    rim_bottom = board_thickness
     parts = [
+        board,
         add_boxes(
-            "InnerCover_Board",
+            "InnerCover_Rim",
             [
                 (
-                    (-half_length, -half_width, 0.0),
-                    (half_length, -half_hole, thickness),
+                    (-half_length, -half_width, rim_bottom),
+                    (half_length, -half_width + rim_width, height),
                 ),
                 (
-                    (-half_length, half_hole, 0.0),
-                    (half_length, half_width, thickness),
+                    (-half_length, half_width - rim_width, rim_bottom),
+                    (half_length, half_width, height),
                 ),
                 (
-                    (-half_length, -half_hole, 0.0),
-                    (-half_hole, half_hole, thickness),
+                    (-half_length, -half_width + rim_width, rim_bottom),
+                    (-half_length + rim_width, half_width - rim_width, height),
                 ),
                 (
-                    (half_hole, -half_hole, 0.0),
-                    (half_length, half_hole, thickness),
+                    (half_length - rim_width, -half_width + rim_width, rim_bottom),
+                    (half_length, half_width - rim_width, height),
                 ),
             ],
             material,
             top_material=edge,
             edge_top_uvs=True,
-        )
+        ),
     ]
 
     root = make_root("InnerCover")
@@ -1091,52 +1405,133 @@ def build_inner_cover(cover, materials):
     return root, parts
 
 
-def build_roof(roof, materials):
-    material = materials["metal"]
+def build_roof(roof, cover, materials):
+    """Build the galvanised sheet folded over a wooden frame.
+
+    The sheet covers the top and folds down into four skirts with a hemmed
+    bottom edge and folded corners. The wooden frame sits under the sheet and
+    is visible from below; its bottom rests on the inner cover, so the metal
+    skirts reach down to the top of the super.
+    """
+    metal = materials["metal"]
+    wood = materials["wood"]
 
     length = roof["length"] * MM_TO_M
     width = roof["width"] * MM_TO_M
     height = roof["height"] * MM_TO_M
     sheet_thickness = roof["sheetThickness"] * MM_TO_M
+    hem_height = roof["hemHeight"] * MM_TO_M
+    hem_depth = roof["hemDepth"] * MM_TO_M
+    corner_fold_width = roof["cornerFoldWidth"] * MM_TO_M
+    frame_width = roof["frameWidth"] * MM_TO_M
+    frame_height = height - sheet_thickness - cover["height"] * MM_TO_M
 
     if sheet_thickness <= 0 or sheet_thickness >= height:
         raise ValueError("The roof sheet must be thinner than the roof height.")
+    if frame_height <= 0:
+        raise ValueError("The inner cover leaves no room for the roof frame.")
+    if hem_height <= 0 or hem_height >= height - sheet_thickness:
+        raise ValueError("The roof hem must fit on the skirt.")
+    if corner_fold_width <= sheet_thickness or 2 * corner_fold_width >= min(length, width):
+        raise ValueError("The roof corner folds do not fit.")
+    if frame_width * 2 >= min(length, width):
+        raise ValueError("The roof frame is wider than the roof.")
 
     half_length = length / 2
     half_width = width / 2
     skirt_top = height - sheet_thickness
+    frame_bottom = skirt_top - frame_height
+    frame_inset = sheet_thickness + hem_depth
+
+    hem = [
+        (
+            (-half_length, -half_width + sheet_thickness, 0.0),
+            (half_length, -half_width + sheet_thickness + hem_depth, hem_height),
+        ),
+        (
+            (-half_length, half_width - sheet_thickness - hem_depth, 0.0),
+            (half_length, half_width - sheet_thickness, hem_height),
+        ),
+        (
+            (-half_length + sheet_thickness, -half_width + sheet_thickness, 0.0),
+            (-half_length + sheet_thickness + hem_depth, half_width - sheet_thickness, hem_height),
+        ),
+        (
+            (half_length - sheet_thickness - hem_depth, -half_width + sheet_thickness, 0.0),
+            (half_length - sheet_thickness, half_width - sheet_thickness, hem_height),
+        ),
+    ]
+
+    corner_folds = []
+    for x_sign in (-1, 1):
+        for y_sign in (-1, 1):
+            if x_sign > 0:
+                x_range = (half_length - corner_fold_width, half_length)
+            else:
+                x_range = (-half_length, -half_length + corner_fold_width)
+            if y_sign > 0:
+                y_range = (half_width - corner_fold_width, half_width)
+            else:
+                y_range = (-half_width, -half_width + corner_fold_width)
+            corner_folds.append(
+                ((x_range[0], y_range[0], 0.0), (x_range[1], y_range[1], skirt_top))
+            )
+
+    frame_outer_length = half_length - frame_inset
+    frame_outer_width = half_width - frame_inset
+    frame = [
+        (
+            (-frame_outer_length, -frame_outer_width, frame_bottom),
+            (frame_outer_length, -frame_outer_width + frame_width, skirt_top),
+        ),
+        (
+            (-frame_outer_length, frame_outer_width - frame_width, frame_bottom),
+            (frame_outer_length, frame_outer_width, skirt_top),
+        ),
+        (
+            (-frame_outer_length, -frame_outer_width + frame_width, frame_bottom),
+            (-frame_outer_length + frame_width, frame_outer_width - frame_width, skirt_top),
+        ),
+        (
+            (frame_outer_length - frame_width, -frame_outer_width + frame_width, frame_bottom),
+            (frame_outer_length, frame_outer_width - frame_width, skirt_top),
+        ),
+    ]
 
     parts = [
         add_box(
             "Roof_Top",
             (-half_length, -half_width, skirt_top),
             (half_length, half_width, height),
-            material,
+            metal,
         ),
         add_box(
             "Roof_SkirtFront",
             (-half_length, -half_width, 0.0),
             (half_length, -half_width + sheet_thickness, skirt_top),
-            material,
+            metal,
         ),
         add_box(
             "Roof_SkirtBack",
             (-half_length, half_width - sheet_thickness, 0.0),
             (half_length, half_width, skirt_top),
-            material,
+            metal,
         ),
         add_box(
             "Roof_SkirtLeft",
             (-half_length, -half_width + sheet_thickness, 0.0),
             (-half_length + sheet_thickness, half_width - sheet_thickness, skirt_top),
-            material,
+            metal,
         ),
         add_box(
             "Roof_SkirtRight",
             (half_length - sheet_thickness, -half_width + sheet_thickness, 0.0),
             (half_length, half_width - sheet_thickness, skirt_top),
-            material,
+            metal,
         ),
+        add_boxes("Roof_Hem", hem, metal),
+        add_boxes("Roof_CornerFolds", corner_folds, metal),
+        add_boxes("Roof_Frame", frame, wood),
     ]
 
     root = make_root("Roof")
@@ -1189,15 +1584,28 @@ def main():
         rest = dimensions["frameRest"]
         super_box = dimensions["superBox"]
         super_frame = dimensions["superFrame"]
+        hardware = dimensions["hardware"]
+        inner_cover = dimensions["innerCover"]
 
         generate_model(
-            BROOD_BOX_FILE, build_brood_box, texture_paths, box, brood_frame, rest
+            BROOD_BOX_FILE,
+            build_brood_box,
+            texture_paths,
+            box,
+            brood_frame,
+            rest,
+            hardware,
         )
         generate_model(
             BROOD_FRAME_FILE, build_brood_frame, texture_paths, brood_frame, box
         )
         generate_model(
-            BOTTOM_BOARD_FILE, build_bottom_board, texture_paths, board, reducer
+            BOTTOM_BOARD_FILE,
+            build_bottom_board,
+            texture_paths,
+            board,
+            reducer,
+            hardware,
         )
         generate_model(TRAY_FILE, build_tray, texture_paths, board)
         generate_model(
@@ -1219,7 +1627,13 @@ def main():
             dimensions["queenExcluder"],
         )
         generate_model(
-            SUPER_BOX_FILE, build_super_box, texture_paths, super_box, super_frame, rest
+            SUPER_BOX_FILE,
+            build_super_box,
+            texture_paths,
+            super_box,
+            super_frame,
+            rest,
+            hardware,
         )
         generate_model(
             SUPER_FRAME_FILE,
@@ -1228,13 +1642,14 @@ def main():
             super_frame,
             super_box,
         )
+        generate_model(INNER_COVER_FILE, build_inner_cover, texture_paths, inner_cover)
         generate_model(
-            INNER_COVER_FILE,
-            build_inner_cover,
+            ROOF_FILE,
+            build_roof,
             texture_paths,
-            dimensions["innerCover"],
+            dimensions["roof"],
+            inner_cover,
         )
-        generate_model(ROOF_FILE, build_roof, texture_paths, dimensions["roof"])
     finally:
         shutil.rmtree(texture_directory, ignore_errors=True)
 

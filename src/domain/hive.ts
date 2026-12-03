@@ -4,6 +4,8 @@ import {
   dimensions,
   frameBottomInBox,
   millimetresToMetres,
+  roofFrameHeight,
+  roofFrameOffset,
   superFrameCentres,
   type HiveDimensions,
   type Point3,
@@ -64,8 +66,9 @@ export function hiveExternalSize(dimensionsInUse: HiveDimensions = dimensions): 
       broodBox.wallHeight +
       queenExcluder.thickness +
       superBox.wallHeight +
-      innerCover.thickness +
-      roof.sheetThickness,
+      innerCover.height +
+      roof.sheetThickness +
+      roofFrameHeight(roof, innerCover),
   };
 }
 
@@ -101,9 +104,9 @@ export function hiveCentreMetres(dimensionsInUse: HiveDimensions = dimensions): 
  * top of the bottom board. Frames hang cold-way: their top bars run front to
  * back and they line up side by side across the width, with their lugs resting
  * on rebates in the front and back walls. Above the brood box stack the queen
- * excluder, the super with its frames and the inner cover, all flush with the
- * outer box footprint. The metal roof rests its top sheet on the inner cover,
- * with its skirts hanging down around the top of the super. The reducer fills
+ * excluder, the super with its frames and the tray inner cover, all flush with
+ * the outer box footprint. The roof's wooden frame rests on the inner cover and
+ * its metal skirts reach down to the top of the super. The reducer fills
  * the entrance gap in the front rim, with the landing board right in front of
  * it.
  */
@@ -125,9 +128,8 @@ export function hiveLayout(dimensionsInUse: HiveDimensions = dimensions): HiveLa
   const broodBoxTop = bottomBoardHeight + broodBox.wallHeight;
   const queenExcluderTop = broodBoxTop + queenExcluder.thickness;
   const superBoxTop = queenExcluderTop + superBox.wallHeight;
-  const innerCoverTop = superBoxTop + innerCover.thickness;
-  const roofSkirtHeight = roof.height - roof.sheetThickness;
-  const roofBottom = innerCoverTop - roofSkirtHeight;
+  const innerCoverTop = superBoxTop + innerCover.height;
+  const roofBottom = innerCoverTop - roofFrameOffset(roof, innerCover);
 
   return {
     bottomBoard: { x: 0, y: 0, z: 0 },
