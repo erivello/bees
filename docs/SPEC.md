@@ -71,14 +71,14 @@ Dal basso verso l'alto:
 
 | Componente | Presenza | Note |
 |---|---|---|
-| Fondo antivarroa a rete con cassettino | sempre | Il cassettino si sfila; clip metalliche da nomadismo ai quattro angoli |
+| Fondo antivarroa a rete con cassettino | sempre | Cassettino in **lamiera zincata** che si sfila dal retro; clip metalliche da nomadismo ai quattro angoli |
 | Predellino di volo | sempre | |
-| Riduttore di porticina | sempre | |
-| Nido da 10 telaini | sempre | Maniglia metallica pieghevole su ciascun lato lungo; clip da nomadismo ai quattro angoli |
+| Riduttore di porticina | sempre | Striscia metallica zincata a pettine |
+| Nido da 10 telaini | sempre | Maniglia metallica pieghevole su ciascun lato lungo; clip da nomadismo ai quattro angoli; **tettoia in lamiera sopra la porticina** |
 | Diaframma | **opzionale, assente di default** | |
 | Tavola divisoria | **opzionale, assente di default** | |
 | Nutritore a tasca | **opzionale, assente di default** | |
-| Griglia escludiregina | sempre | |
+| Griglia escludiregina | sempre | Acciaio zincato **a barrette**, senza cornice |
 | Melario con i suoi telaini | uno di default, aggiungibile e rimovibile (6.3) | Incavo per la mano su ciascun lato lungo; clip da nomadismo ai quattro angoli |
 | Coprifavo a cassetta | sempre | Cassetta da 75 mm con cornice in legno, tavola di fondo e foro centrale rotondo per il nutritore |
 | Tetto in lamiera | sempre | Lamiera zincata piegata su un telaio in legno visibile da sotto |
@@ -114,6 +114,10 @@ Ogni componente è un oggetto separato che si toglie e si rimette.
 - Cella da operaia circa 5,4 mm, cella da fuco circa 6,4 mm.
 - **Tetto**: lamiera zincata piegata su un telaio in legno. La lamiera copre il piano superiore e si ripiega verso il basso su quattro fasce con **orlo ripiegato all'interno** e **pieghe visibili agli angoli**; il telaio in legno si vede da sotto. Il telaio poggia sul coprifavo a cassetta, quindi le fasce metalliche arrivano fino al bordo superiore del melario. La lamiera è spessa `sheetThickness`, l'orlo `hemHeight × hemDepth`, le pieghe d'angolo `cornerFoldWidth` e il telaio ha sezione `frameWidth` (valori di partenza, §12).
 - **Coprifavo**: cassetta da 75 mm (435 × 500), con **cornice in legno**, **tavola di fondo** e **foro centrale rotondo** per il nutritore (Ø 40 mm, valore di partenza, §12). Resta un pezzo unico rimovibile. Il tetto poggia sulla cornice della cassetta.
+- **Tettoia sopra la porticina** (decisione dell'utente, 2026-12-03, dal disegno Pitarresi "Nomadismo 12 T"): lamiera zincata inclinata, fissata con un listello in legno alla parete anteriore del nido sopra la porticina, sporgente in avanti. Fa parte del GLB del nido. Il tetto resta simmetrico (25 mm per lato). Le misure (larghezza, sporgenza, inclinazione, listello) sono valori di partenza (§12). Dal 12 T si prendono **solo** la tettoia e il riduttore metallico: le misure esterne restano quelle del 10 T, niente finestra frontale a rete.
+- **Cassettino**: in **lamiera zincata** con bordi ripiegati (decisione dell'utente, 2026-12-03); si sfila dal **retro** del fondo.
+- **Riduttore di porticina**: striscia di lamiera zincata a pettine (decisione dell'utente, 2026-12-03).
+- **Escludiregina**: acciaio zincato **a barrette**, senza cornice (decisione dell'utente, 2026-12-03): fili tondi paralleli (circa Ø 2,2 mm, passo circa 6,4 mm, cioè fessura di circa 4,2 mm) tenuti da **7 traversine piatte** equidistanti (circa 80 mm) perpendicolari ai fili, una per ciascun bordo. Impronta delle casse (435 × 500). Le misure lette dalla foto di riferimento e l'orientamento dei fili rispetto ai telaini sono valori di partenza (§12).
 - **Ferramenta**: il nido ha una **maniglia metallica pieghevole** su ciascun lato lungo (i due lati da 500 mm); il melario ha un **incavo per la mano** su ciascun lato lungo; fondo, nido e melario hanno **clip metalliche da nomadismo** ai quattro angoli. Maniglie, incavi e clip fanno parte dei rispettivi GLB, non cambiano l'impronta usata per impilare i pezzi e non impediscono l'estrazione nell'ordine di ispezione (R9). Le misure (larghezza, altezza, spessore, profondità) sono valori di partenza in `shared/dimensions.json` (§12).
 
 ### 3.3 Aspetto
@@ -284,9 +288,10 @@ Decisioni dell'utente, 2026-12-03 (ADR 0010):
   - spazio ape (`beeSpace`, ora 10 mm);
   - passo dei telaini di nido (`frameSpacing`, ora 38,5 mm) e di melario (ora 42,7 mm);
   - spessore e altezza dei denti dei distanziatori (`castellationThickness` 1 mm, `castellationHeight` 4 mm).
-- **Misure del fondo** (3.1–3.2): fondo antivarroa, cassettino, predellino e riduttore di porticina in `shared/dimensions.json` sono valori di partenza da confermare con l'utente. Anche la corsa del cassettino (`traySlideDistance`, 470 mm) è un valore di partenza. Il cassettino si sfila dal retro attraverso una fessura nel bordo posteriore del fondo: direzione e fessura sono da confermare con l'utente. Le sezioni dei telaini sono invece decise (3.2) e non sono più un punto aperto.
+- **Misure del fondo** (3.1–3.2): fondo antivarroa, cassettino, predellino e riduttore di porticina in `shared/dimensions.json` sono valori di partenza da confermare con l'utente. Anche la corsa del cassettino (`traySlideDistance`, 470 mm) è un valore di partenza. Il cassettino (lamiera zincata) si sfila dal retro attraverso una fessura nel bordo posteriore del fondo: direzione e materiale decisi dall'utente il 2026-12-03; la fessura e la corsa restano valori di partenza. Le sezioni dei telaini sono invece decise (3.2) e non sono più un punto aperto.
 - **Misure della parte alta** (3.1–3.3): sono valori di partenza da confermare con l'utente, tutti in `shared/dimensions.json`:
-  - numero e spaziatura delle barre dell'escludiregina e sporgenza del tetto (già presenti);
+  - escludiregina a barrette: diametro e passo dei fili, numero e sezione delle traversine, orientamento dei fili rispetto ai telaini;
+  - tettoia sopra la porticina: larghezza, sporgenza, inclinazione e sezione del listello;
   - coprifavo a cassetta: altezza (75 mm), spessore della tavola di fondo (`boardThickness` 10 mm), larghezza della cornice (`rimWidth` 20 mm) e **diametro del foro del nutritore** (`holeDiameter` 40 mm, dal disegno di riferimento);
   - tetto: orlo inferiore (`hemHeight` 8 mm, `hemDepth` 5 mm), pieghe d'angolo (`cornerFoldWidth` 15 mm) e sezione del telaio in legno (`frameWidth` 25 mm); l'altezza del telaio è derivata perché le fasce arrivino al bordo del melario;
   - ferramenta: maniglia pieghevole (`handleWidth` 140 mm, `handleHeight` 60 mm, `handleThickness` 6 mm, `handleArmWidth` 16 mm, `handleGripHeight` 16 mm), incavo del melario (`handholdWidth` 140 mm, `handholdHeight` 50 mm, `handholdDepth` 12 mm, `handholdLinerThickness` 2 mm) e clip da nomadismo (`cornerClipWidth` 45 mm, `cornerClipHeight` 40 mm, `cornerClipThickness` 3 mm, sporgenza `cornerClipProud` 0,2 mm). Sul fondo le clip hanno gambe più corte (`bottomBoardCornerClipWidth` 15 mm) per lasciare liberi la porticina e la fessura del cassettino; le clip finiscono a filo del bordo superiore dei pezzi, così non invadono il pezzo sopra.
