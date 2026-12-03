@@ -111,6 +111,7 @@
     "handholdDepth": 12,
     "handholdLinerThickness": 2,
     "cornerClipWidth": 45,
+    "bottomBoardCornerClipWidth": 15,
     "cornerClipHeight": 40,
     "cornerClipThickness": 3,
     "cornerClipProud": 0.2

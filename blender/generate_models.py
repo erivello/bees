@@ -111,6 +111,9 @@ import bpy
 import numpy as np
 
 MM_TO_M = 0.001
+# Small inset that keeps inset metal parts from z-fighting with the wood they
+# sit in. It is a modelling tolerance, not a hive dimension.
+HARDWARE_INSET_METRES = 0.0002
 
 # Procedural texture settings. These are material parameters, not hive
 # dimensions, so they live here rather than in shared/dimensions.json.
@@ -536,7 +539,7 @@ def subtract_recess_along_x(minimum, maximum, outer_side, depth, y_range, z_rang
     return outer_boxes + [behind], recess
 
 
-def handle_boxes(recess, hardware, inset=0.0002):
+def handle_boxes(recess, hardware, inset=HARDWARE_INSET_METRES):
     """Metal U-shaped folding handle lying flat inside its recess."""
     (x_min, y_min, z_min), (x_max, y_max, z_max) = recess
     arm_width = hardware["handleArmWidth"] * MM_TO_M
@@ -567,16 +570,22 @@ def handhold_liner_boxes(recess, liner_thickness):
     return [((x_min, y_min, z_min), (x_min + liner_thickness, y_max, z_max))]
 
 
-def corner_clip_boxes(length, depth, y_bottom, y_top, hardware):
-    """Metal L-shaped migratory clips at the four vertical corners."""
-    width = hardware["cornerClipWidth"] * MM_TO_M
+def corner_clip_boxes(length, depth, y_bottom, y_top, hardware, leg_width=None):
+    """Metal L-shaped migratory clips at the four vertical corners.
+
+    ``leg_width`` overrides the leg length in millimetres; the bottom board
+    uses shorter legs so its clips clear the entrance and the tray slot.
+    """
+    width = (leg_width if leg_width is not None else hardware["cornerClipWidth"]) * MM_TO_M
     height = hardware["cornerClipHeight"] * MM_TO_M
     thickness = hardware["cornerClipThickness"] * MM_TO_M
     proud = hardware["cornerClipProud"] * MM_TO_M
 
     half_length = length / 2
     half_depth = depth / 2
-    top = y_top + proud
+    # Flush with the component top: the piece above touches the clip instead of
+    # overlapping it.
+    top = y_top
     bottom = y_top - height
 
     if bottom < y_bottom:
@@ -1170,7 +1179,14 @@ def build_bottom_board(board, reducer, hardware, materials):
         ),
         add_boxes(
             "BottomBoard_CornerClips",
-            corner_clip_boxes(length, width, 0.0, height, hardware),
+            corner_clip_boxes(
+                length,
+                width,
+                0.0,
+                height,
+                hardware,
+                leg_width=hardware["bottomBoardCornerClipWidth"],
+            ),
             metal,
         ),
     ]

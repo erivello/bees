@@ -140,6 +140,8 @@ export interface HardwareDimensions {
   handholdLinerThickness: number;
   /** Length of each leg of the metal corner clips. */
   cornerClipWidth: number;
+  /** Shorter corner-clip legs on the bottom board, to clear the entrance and tray slot. */
+  bottomBoardCornerClipWidth: number;
   /** Height of the metal corner clips. */
   cornerClipHeight: number;
   /** Thickness of the metal corner clips. */
@@ -326,6 +328,7 @@ function readHardware(source: Record<string, unknown>): HardwareDimensions {
     handholdDepth: readPositiveNumber(source, 'handholdDepth'),
     handholdLinerThickness: readPositiveNumber(source, 'handholdLinerThickness'),
     cornerClipWidth: readPositiveNumber(source, 'cornerClipWidth'),
+    bottomBoardCornerClipWidth: readPositiveNumber(source, 'bottomBoardCornerClipWidth'),
     cornerClipHeight: readPositiveNumber(source, 'cornerClipHeight'),
     cornerClipThickness: readPositiveNumber(source, 'cornerClipThickness'),
     cornerClipProud: readPositiveNumber(source, 'cornerClipProud'),

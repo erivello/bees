@@ -765,6 +765,19 @@ describe('box hardware', () => {
     expect(right.max[1] - right.min[1]).toBeCloseTo(mm(dimensions.hardware.handholdHeight), 3);
   });
 
+  it('keeps the bottom-board clips outside the entrance and the tray slot', () => {
+    const glb = readGlb(BOTTOM_BOARD_MODEL_FILE);
+    const clipXs = uniqueSorted(
+      nodePositions(glb, BOTTOM_BOARD_NODES.cornerClips).map(([x]) => Math.abs(x)),
+    );
+    const openingHalfWidth = Math.max(
+      mm(dimensions.entranceReducer.width / 2),
+      mm(dimensions.bottomBoard.trayLength / 2),
+    );
+
+    expect(Math.min(...clipXs)).toBeGreaterThan(openingHalfWidth);
+  });
+
   it('clips all four corners of the bottom board, brood box and super', () => {
     const proud = mm(dimensions.hardware.cornerClipProud);
     const specs = [
@@ -798,11 +811,8 @@ describe('box hardware', () => {
       expect(clips.max[0]).toBeCloseTo(length / 2 + proud, 3);
       expect(clips.min[2]).toBeCloseTo(-width / 2 - proud, 3);
       expect(clips.max[2]).toBeCloseTo(width / 2 + proud, 3);
-      expect(clips.max[1]).toBeCloseTo(top + proud, 3);
-      expect(clips.max[1] - clips.min[1]).toBeCloseTo(
-        mm(dimensions.hardware.cornerClipHeight) + proud,
-        3,
-      );
+      expect(clips.max[1]).toBeCloseTo(top, 3);
+      expect(clips.max[1] - clips.min[1]).toBeCloseTo(mm(dimensions.hardware.cornerClipHeight), 3);
     }
   });
 });

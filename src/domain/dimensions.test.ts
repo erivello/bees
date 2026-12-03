@@ -288,6 +288,17 @@ describe('dimensions.json', () => {
     expect(hardware.cornerClipProud).toBeLessThan(hardware.cornerClipThickness);
   });
 
+  it('keeps the bottom-board clips clear of the entrance and the tray slot', () => {
+    const { hardware, bottomBoard, entranceReducer } = dimensions;
+    const clipInnerEdge = bottomBoard.length / 2 - hardware.bottomBoardCornerClipWidth;
+    const entranceHalfWidth = entranceReducer.width / 2;
+    const traySlotHalfWidth = bottomBoard.trayLength / 2;
+
+    expect(hardware.bottomBoardCornerClipWidth).toBeLessThan(hardware.cornerClipWidth);
+    expect(clipInnerEdge).toBeGreaterThan(entranceHalfWidth);
+    expect(clipInnerEdge).toBeGreaterThan(traySlotHalfWidth);
+  });
+
   it('converts millimetres to metres for the 3D scene', () => {
     const box = dimensions.broodBox;
     const external = broodBoxExternalSize(box);
