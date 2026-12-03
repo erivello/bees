@@ -158,56 +158,107 @@ def fft_noise(size, sigma_x, sigma_y, seed):
     return smooth
 
 
+def knot_field(size, count, seed):
+    """Sparse knots: tileable elliptical bumps, stretched along the grain.
+
+    Returns (core, halo): core is the dark knot itself, halo is a wider ring
+    used to bend the grain around it.
+    """
+    rng = np.random.default_rng(seed)
+    rows = np.arange(size)[:, None]
+    columns = np.arange(size)[None, :]
+    core = np.zeros((size, size))
+    halo = np.zeros((size, size))
+    first_row, first_column = rng.uniform(0, size, 2)
+    for index in range(count):
+        # Spread the knots evenly across the tile so they never cluster.
+        shift = index / count
+        centre_row = (
+            first_row + shift * size * 0.5 + rng.uniform(-0.1, 0.1) * size
+        ) % size
+        centre_column = (first_column + shift * size) % size
+        radius = rng.uniform(0.024, 0.034) * size
+        # Wrap-around distances keep the texture seamless when it repeats.
+        d_row = np.abs(rows - centre_row)
+        d_row = np.minimum(d_row, size - d_row) / (radius * 2.2)
+        d_column = np.abs(columns - centre_column)
+        d_column = np.minimum(d_column, size - d_column) / radius
+        distance = d_row**2 + d_column**2
+        core = np.maximum(core, np.exp(-distance * 1.6))
+        halo = np.maximum(halo, np.exp(-distance * 0.35))
+    return core, halo
+
+
 def wood_color_array(size, seed):
-    """Sawn wood: fine, nearly straight grain plus broad wear and dirt."""
+    """Sawn fir: pale, fine straight grain, a few knots and light wear.
+
+    Grain lines run along the rows (V axis), which face_uvs maps to the
+    length of each board.
+    """
     columns = np.linspace(0.0, 1.0, size, endpoint=False)[None, :]
 
     broad = fft_noise(size, 42, 42, seed + 1)
     medium = fft_noise(size, 13, 13, seed + 2)
     fine = fft_noise(size, 2.0, 2.0, seed + 3)
+    knots, knot_halo = knot_field(size, 2, seed + 5)
 
-    warp = (medium - 0.5) * 0.16 + (broad - 0.5) * 0.05
-    rings = 0.5 + 0.5 * np.sin(2 * np.pi * (columns * 24 + warp))
-    grain = 0.5 + 0.5 * np.sin(2 * np.pi * (columns * 64 + warp * 2.5))
-    tone = np.clip(0.5 + (rings - 0.5) * 0.22 + (grain - 0.5) * 0.12, 0.0, 1.0)
+    # Broad warp makes the ring spacing irregular, as in sawn boards.
+    warp = (medium - 0.5) * 0.20 + (broad - 0.5) * 0.25 + knot_halo * 0.12
+    rings = 0.5 + 0.5 * np.sin(2 * np.pi * (columns * 13 + warp))
+    grain = 0.5 + 0.5 * np.sin(2 * np.pi * (columns * 90 + warp * 3.0))
+    tone = np.clip(0.5 + (rings - 0.5) * 0.34 + (grain - 0.5) * 0.05, 0.0, 1.0)
 
-    dark = np.array([0.40, 0.26, 0.14])
-    light = np.array([0.66, 0.47, 0.27])
-    colour = dark + (light - dark) * tone[..., None]
+    # Earlywood is pale cream, latewood a warmer straw: fir or spruce.
+    latewood = np.array([0.76, 0.60, 0.39])
+    earlywood = np.array([0.90, 0.79, 0.60])
+    colour = latewood + (earlywood - latewood) * tone[..., None]
 
-    lines = (0.5 + 0.5 * np.sin(2 * np.pi * (columns * 40 + warp * 2))) ** 8
+    lines = (0.5 + 0.5 * np.sin(2 * np.pi * (columns * 13 + warp))) ** 10
     colour *= (1.0 - 0.10 * lines)[..., None]
 
-    dirt = np.clip((broad - 0.46) * 1.8, 0.0, 1.0)
-    scuff = np.clip((fft_noise(size, 24, 24, seed + 4) - 0.55) * 2.0, 0.0, 1.0)
-    colour *= (1.0 - 0.28 * dirt)[..., None]
-    colour *= (1.0 + 0.09 * scuff)[..., None]
-    colour *= (0.98 + 0.02 * fine)[..., None]
+    knot_colour = np.array([0.62, 0.42, 0.22])
+    knot_ring = np.clip(knot_halo - knots, 0.0, 1.0) * 0.08
+    colour *= (1.0 - knot_ring)[..., None]
+    knots = knots * 0.85
+    colour = colour * (1.0 - knots[..., None]) + knot_colour * knots[..., None]
+
+    # Light weathering only: a faint grey-brown cast, no dark blotches.
+    weather = np.clip((broad - 0.5) * 1.4, 0.0, 1.0)
+    grey = colour.mean(axis=-1, keepdims=True)
+    colour = colour * (1.0 - 0.10 * weather[..., None]) + grey * 0.92 * (
+        0.10 * weather[..., None]
+    )
+    colour *= (0.97 + 0.03 * fine)[..., None]
     return np.clip(colour, 0.0, 1.0)
 
 
 def edge_color_array(size, seed):
-    """Wood with wax along the long edges and propolis spread along the length."""
+    """Fir with thin wax and propolis deposits along the long edges.
+
+    U runs across the strip (0 and 1 are its long edges), V along it. Deposits
+    stay in a narrow, broken band at each edge, so wide faces such as the inner
+    cover stay mostly clean wood.
+    """
     colour = wood_color_array(size, seed)
     columns = np.linspace(0.0, 1.0, size, endpoint=False)[None, :]
+    from_edge = np.minimum(columns, 1.0 - columns)
 
-    near_edge = np.clip(1.0 - np.minimum(columns, 1.0 - columns) / 0.30, 0.0, 1.0)
+    band = np.clip(1.0 - from_edge / 0.10, 0.0, 1.0)
+    rim = np.clip(1.0 - from_edge / 0.04, 0.0, 1.0)
 
-    wax_noise = fft_noise(size, 9, 5, seed + 10)
-    wax = near_edge * (0.42 + 0.58 * wax_noise)
-    interior_wax = np.clip((fft_noise(size, 7, 7, seed + 12) - 0.55) * 2.2, 0.0, 1.0)
-    wax = np.clip(wax + interior_wax * 0.25, 0.0, 1.0)
-    wax_colour = np.array([0.88, 0.79, 0.45])
+    wax_noise = fft_noise(size, 9, 4, seed + 10)
+    wax = band * np.clip((wax_noise - 0.45) * 2.0, 0.0, 1.0) * 0.55
+    wax_colour = np.array([0.93, 0.85, 0.55])
     colour = colour * (1.0 - wax[..., None]) + wax_colour * wax[..., None]
 
-    propolis_noise = fft_noise(size, 16, 6, seed + 11)
-    propolis = near_edge * np.clip((propolis_noise - 0.24) * 2.5, 0.0, 1.0)
-    outermost = np.clip(1.0 - np.minimum(columns, 1.0 - columns) / 0.14, 0.0, 1.0)
-    blobs = np.clip(
-        (fft_noise(size, 11, 9, seed + 13) - 0.58) * 3.0, 0.0, 1.0
+    propolis_noise = fft_noise(size, 14, 5, seed + 11)
+    propolis = np.clip(
+        rim * np.clip((propolis_noise - 0.35) * 2.2, 0.0, 1.0) * 0.85
+        + band * np.clip((propolis_noise - 0.62) * 3.0, 0.0, 1.0) * 0.6,
+        0.0,
+        1.0,
     )
-    propolis = np.clip(propolis + outermost * 0.80 + blobs * 0.55, 0.0, 1.0)
-    propolis_colour = np.array([0.24, 0.065, 0.025])
+    propolis_colour = np.array([0.42, 0.20, 0.07])
     colour = (
         colour * (1.0 - propolis[..., None])
         + propolis_colour * propolis[..., None]

@@ -25,15 +25,16 @@ Anche i materiali e le texture nascono dallo script, mai modificati a mano. Lo
 script genera in Python (numpy) tre immagini procedurali e le salva come JPEG,
 poi le assegna a materiali PBR Principled BSDF che finiscono dentro i GLB:
 
-| Texture                 | Dimensione | Usata per                                              |
-| ----------------------- | ---------- | ------------------------------------------------------ |
-| `hive-wood.jpg`         | 512×512    | legno con venature, variazione di colore e usura       |
-| `hive-wax-propolis.jpg` | 256×256    | cera chiara e propoli scuro sui bordi e sui portafavi  |
-| `hive-metal.jpg`        | 256×256    | lamiera zincata del tetto e metallo dell'escludiregina |
+| Texture                 | Dimensione | Usata per                                                  |
+| ----------------------- | ---------- | ---------------------------------------------------------- |
+| `hive-wood.jpg`         | 512×512    | abete chiaro con venature dritte, pochi nodi e usura lieve |
+| `hive-wax-propolis.jpg` | 256×256    | cera e propoli in una fascia sottile lungo i bordi         |
+| `hive-metal.jpg`        | 256×256    | lamiera zincata del tetto e metallo dell'escludiregina     |
 
 Le facce superiori delle casse, dei bordi del fondo, del coprifavo e della
-cornice dell'escludiregina usano `HiveWaxPropolis`, con cera lungo i bordi
-lunghi e propoli distribuita lungo la lunghezza. I portafavi dei telaini usano
+cornice dell'escludiregina usano `HiveWaxPropolis`, con cera e propoli solo
+in una fascia sottile e discontinua lungo i bordi lunghi, così le facce larghe
+(come il coprifavo) restano legno pulito. I portafavi dei telaini usano
 la stessa texture su tutto il listello, ripetuta anche attraverso la larghezza
 perché la cera resti visibile. Il tetto e le barre dell'escludiregina usano
 `HiveMetal`, con una piccola environment map applicata solo ai materiali
