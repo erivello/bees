@@ -1,19 +1,17 @@
-export type FrameCallback = (deltaSeconds: number, elapsedSeconds: number) => void;
+import { gsap } from 'gsap';
 
-/** Run a callback on every animation frame. Returns a function that stops it. */
+export type FrameCallback = () => void;
+
+/**
+ * Run a callback on every GSAP tick, so scene animations and rendering share
+ * one clock (ADR 0008). A hidden tab no longer skips animations to the end:
+ * GSAP's default lag smoothing resumes them where they were. Returns a function
+ * that stops it.
+ */
 export function startLoop(callback: FrameCallback): () => void {
-  let previousTime = performance.now();
-  const startTime = previousTime;
-  let frameId = 0;
+  const tick = () => callback();
 
-  const tick = (now: number) => {
-    const deltaSeconds = (now - previousTime) / 1000;
-    previousTime = now;
-    callback(deltaSeconds, (now - startTime) / 1000);
-    frameId = window.requestAnimationFrame(tick);
-  };
+  gsap.ticker.add(tick);
 
-  frameId = window.requestAnimationFrame(tick);
-
-  return () => window.cancelAnimationFrame(frameId);
+  return () => gsap.ticker.remove(tick);
 }

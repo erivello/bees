@@ -1,5 +1,8 @@
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import { BoxGeometry, Group, Mesh, MeshBasicMaterial, PerspectiveCamera } from 'three';
+import { advanceAnimationTime, resetAnimationTime } from '../../../tests/support/gsap-clock';
+import { dimensions, millimetresToMetres } from '../../domain/dimensions';
+import { hiveLayout } from '../../domain/hive';
 import { createHiveInspection, type HiveInspection } from './inspection';
 import type { LoadedHive } from './hive';
 
@@ -44,11 +47,16 @@ function createHarness(): Harness {
   const root = new Group();
   root.add(roof, innerCover, superComponent, queenExcluder);
 
-  const zero = { x: 0, y: 0, z: 0 };
+  const installed = hiveLayout();
   const hive: LoadedHive = {
     root,
     removable: { roof, innerCover, super: superComponent, queenExcluder },
-    installed: { roof: zero, innerCover: zero, super: zero, queenExcluder: zero },
+    installed: {
+      roof: installed.roof,
+      innerCover: installed.innerCover,
+      super: installed.superBox,
+      queenExcluder: installed.queenExcluder,
+    },
   };
 
   const camera = new PerspectiveCamera(45, 800 / 600, 0.1, 100);
@@ -75,15 +83,73 @@ function createHarness(): Harness {
   };
 }
 
+beforeEach(resetAnimationTime);
+
 describe('hive inspection input', () => {
   it('moves the roof after a primary left tap', () => {
     const { inspection, roof, fire } = createHarness();
 
     fire('pointerdown', pointer({}));
     fire('pointerup', pointer({}));
-    inspection.update(1);
+    advanceAnimationTime(1);
 
     expect(roof.position.x).toBeLessThan(0);
+    expect(inspection.isAnimating).toBe(false);
+  });
+
+  it('lifts a high component clear of its installed height', () => {
+    const { inspection, roof, fire } = createHarness();
+    const liftHeight = millimetresToMetres(dimensions.inspection.liftHeight);
+    const startY = roof.position.y;
+
+    fire('pointerdown', pointer({}));
+    fire('pointerup', pointer({}));
+    expect(inspection.isAnimating).toBe(true);
+
+    let peak = startY;
+    for (let step = 0; step < 12; step += 1) {
+      advanceAnimationTime(0.05);
+      peak = Math.max(peak, roof.position.y);
+    }
+    advanceAnimationTime(0.1);
+    expect(inspection.isAnimating).toBe(false);
+    expect(roof.position.x).toBeLessThan(0);
+    expect(peak - startY).toBeGreaterThan(liftHeight / 3);
+    expect(peak - roof.position.y).toBeGreaterThan(liftHeight / 3);
+  });
+
+  it('ignores a tap while a component is moving', () => {
+    const { inspection, roof, fire } = createHarness();
+
+    fire('pointerdown', pointer({}));
+    fire('pointerup', pointer({}));
+    advanceAnimationTime(0.1);
+    expect(inspection.isAnimating).toBe(true);
+
+    fire('pointerdown', pointer({}));
+    fire('pointerup', pointer({}));
+    expect(inspection.isAnimating).toBe(true);
+
+    advanceAnimationTime(1);
+
+    expect(inspection.isAnimating).toBe(false);
+    expect(roof.position.x).toBeLessThan(0);
+    expect(roof.position.y).toBeLessThan(0);
+  });
+
+  it('stops a running motion when disposed', () => {
+    const { inspection, roof, fire } = createHarness();
+
+    fire('pointerdown', pointer({}));
+    fire('pointerup', pointer({}));
+    advanceAnimationTime(0.1);
+    const height = roof.position.y;
+
+    inspection.dispose();
+    advanceAnimationTime(1);
+
+    expect(roof.position.y).toBeCloseTo(height, 9);
+    expect(inspection.isAnimating).toBe(false);
   });
 
   it('cancels a pending tap when a second finger touches down', () => {
@@ -92,9 +158,10 @@ describe('hive inspection input', () => {
     fire('pointerdown', pointer({ pointerId: 1 }));
     fire('pointerdown', pointer({ pointerId: 2, isPrimary: false }));
     fire('pointerup', pointer({ pointerId: 1 }));
-    inspection.update(1);
+    advanceAnimationTime(1);
 
     expect(roof.position.x).toBeCloseTo(0, 9);
+    expect(inspection.isAnimating).toBe(false);
   });
 
   it('ignores mouse buttons other than the primary one', () => {
@@ -102,9 +169,10 @@ describe('hive inspection input', () => {
 
     fire('pointerdown', pointer({ button: 2 }));
     fire('pointerup', pointer({ button: 2 }));
-    inspection.update(1);
+    advanceAnimationTime(1);
 
     expect(roof.position.x).toBeCloseTo(0, 9);
+    expect(inspection.isAnimating).toBe(false);
   });
 
   it('ignores a press that turns into a drag', () => {
@@ -112,8 +180,9 @@ describe('hive inspection input', () => {
 
     fire('pointerdown', pointer({ clientX: 400 }));
     fire('pointerup', pointer({ clientX: 500 }));
-    inspection.update(1);
+    advanceAnimationTime(1);
 
     expect(roof.position.x).toBeCloseTo(0, 9);
+    expect(inspection.isAnimating).toBe(false);
   });
 });

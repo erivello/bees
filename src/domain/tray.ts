@@ -22,26 +22,6 @@ function clamp01(value: number): number {
   return Math.min(Math.max(value, 0), 1);
 }
 
-/** Smoothstep easing, so the tray starts and stops gently. */
-function easeSlide(progress: number): number {
-  const clamped = clamp01(progress);
-  return clamped * clamped * (3 - 2 * clamped);
-}
-
-/**
- * Eased fraction of a slide between `from` and `to`, given the time elapsed in
- * seconds. Reversing mid-way keeps the motion continuous.
- */
-export function slideProgress(
-  from: number,
-  to: number,
-  elapsedSeconds: number,
-  durationSeconds: number,
-): number {
-  const fraction = durationSeconds > 0 ? easeSlide(elapsedSeconds / durationSeconds) : 1;
-  return from + (to - from) * fraction;
-}
-
 /**
  * Tray offset from its pushed-in position, in metres, at the given slide
  * progress. The tray pulls straight out through the back of the bottom board.

@@ -10,12 +10,21 @@ import { createHiveInspection, type HiveInspection } from '../features/hive/insp
 import { createSlidingTray, type SlidingTray } from '../features/hive/sliding-tray';
 import type { Overlay } from '../features/ui/overlay';
 
+/** The scene animations, exposed so render-on-demand can query them. */
+export interface AppAnimations {
+  readonly inspection: HiveInspection | null;
+  readonly slidingTray: SlidingTray | null;
+}
+
 function reportBackend(canvas: HTMLCanvasElement, backend: RendererBackend): void {
   canvas.dataset.rendererBackend = backend;
   console.info(`[bees] Active renderer backend: ${backendLabel(backend)}`);
 }
 
-export async function createApp(canvas: HTMLCanvasElement, overlay: Overlay): Promise<void> {
+export async function createApp(
+  canvas: HTMLCanvasElement,
+  overlay: Overlay,
+): Promise<AppAnimations> {
   const { renderer, backend } = await createRenderer(canvas);
   reportBackend(canvas, backend);
 
@@ -70,10 +79,10 @@ export async function createApp(canvas: HTMLCanvasElement, overlay: Overlay): Pr
   };
   window.addEventListener('resize', resize);
 
-  startLoop((deltaSeconds) => {
+  startLoop(() => {
     controls.update();
-    inspection?.update(deltaSeconds);
-    slidingTray?.update(deltaSeconds);
     renderer.render(scene, camera);
   });
+
+  return { inspection, slidingTray };
 }

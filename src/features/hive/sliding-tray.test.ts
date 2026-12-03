@@ -1,5 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import { BoxGeometry, Group, Mesh, MeshBasicMaterial, PerspectiveCamera } from 'three';
+import { advanceAnimationTime, resetAnimationTime } from '../../../tests/support/gsap-clock';
 import { dimensions, millimetresToMetres } from '../../domain/dimensions';
 import { TRAY_NODES } from '../../domain/model-contract';
 import { createSlidingTray, type SlidingTray } from './sliding-tray';
@@ -71,41 +72,61 @@ function openDistance(): number {
   return millimetresToMetres(dimensions.bottomBoard.traySlideDistance);
 }
 
+beforeEach(resetAnimationTime);
+
 describe('sliding tray input', () => {
   it('pulls the tray out after a tap and eases it back in on the next tap', () => {
     const { tray, trayGroup, fire } = createHarness();
 
     fire('pointerdown', pointer({}));
     fire('pointerup', pointer({}));
+    expect(tray.isAnimating).toBe(true);
 
-    tray.update(durationSeconds() / 2);
+    advanceAnimationTime(durationSeconds() / 2);
     expect(trayGroup.position.z).toBeLessThan(0);
     expect(trayGroup.position.z).toBeGreaterThan(-openDistance());
 
-    tray.update(durationSeconds());
+    advanceAnimationTime(durationSeconds());
     expect(trayGroup.position.z).toBeCloseTo(-openDistance(), 9);
+    expect(tray.isAnimating).toBe(false);
 
     fire('pointerdown', pointer({}));
     fire('pointerup', pointer({}));
-    tray.update(durationSeconds());
+    advanceAnimationTime(durationSeconds());
 
     expect(trayGroup.position.z).toBeCloseTo(0, 9);
+    expect(tray.isAnimating).toBe(false);
   });
 
   it('reverses a slide from wherever it got to', () => {
-    const { tray, trayGroup, fire } = createHarness();
+    const { trayGroup, fire } = createHarness();
 
     fire('pointerdown', pointer({}));
     fire('pointerup', pointer({}));
-    tray.update(durationSeconds() / 2);
+    advanceAnimationTime(durationSeconds() / 2);
     const halfway = trayGroup.position.z;
 
     fire('pointerdown', pointer({}));
     fire('pointerup', pointer({}));
-    tray.update(durationSeconds() / 2);
+    advanceAnimationTime(durationSeconds() / 2);
 
     expect(trayGroup.position.z).toBeLessThan(0);
     expect(trayGroup.position.z).toBeGreaterThan(halfway);
+  });
+
+  it('stops a running slide when disposed', () => {
+    const { tray, trayGroup, fire } = createHarness();
+
+    fire('pointerdown', pointer({}));
+    fire('pointerup', pointer({}));
+    advanceAnimationTime(durationSeconds() / 2);
+    const position = trayGroup.position.z;
+
+    tray.dispose();
+    advanceAnimationTime(durationSeconds());
+
+    expect(trayGroup.position.z).toBeCloseTo(position, 9);
+    expect(tray.isAnimating).toBe(false);
   });
 
   it('cancels a pending tap when a second finger touches down', () => {
@@ -114,9 +135,10 @@ describe('sliding tray input', () => {
     fire('pointerdown', pointer({ pointerId: 1 }));
     fire('pointerdown', pointer({ pointerId: 2, isPrimary: false }));
     fire('pointerup', pointer({ pointerId: 1 }));
-    tray.update(durationSeconds());
+    advanceAnimationTime(durationSeconds());
 
     expect(trayGroup.position.z).toBeCloseTo(0, 9);
+    expect(tray.isAnimating).toBe(false);
   });
 
   it('ignores mouse buttons other than the primary one', () => {
@@ -124,9 +146,10 @@ describe('sliding tray input', () => {
 
     fire('pointerdown', pointer({ button: 2 }));
     fire('pointerup', pointer({ button: 2 }));
-    tray.update(durationSeconds());
+    advanceAnimationTime(durationSeconds());
 
     expect(trayGroup.position.z).toBeCloseTo(0, 9);
+    expect(tray.isAnimating).toBe(false);
   });
 
   it('ignores a press that turns into a drag', () => {
@@ -134,9 +157,10 @@ describe('sliding tray input', () => {
 
     fire('pointerdown', pointer({ clientX: 400 }));
     fire('pointerup', pointer({ clientX: 500 }));
-    tray.update(durationSeconds());
+    advanceAnimationTime(durationSeconds());
 
     expect(trayGroup.position.z).toBeCloseTo(0, 9);
+    expect(tray.isAnimating).toBe(false);
   });
 
   it('does not pick the tray through the hive above it', () => {
@@ -144,8 +168,9 @@ describe('sliding tray input', () => {
 
     fire('pointerdown', pointer({}));
     fire('pointerup', pointer({}));
-    tray.update(durationSeconds());
+    advanceAnimationTime(durationSeconds());
 
     expect(trayGroup.position.z).toBeCloseTo(0, 9);
+    expect(tray.isAnimating).toBe(false);
   });
 });
