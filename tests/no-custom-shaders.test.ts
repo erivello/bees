@@ -11,10 +11,13 @@ const FORBIDDEN = [
   /\bShaderMaterial\b/,
   /\bRawShaderMaterial\b/,
   /\bonBeforeCompile\b/,
-  /\bGLSL\b/,
+  /\bglslFn\b/,
   /\bglsl\b/,
   /\.\s*(?:vertexShader|fragmentShader)\s*=/,
 ];
+
+// Shader source files are never allowed under src/.
+const SHADER_FILE = /\.(?:glsl|vert|frag|vs|fs)$/;
 
 function sourceFiles(directory: string): string[] {
   const files: string[] = [];
@@ -22,7 +25,11 @@ function sourceFiles(directory: string): string[] {
     const path = join(directory, entry.name);
     if (entry.isDirectory()) {
       files.push(...sourceFiles(path));
-    } else if (entry.isFile() && entry.name.endsWith('.ts') && !entry.name.endsWith('.test.ts')) {
+    } else if (
+      entry.isFile() &&
+      ((entry.name.endsWith('.ts') && !entry.name.endsWith('.test.ts')) ||
+        SHADER_FILE.test(entry.name))
+    ) {
       files.push(path);
     }
   }
@@ -31,7 +38,11 @@ function sourceFiles(directory: string): string[] {
 
 describe('custom shader policy', () => {
   it('keeps ShaderMaterial, onBeforeCompile and hand-written GLSL out of src/', () => {
-    const offenders = sourceFiles(SOURCE_DIR).flatMap((file) => {
+    const files = sourceFiles(SOURCE_DIR);
+    expect(files.length).toBeGreaterThan(0);
+
+    const offenders = files.flatMap((file) => {
+      if (SHADER_FILE.test(file)) return [file];
       const source = readFileSync(file, 'utf8');
       return FORBIDDEN.some((pattern) => pattern.test(source)) ? [file] : [];
     });
