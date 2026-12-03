@@ -129,6 +129,12 @@ describe('dimensions.json', () => {
     }
   });
 
+  it('loads the inspection measurements from the shared file', () => {
+    expect(dimensions.inspection.restClearance).toBeGreaterThan(0);
+    expect(dimensions.inspection.restSpacing).toBeGreaterThan(0);
+    expect(dimensions.inspection.liftHeight).toBeGreaterThan(0);
+  });
+
   it('keeps the inner cover hole inside the board and the roof over the boxes', () => {
     const { innerCover, roof, superBox } = dimensions;
     const superExternal = boxExternalSizeMetres(superBox);
@@ -175,5 +181,11 @@ describe('dimensions.json', () => {
       delete missing.roof;
       return parseDimensions(missing);
     }).toThrow();
+    expect(() =>
+      parseDimensions({
+        ...rawDimensions,
+        inspection: { ...rawDimensions.inspection, liftHeight: 0 },
+      }),
+    ).toThrow();
   });
 });

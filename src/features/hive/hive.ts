@@ -2,6 +2,7 @@ import { Group, Mesh, type Object3D } from 'three';
 import { loadModel } from '../../core/assets';
 import type { Point3 } from '../../domain/dimensions';
 import { hiveLayout } from '../../domain/hive';
+import type { RemovableComponent } from '../../domain/hive-opening';
 import {
   BOTTOM_BOARD_MODEL_FILE,
   BOTTOM_BOARD_NODES,
@@ -47,13 +48,40 @@ function place(object: Object3D, position: Point3): void {
   object.position.set(position.x, position.y, position.z);
 }
 
+/** The components the beekeeper can take off, grouped so each moves as a unit. */
+export interface RemovableComponents {
+  roof: Group;
+  innerCover: Group;
+  super: Group;
+  queenExcluder: Group;
+}
+
+export interface LoadedHive {
+  /** The complete closed hive, relative to the ground under its bottom board. */
+  root: Group;
+  removable: RemovableComponents;
+  /** Where each removable component sits when the hive is closed, in metres. */
+  installed: Record<RemovableComponent, Point3>;
+}
+
+function removableGroup(name: string, component: RemovableComponent, objects: Object3D[]): Group {
+  const group = new Group();
+  group.name = name;
+  group.userData.component = component;
+  group.add(...objects);
+  return group;
+}
+
 /**
  * Loads the modelled hive components and assembles the complete closed hive:
  * screened bottom board, tray, landing board, entrance reducer, brood box with
  * ten empty brood frames, queen excluder, super with ten empty super frames,
  * inner cover and metal roof. Frames sit at the spacing from dimensions.json.
+ *
+ * The roof, inner cover, super (with its frames) and queen excluder are each
+ * wrapped in a group so the inspection can move them as a single piece.
  */
-export async function loadHive(): Promise<Group> {
+export async function loadHive(): Promise<LoadedHive> {
   const [
     bottomBoard,
     tray,
@@ -114,6 +142,13 @@ export async function loadHive(): Promise<Group> {
     superFrames.add(clone);
   });
 
+  const removable: RemovableComponents = {
+    roof: removableGroup('RemovableRoof', 'roof', [roof]),
+    innerCover: removableGroup('RemovableInnerCover', 'innerCover', [innerCover]),
+    super: removableGroup('RemovableSuper', 'super', [superBox, superFrames]),
+    queenExcluder: removableGroup('RemovableQueenExcluder', 'queenExcluder', [queenExcluder]),
+  };
+
   hive.add(
     bottomBoard,
     tray,
@@ -121,11 +156,20 @@ export async function loadHive(): Promise<Group> {
     entranceReducer,
     broodBox,
     frames,
-    queenExcluder,
-    superBox,
-    superFrames,
-    innerCover,
-    roof,
+    removable.queenExcluder,
+    removable.super,
+    removable.innerCover,
+    removable.roof,
   );
-  return hive;
+
+  return {
+    root: hive,
+    removable,
+    installed: {
+      roof: layout.roof,
+      innerCover: layout.innerCover,
+      super: layout.superBox,
+      queenExcluder: layout.queenExcluder,
+    },
+  };
 }
