@@ -19,6 +19,25 @@ porticina, dei listelli dei telaini, del melario, dell'escludiregina, del
 coprifavo e del tetto sono valori di partenza da confermare con l'utente
 (SPEC §12).
 
+## Materiali e texture
+
+Anche i materiali e le texture nascono dallo script, mai modificati a mano. Lo
+script genera in Python (numpy) tre immagini procedurali e le salva come JPEG,
+poi le assegna a materiali PBR Principled BSDF che finiscono dentro i GLB:
+
+| Texture                 | Dimensione | Usata per                                              |
+| ----------------------- | ---------- | ------------------------------------------------------ |
+| `hive-wood.jpg`         | 512×512    | legno con venature, variazione di colore e usura       |
+| `hive-wax-propolis.jpg` | 256×256    | cera chiara e propoli scuro sui bordi e sui portafavi  |
+| `hive-metal.jpg`        | 256×256    | lamiera zincata del tetto e metallo dell'escludiregina |
+
+Le facce superiori delle casse, dei bordi del fondo, del coprifavo e della
+cornice dell'escludiregina ricevono il materiale `HiveWaxPropolis` solo sulla
+faccia superiore, così cera e propoli restano sui bordi. I portafavi dei
+telaini usano la stessa texture su tutto il listello. La rete antivarroa resta
+un metallo scuro senza texture. Nessuna texture supera i 512×512 e l'intera
+cartella `public/models/` resta intorno agli 0,5 MB.
+
 ## Contratto dei nodi
 
 Il codice TypeScript carica i GLB e cerca i nodi per nome. I nomi sono stabili e

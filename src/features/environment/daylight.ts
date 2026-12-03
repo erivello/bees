@@ -22,6 +22,7 @@ export function createDaylightEnvironment(scene: Scene): void {
   sun.position.set(4, 8, 5);
   sun.castShadow = true;
   sun.shadow.mapSize.set(1024, 1024);
+  sun.shadow.normalBias = 0.02;
   scene.add(sun);
 
   const ground = new Mesh(
