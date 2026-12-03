@@ -38,12 +38,13 @@ Simulatore 3D di apicoltura nel browser. L'utente è un apicoltore che, in un ap
 | Parte | Tecnologia |
 |---|---|
 | Linguaggio | TypeScript |
-| Rendering | **Three.js** (senza framework UI 3D come React Three Fiber) |
+| Rendering | **Three.js** con renderer **WebGPU** e shader in **TSL**, ricaduta automatica su WebGL 2 (senza framework UI 3D come React Three Fiber) (ADR 0007) |
+| Animazioni | **GSAP** per tutte le animazioni della scena (ADR 0008) |
 | Build | **Vite** |
 | Modelli 3D | **Script Python per Blender** eseguiti in headless, esportati in GLB (9) |
 | Test | Vitest *(tecnica)*; Playwright per i controlli nel browser *(tecnica)* |
 | Deploy | Sito statico su **GitHub Pages** (Cloudflare Pages come alternativa compatibile) (11.3) |
-| Dispositivi | Browser desktop e mobile/tablet |
+| Dispositivi | Browser desktop e mobile/tablet; riferimento mobile: **Xiaomi Redmi Note 12 Pro 5G** (12.1) |
 
 ### 2.1 Struttura del repo *(tecnica)*
 ```
@@ -138,7 +139,7 @@ Legno con venature e usura, propoli e cera sui bordi e sui portafavi, lamiera zi
 
 ### 5.1 Tipi
 - **Operaie**, **fuchi**, una **regina** (più lunga, addome affusolato), con modelli realistici.
-- La regina può essere **marcata** con il colore dell'anno *(colore e presenza della marcatura: vedi 12)*.
+- La regina può essere **marcata** con il colore dell'anno *(colore e presenza della marcatura: vedi 12.2)*.
 
 ### 5.2 Quantità e livelli di dettaglio
 - **Migliaia** di api, in numero coerente con lo stato della colonia.
@@ -185,8 +186,9 @@ Legno con venature e usura, propoli e cera sui bordi e sui portafavi, lamiera zi
 Prato in campagna, alberi, fiori, alcune arnie. **Una sola** è apribile; le altre sono decorative.
 
 ### 7.2 Stagioni e meteo
-- **Selettore manuale** di mese e meteo (es. sole, nuvoloso, pioggia).
-- La scelta cambia luce, vegetazione, fioriture, meteo e lo **stato della colonia** (4.1).
+- **Selettore manuale** di mese e meteo (es. sole, nuvoloso, pioggia) e di **ora del giorno**, in un pannello impostazioni insieme al livello di qualità (12.1). Il pannello arriva nella fase 1b (11.4), prima della colonia (decisione dell'utente, 2026-12-03).
+- Il **cielo è procedurale** (nessuna foto panoramica): sole, nuvole, colore e intensità della luce e ombre seguono ora, mese e meteo.
+- Nella fase 1b la scelta cambia **solo cielo e luce**. Pioggia visibile, vegetazione e fioriture arrivano nella fase 6; l'effetto su **stato della colonia** (4.1) arriva con la colonia, e l'effetto dell'ora sulle api si decide in quella fase.
 
 ---
 
@@ -197,7 +199,7 @@ Ronzio spaziale che cresce con il nervosismo, suoni dell'ambiente (vento, uccell
 
 ### 8.2 Interfaccia
 - Testi **solo in italiano**, ma tutti in file di traduzione centralizzati, pronti per l'inglese *(tecnica: `src/core/i18n/it.json`)*.
-- Interfaccia minimale sopra la scena: selettore di mese e meteo, attrezzo in uso, scheda di identificazione.
+- Interfaccia minimale sopra la scena: pannello impostazioni (livello di qualità, ora, mese e meteo), attrezzo in uso, scheda di identificazione.
 
 ---
 
@@ -205,7 +207,8 @@ Ronzio spaziale che cresce con il nervosismo, suoni dell'ambiente (vento, uccell
 - **Tutti** i modelli si generano da script Python per Blender (decisione dell'utente): arnia e componenti, telaini, api, regina, fuco, attrezzi, mani, elementi dell'ambiente.
 - Gli script girano in headless (`blender -b -P`) con un comando npm; i GLB vanno in `public/models/` e **sono committati**, così build e CI non richiedono Blender.
 - Le misure arrivano da `shared/dimensions.json` (3.2).
-- Convenzioni: unità in metri nel GLB, asse Y verso l'alto, nomi dei nodi stabili e documentati perché il codice li cerca per nome, compressione (es. Draco o meshopt) se utile per il mobile.
+- Convenzioni: unità in metri nel GLB, asse Y verso l'alto, nomi dei nodi stabili e documentati perché il codice li cerca per nome, compressione della geometria (es. Draco o meshopt) se utile per il mobile.
+- **Materiali PBR completi** (colore, rilievo, ruvidità, occlusione, metallo dove serve) generati e cotti negli script Blender, distribuiti come texture **KTX2**: 1K al livello Alto, 512 ai livelli inferiori (ADR 0009, decisione dell'utente).
 - Il contenuto delle celle **non** è nel GLB: lo genera il codice a partire da 4.2.
 
 ---
@@ -214,7 +217,9 @@ Ronzio spaziale che cresce con il nervosismo, suoni dell'ambiente (vento, uccell
 - Logica di dominio pura in `src/domain/` (misure, stato della colonia, generazione dei favi, regole di comportamento), senza dipendenze da Three.js, con test unitari.
 - Rendering e interazione in `src/features/<feature>`, servizi comuni in `src/core/`.
 - Celle, opercoli, larve e api disegnati con **istanziazione** (InstancedMesh o shader) per reggere migliaia di elementi.
-- Budget di prestazioni da fissare dopo le prime misure (vedi 12).
+- Shader, materiali personalizzati e post-processing in **TSL** (ADR 0007); niente `ShaderMaterial` né GLSL scritto a mano.
+- Il rendering avviene **su richiesta**: se nulla si muove, la scena non si ridisegna (ADR 0010).
+- Budget di prestazioni: vedi 12.1.
 
 ---
 
@@ -242,17 +247,35 @@ Ordine pensato per vedere presto l'arnia e un telaino ispezionabile. Le fasi 1�
 |---|---|---|
 | 0 | Questa specifica | — |
 | 1 | Vite + TypeScript + Three.js, CI, deploy su Pages, `dimensions.json`, pipeline Blender, modelli dell'arnia, scena con telecamera orbitale, apertura dei componenti | Arnia Dadant online che si apre pezzo per pezzo |
+| 1b | Qualità grafica e prestazioni: renderer WebGPU e TSL, GSAP, materiali PBR cotti in KTX2, livelli di qualità, cielo procedurale con ora, mese e meteo, pannello impostazioni, effetti per livello (12.1). Prima della fase 2, così celle e api nascono in TSL (decisione dell'utente, 2026-12-03) | Arnia realistica e fluida sul telefono di riferimento |
 | 2 | Stato della colonia (primavera), generazione dei favi, telaini con celle istanziate, estrazione e ispezione del telaino | Telaino in mano con favo realistico |
 | 3 | Modelli di operaia, fuco e regina; api istanziate che camminano sul favo con livelli di dettaglio; corte della regina; identificazione; trova la regina | Telaino coperto di api con la regina |
 | 4 | Riordino dei telaini, melario aggiunto e tolto, componenti opzionali | Arnia gestibile come quella vera |
 | 5 | Prima persona, attrezzi (leva, affumicatore, spazzola), mani guantate | L'apicoltore lavora con le mani |
-| 6 | Apiario, selettore di mese e meteo, stato della colonia per stagione | La stessa arnia a marzo e a dicembre |
+| 6 | Apiario, vegetazione e fioriture per mese, pioggia visibile, stato della colonia per stagione (il selettore arriva nella fase 1b) | La stessa arnia a marzo e a dicembre |
 | 7 | Nervosismo, volo dalla porticina, fumo, audio spaziale | Api che reagiscono a come si lavora |
-| 8 | Comandi touch, prestazioni su mobile | Simulatore usabile da tablet e telefono |
+| 8 | Comandi touch, rifinitura delle prestazioni su mobile | Simulatore usabile da tablet e telefono |
 
 ---
 
-## 12. Punti aperti da verificare
+## 12. Prestazioni e punti aperti
+
+### 12.1 Budget di prestazioni e livelli di qualità
+Decisioni dell'utente, 2026-12-03 (ADR 0010):
+- **Almeno 30 FPS** sul telefono di riferimento, **Xiaomi Redmi Note 12 Pro 5G**, e **60 FPS su desktop**. I 30 FPS valgono anche sulla ricaduta WebGL 2, per i dispositivi senza WebGPU.
+- Quattro **livelli di qualità**, scelti in automatico in base al dispositivo e forzabili dal pannello impostazioni:
+
+| Livello | Effetti | Texture |
+|---|---|---|
+| Alto | ombre morbide, occlusione nelle fessure (GTAO), antialiasing temporale, profondità di campo durante l'ispezione del telaino, bagliore (bloom) | 1K |
+| Medio | ombre morbide, antialiasing | 1K o 512 *(tecnica)* |
+| Basso | ombre semplici, niente post-processing | 512 |
+| Minimo | niente ombre, risoluzione ridotta: quanto serve per i 30 FPS, anche senza WebGPU | 512 |
+
+- Verifica: misura sul telefono di riferimento prima di chiudere una fase; durante lo sviluppo, rallentamento di CPU e GPU in Chrome *(tecnica)*.
+- Da verificare sul telefono di riferimento: che Chrome abbia WebGPU attivo (`chrome://gpu`).
+
+### 12.2 Punti aperti da verificare
 - **Misure Dadant-Blatt** (3.2): le misure esterne sono decise (disegno Pitarresi "Nomadismo 10 T", 2026-12-03). Restano da confermare con l'utente:
   - larghezza della traversa inferiore (ora 25 mm);
   - sezione della scanalatura del foglio cereo (circa 2 × 4 mm, non modellata);
@@ -269,6 +292,5 @@ Ordine pensato per vedere presto l'arnia e un telaino ispezionabile. Le fasi 1�
 - **Spazio ape e battuta dei portafavi** (3.2): decisione presa il 2026-12-02 (issue #14). I telaini sono a freddo e stanno appesi con le alette del portafavo su battute ricavate nelle pareti della cassa, con spazio ape standard sotto le traverse inferiori e sopra i portafavi. Nel melario (173 mm, telaino da 160) la divisione è decisa dall'utente il 2026-12-03: 10 mm sopra i portafavi e 3 mm sotto le traverse inferiori; lo spazio ape vero e proprio sotto la traversa è quello sopra i telaini del nido, attraverso l'escludiregina (21 mm).
 - **Posizione dei componenti tolti dall'arnia** (6.3): `restClearance`, `restSpacing` e `liftHeight` in `shared/dimensions.json` e la disposizione in fila a terra sul lato sinistro (‑X), in ordine di ispezione, sono valori di partenza da confermare con l'utente.
 - **Marcatura della regina** (5.1): marcata di default? Con il colore dell'anno in corso?
-- **Budget di prestazioni**: FPS minimi e dispositivi di riferimento per desktop e mobile.
 - **Numero di api**: popolazione per stagione e quante api per faccia di telaino, da tarare con l'utente.
 - **Cloudflare Pages**: decidere se usarlo al posto di, o insieme a, GitHub Pages.
