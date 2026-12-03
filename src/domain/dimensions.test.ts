@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import rawDimensions from '../../shared/dimensions.json';
 import {
+  boxExternalSize,
   boxExternalSizeMetres,
   broodBoxExternalSize,
   broodBoxExternalSizeMetres,
@@ -9,20 +10,23 @@ import {
   broodFramesSpan,
   broodFramesTopBarsFit,
   dimensions,
+  frameBottomInBox,
+  frameTopInBox,
   framesFit,
   framesSpan,
   framesTopBarsFit,
   millimetresToMetres,
   parseDimensions,
   queenExcluderBarCentres,
+  rebateShelfInBox,
   superFrameCentres,
 } from './dimensions';
 
 describe('dimensions.json', () => {
   it('loads the brood box measurements from the shared file', () => {
     expect(dimensions.units).toBe('millimetres');
-    expect(dimensions.broodBox.internalLength).toBeGreaterThan(0);
     expect(dimensions.broodBox.internalWidth).toBeGreaterThan(0);
+    expect(dimensions.broodBox.internalDepth).toBeGreaterThan(0);
     expect(dimensions.broodBox.wallHeight).toBeGreaterThan(0);
     expect(dimensions.broodBox.frameCount).toBe(10);
   });
@@ -35,7 +39,37 @@ describe('dimensions.json', () => {
     expect(dimensions.entranceReducer.openingWidth).toBeGreaterThan(0);
   });
 
-  it('fits ten brood frames at the configured frame spacing', () => {
+  it('matches the 10-frame Pitarresi external sizes', () => {
+    const { broodBox, superBox, bottomBoard, landingBoard, innerCover, queenExcluder, roof } =
+      dimensions;
+
+    expect(boxExternalSize(broodBox)).toEqual({ length: 435, width: 500, height: 345 });
+    expect(boxExternalSize(superBox)).toEqual({ length: 435, width: 500, height: 173 });
+    expect(bottomBoard.length).toBe(435);
+    expect(bottomBoard.width + landingBoard.depth).toBe(580);
+    expect(bottomBoard.height).toBe(50);
+    expect(innerCover).toMatchObject({ length: 435, width: 500 });
+    expect(queenExcluder).toMatchObject({ length: 435, width: 500 });
+    expect(roof).toMatchObject({ length: 485, width: 550 });
+  });
+
+  it('keeps the 25 mm walls consistent with the internal and external sizes', () => {
+    for (const box of [dimensions.broodBox, dimensions.superBox]) {
+      expect(box.wallThickness).toBe(25);
+      const external = boxExternalSize(box);
+      expect(external.length).toBe(box.internalWidth + 2 * box.wallThickness);
+      expect(external.width).toBe(box.internalDepth + 2 * box.wallThickness);
+    }
+  });
+
+  it('overhangs the roof 25 mm per side over the boxes', () => {
+    const external = boxExternalSize(dimensions.superBox);
+
+    expect(dimensions.roof.length).toBe(external.length + 50);
+    expect(dimensions.roof.width).toBe(external.width + 50);
+  });
+
+  it('fits ten brood frames cold-way across the box width', () => {
     const box = dimensions.broodBox;
     expect(broodFramesSpan(box)).toBe(box.frameCount * box.frameSpacing);
     expect(broodFramesFit(box)).toBe(true);
@@ -57,10 +91,62 @@ describe('dimensions.json', () => {
   it('derives the external size of the open brood box', () => {
     const box = dimensions.broodBox;
     expect(broodBoxExternalSize(box)).toEqual({
-      length: box.internalLength + 2 * box.wallThickness,
-      width: box.internalWidth + 2 * box.wallThickness,
+      length: box.internalWidth + 2 * box.wallThickness,
+      width: box.internalDepth + 2 * box.wallThickness,
       height: box.wallHeight,
     });
+  });
+
+  it('uses the documented frame sections and lugs', () => {
+    for (const frame of [dimensions.broodFrame, dimensions.superFrame]) {
+      expect(frame.topBarThickness).toBe(20);
+      expect(frame.topBarDepth).toBe(25);
+      expect(frame.lugLength).toBe(17.5);
+      expect(frame.lugThickness).toBe(10);
+      expect(frame.sideBarThickness).toBe(10);
+      expect(frame.sideBarDepth).toBe(25);
+      expect(frame.bottomBarThickness).toBe(16);
+      expect(frame.bottomBarDepth).toBe(25);
+      expect(frame.foundationGrooveWidth).toBeGreaterThan(0);
+      expect(frame.foundationGrooveDepth).toBeGreaterThan(0);
+    }
+
+    const boxes = [
+      [dimensions.broodBox, dimensions.broodFrame],
+      [dimensions.superBox, dimensions.superFrame],
+    ] as const;
+
+    for (const [box, frame] of boxes) {
+      expect(box.topBarLength).toBe(box.frameWidth + 2 * frame.lugLength);
+      expect(box.topBarLength).toBe(box.internalDepth + 2 * dimensions.frameRest.rebateDepth);
+    }
+  });
+
+  it('hangs the frames on the rebates with bee space above the top bars', () => {
+    const { frameRest, broodBox, broodFrame, superBox, superFrame } = dimensions;
+
+    for (const [box, frame] of [
+      [broodBox, broodFrame],
+      [superBox, superFrame],
+    ] as const) {
+      const top = frameTopInBox(box, frameRest);
+      const bottom = frameBottomInBox(box, frameRest);
+      const shelf = rebateShelfInBox(box, frame, frameRest);
+
+      expect(frameRest.beeSpace).toBeGreaterThanOrEqual(8);
+      expect(box.wallHeight - top).toBe(frameRest.beeSpace);
+      expect(top - bottom).toBeCloseTo(box.frameHeight);
+      expect(top - shelf).toBe(frame.lugThickness);
+      expect(bottom).toBeGreaterThan(0);
+    }
+
+    expect(frameBottomInBox(broodBox, frameRest)).toBeGreaterThanOrEqual(frameRest.beeSpace);
+
+    // The 173 mm super cannot hold a 160 mm frame plus bee space on both
+    // sides: the gap below its bottom bars is measured to the frames below,
+    // through the queen excluder (SPEC §12).
+    expect(superBox.frameHeight + 2 * frameRest.beeSpace).toBeGreaterThan(superBox.wallHeight);
+    expect(broodBox.frameHeight + 2 * frameRest.beeSpace).toBeLessThanOrEqual(broodBox.wallHeight);
   });
 
   it('keeps the tray inside the bottom board rims', () => {
@@ -86,20 +172,21 @@ describe('dimensions.json', () => {
     expect(board.traySlideDistance).toBeGreaterThanOrEqual(board.width / 2 + board.trayWidth / 2);
   });
 
-  it('keeps the entrance opening inside the reducer', () => {
+  it('keeps the entrance opening inside the reducer and the reducer inside the box', () => {
     expect(dimensions.entranceReducer.openingWidth).toBeLessThan(dimensions.entranceReducer.width);
+    expect(dimensions.entranceReducer.width).toBeLessThanOrEqual(dimensions.bottomBoard.length);
   });
 
   it('loads the top-of-the-hive measurements from the shared file', () => {
     expect(dimensions.queenExcluder.length).toBeGreaterThan(0);
     expect(dimensions.queenExcluder.barCount).toBeGreaterThan(0);
-    expect(dimensions.superBox.frameCount).toBe(10);
+    expect(dimensions.superBox.frameCount).toBe(9);
     expect(dimensions.superFrame.topBarThickness).toBeGreaterThan(0);
     expect(dimensions.innerCover.holeSize).toBeGreaterThan(0);
     expect(dimensions.roof.length).toBeGreaterThan(0);
   });
 
-  it('fits ten super frames at the configured frame spacing', () => {
+  it('fits nine super frames cold-way at the configured spacing', () => {
     const superBox = dimensions.superBox;
     const centres = superFrameCentres(superBox);
 
@@ -171,6 +258,11 @@ describe('dimensions.json', () => {
         bottomBoard: { ...rawDimensions.bottomBoard, trayLength: 0 },
       }),
     ).toThrow();
+    expect(() => {
+      const missing = { ...rawDimensions } as Record<string, unknown>;
+      delete missing.frameRest;
+      return parseDimensions(missing);
+    }).toThrow();
     expect(() => {
       const missing = { ...rawDimensions } as Record<string, unknown>;
       delete missing.landingBoard;

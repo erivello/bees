@@ -75,8 +75,10 @@ function removableGroup(name: string, component: RemovableComponent, objects: Ob
 /**
  * Loads the modelled hive components and assembles the complete closed hive:
  * screened bottom board, tray, landing board, entrance reducer, brood box with
- * ten empty brood frames, queen excluder, super with ten empty super frames,
- * inner cover and metal roof. Frames sit at the spacing from dimensions.json.
+ * ten empty brood frames, queen excluder, super with nine empty super frames,
+ * inner cover and metal roof. Frames hang cold-way, side by side across the
+ * width at the spacing from dimensions.json, with their lugs on the box
+ * rebates.
  *
  * The roof, inner cover, super (with its frames) and queen excluder are each
  * wrapped in a group so the inspection can move them as a single piece.

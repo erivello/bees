@@ -3,33 +3,54 @@ import rawDimensions from '../../shared/dimensions.json';
 export const MILLIMETRES_PER_METRE = 1000;
 
 export interface BroodBoxDimensions {
-  /** Internal left-to-right length, along the top bars. */
-  internalLength: number;
-  /** Internal front-to-back width, across the frames. */
+  /** Internal left-to-right width, across the frames. */
   internalWidth: number;
+  /** Internal front-to-back depth, along the top bars. */
+  internalDepth: number;
   /** Height of the box walls above the bottom board. */
   wallHeight: number;
   wallThickness: number;
   frameCount: number;
   frameSpacing: number;
+  /** Width of the frame body along the top bar. */
   frameWidth: number;
   frameHeight: number;
+  /** Overall top bar length, including the lugs that rest on the rebates. */
   topBarLength: number;
 }
 
 export interface BroodFrameDimensions {
   /** Vertical thickness of the top bar. */
   topBarThickness: number;
-  /** Front-to-back depth of the top bar. */
+  /** Depth of the top bar across the comb. */
   topBarDepth: number;
-  /** Left-to-right thickness of the side bars. */
+  /** Length of each lug beyond the frame body, along the top bar. */
+  lugLength: number;
+  /** Vertical thickness of the thinned lug that rests on the rebate. */
+  lugThickness: number;
+  /** Thickness of the side bars in the frame plane. */
   sideBarThickness: number;
-  /** Front-to-back depth of the side bars. */
+  /** Depth of the side bars across the comb. */
   sideBarDepth: number;
   /** Vertical thickness of the bottom bar. */
   bottomBarThickness: number;
-  /** Front-to-back depth of the bottom bar. */
+  /** Depth of the bottom bar across the comb. */
   bottomBarDepth: number;
+  /** Width of the foundation groove under the top bar. */
+  foundationGrooveWidth: number;
+  /** Depth of the foundation groove under the top bar. */
+  foundationGrooveDepth: number;
+}
+
+export interface FrameRestDimensions {
+  /** How far the top-bar lugs overlap the box walls, front and back. */
+  rebateDepth: number;
+  /** Gap above the top bars and around the bottom bars, the bees' passage. */
+  beeSpace: number;
+  /** Thickness of the notched metal castellation strips. */
+  castellationThickness: number;
+  /** Height of the castellation teeth above the rebate shelf. */
+  castellationHeight: number;
 }
 
 export interface BottomBoardDimensions {
@@ -96,6 +117,7 @@ export interface InspectionDimensions {
 
 export interface HiveDimensions {
   units: 'millimetres';
+  frameRest: FrameRestDimensions;
   broodBox: BroodBoxDimensions;
   broodFrame: BroodFrameDimensions;
   bottomBoard: BottomBoardDimensions;
@@ -145,10 +167,19 @@ function readPositiveInteger(source: Record<string, unknown>, key: string): numb
   return value;
 }
 
+function readFrameRest(source: Record<string, unknown>): FrameRestDimensions {
+  return {
+    rebateDepth: readPositiveNumber(source, 'rebateDepth'),
+    beeSpace: readPositiveNumber(source, 'beeSpace'),
+    castellationThickness: readPositiveNumber(source, 'castellationThickness'),
+    castellationHeight: readPositiveNumber(source, 'castellationHeight'),
+  };
+}
+
 function readBroodBox(source: Record<string, unknown>): BroodBoxDimensions {
   return {
-    internalLength: readPositiveNumber(source, 'internalLength'),
     internalWidth: readPositiveNumber(source, 'internalWidth'),
+    internalDepth: readPositiveNumber(source, 'internalDepth'),
     wallHeight: readPositiveNumber(source, 'wallHeight'),
     wallThickness: readPositiveNumber(source, 'wallThickness'),
     frameCount: readPositiveInteger(source, 'frameCount'),
@@ -163,10 +194,14 @@ function readBroodFrame(source: Record<string, unknown>): BroodFrameDimensions {
   return {
     topBarThickness: readPositiveNumber(source, 'topBarThickness'),
     topBarDepth: readPositiveNumber(source, 'topBarDepth'),
+    lugLength: readPositiveNumber(source, 'lugLength'),
+    lugThickness: readPositiveNumber(source, 'lugThickness'),
     sideBarThickness: readPositiveNumber(source, 'sideBarThickness'),
     sideBarDepth: readPositiveNumber(source, 'sideBarDepth'),
     bottomBarThickness: readPositiveNumber(source, 'bottomBarThickness'),
     bottomBarDepth: readPositiveNumber(source, 'bottomBarDepth'),
+    foundationGrooveWidth: readPositiveNumber(source, 'foundationGrooveWidth'),
+    foundationGrooveDepth: readPositiveNumber(source, 'foundationGrooveDepth'),
   };
 }
 
@@ -250,6 +285,7 @@ export function parseDimensions(source: unknown): HiveDimensions {
 
   return {
     units: 'millimetres',
+    frameRest: readFrameRest(readSubObject(record, 'frameRest')),
     broodBox: readBroodBox(readSubObject(record, 'broodBox')),
     broodFrame: readBroodFrame(readSubObject(record, 'broodFrame')),
     bottomBoard: readBottomBoard(readSubObject(record, 'bottomBoard')),
@@ -274,16 +310,21 @@ export function millimetresToMetres(millimetres: number): number {
 export interface FrameLayout {
   frameCount: number;
   frameSpacing: number;
+  /** Left-to-right internal width, across the frames. */
   internalWidth: number;
-  internalLength: number;
+  /** Front-to-back internal depth, along the top bars. */
+  internalDepth: number;
   topBarLength: number;
 }
 
-/** External footprint of an open box, in millimetres. */
+/**
+ * External footprint of an open box, in millimetres. `length` is the
+ * left-to-right size (the entrance side) and `width` the front-to-back depth.
+ */
 export function boxExternalSize(box: BroodBoxDimensions): Size3 {
   return {
-    length: box.internalLength + 2 * box.wallThickness,
-    width: box.internalWidth + 2 * box.wallThickness,
+    length: box.internalWidth + 2 * box.wallThickness,
+    width: box.internalDepth + 2 * box.wallThickness,
     height: box.wallHeight,
   };
 }
@@ -318,9 +359,40 @@ export function framesFit(layout: FrameLayout): boolean {
   return framesSpan(layout) <= layout.internalWidth;
 }
 
-/** Whether the frame top bars fit along the internal length of the box. */
-export function framesTopBarsFit(layout: FrameLayout): boolean {
-  return layout.topBarLength <= layout.internalLength;
+/**
+ * Whether the frame top bars, including the lugs that overlap the walls, fit
+ * along the internal depth of the box.
+ */
+export function framesTopBarsFit(
+  layout: FrameLayout,
+  rebateDepth: number = dimensions.frameRest.rebateDepth,
+): boolean {
+  return layout.topBarLength <= layout.internalDepth + 2 * rebateDepth;
+}
+
+/** Height of the top bar top above the box bottom, in millimetres. */
+export function frameTopInBox(
+  box: BroodBoxDimensions,
+  rest: FrameRestDimensions = dimensions.frameRest,
+): number {
+  return box.wallHeight - rest.beeSpace;
+}
+
+/** Height of the bottom bar bottom above the box bottom, in millimetres. */
+export function frameBottomInBox(
+  box: BroodBoxDimensions,
+  rest: FrameRestDimensions = dimensions.frameRest,
+): number {
+  return frameTopInBox(box, rest) - box.frameHeight;
+}
+
+/** Height of the rebate shelf above the box bottom, in millimetres. */
+export function rebateShelfInBox(
+  box: BroodBoxDimensions,
+  frame: BroodFrameDimensions,
+  rest: FrameRestDimensions = dimensions.frameRest,
+): number {
+  return frameTopInBox(box, rest) - frame.lugThickness;
 }
 
 /** Offsets along the box width of the centre of every frame, in millimetres. */
@@ -342,7 +414,7 @@ export function broodFramesFit(box: BroodBoxDimensions): boolean {
   return framesFit(box);
 }
 
-/** Whether the brood frame top bars fit along the internal length of the box. */
+/** Whether the brood frame top bars fit along the internal depth, lugs included. */
 export function broodFramesTopBarsFit(box: BroodBoxDimensions): boolean {
   return framesTopBarsFit(box);
 }

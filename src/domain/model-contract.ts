@@ -17,6 +17,8 @@ export const BROOD_BOX_NODES = {
   wallBack: 'BroodBox_WallBack',
   wallLeft: 'BroodBox_WallLeft',
   wallRight: 'BroodBox_WallRight',
+  castellationsFront: 'BroodBox_CastellationsFront',
+  castellationsBack: 'BroodBox_CastellationsBack',
 } as const;
 
 export const BROOD_FRAME_NODES = {
@@ -64,6 +66,8 @@ export const SUPER_BOX_NODES = {
   wallBack: 'SuperBox_WallBack',
   wallLeft: 'SuperBox_WallLeft',
   wallRight: 'SuperBox_WallRight',
+  castellationsFront: 'SuperBox_CastellationsFront',
+  castellationsBack: 'SuperBox_CastellationsBack',
 } as const;
 
 export const SUPER_FRAME_NODES = {

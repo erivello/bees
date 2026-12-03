@@ -6,6 +6,7 @@ import {
   broodBoxExternalSizeMetres,
   dimensions,
   millimetresToMetres,
+  rebateShelfInBox,
   type Size3,
 } from '../src/domain/dimensions';
 import {
@@ -35,7 +36,8 @@ import {
 
 const GLB_MAGIC = 0x46546c67;
 const GLB_JSON_CHUNK = 0x4e4f534a;
-const GLB_BINARY_CHUNK = 0x004e4942;
+const GLB_BIN_CHUNK = 0x004e4942;
+const GLTF_FLOAT = 5126;
 const MAX_TEXTURE_SIZE = 512;
 
 interface GltfNode {
@@ -71,10 +73,15 @@ interface GltfImage {
 
 interface GltfBufferView {
   byteOffset?: number;
-  byteLength?: number;
+  byteLength: number;
+  byteStride?: number;
 }
 
 interface GltfAccessor {
+  bufferView?: number;
+  byteOffset?: number;
+  componentType?: number;
+  count?: number;
   min?: number[];
   max?: number[];
   type?: string;
@@ -90,6 +97,12 @@ interface GltfJson {
   bufferViews?: GltfBufferView[];
 }
 
+interface Glb {
+  json: GltfJson;
+  bin: Buffer;
+  byteLength: number;
+}
+
 interface Bounds {
   min: [number, number, number];
   max: [number, number, number];
@@ -103,29 +116,89 @@ interface ModelSpec {
 
 const mm = millimetresToMetres;
 
-interface GlbContents {
-  json: GltfJson;
-  binary: Buffer;
-  byteLength: number;
-}
-
-function readGlb(fileName: string): GlbContents {
+function readGlb(fileName: string): Glb {
   const filePath = resolve(process.cwd(), 'public/models', fileName);
   const buffer = readFileSync(filePath);
   expect(buffer.readUInt32LE(0)).toBe(GLB_MAGIC);
-  expect(buffer.readUInt32LE(16)).toBe(GLB_JSON_CHUNK);
 
-  const jsonLength = buffer.readUInt32LE(12);
-  const jsonText = buffer.toString('utf8', 20, 20 + jsonLength);
-  const binaryHeader = 20 + jsonLength;
-  expect(buffer.readUInt32LE(binaryHeader + 4)).toBe(GLB_BINARY_CHUNK);
+  let offset = 12;
+  let json: GltfJson | null = null;
+  let bin = Buffer.alloc(0);
 
-  const binaryLength = buffer.readUInt32LE(binaryHeader);
-  return {
-    json: JSON.parse(jsonText) as GltfJson,
-    binary: buffer.subarray(binaryHeader + 8, binaryHeader + 8 + binaryLength),
-    byteLength: buffer.length,
-  };
+  while (offset + 8 <= buffer.length) {
+    const chunkLength = buffer.readUInt32LE(offset);
+    const chunkType = buffer.readUInt32LE(offset + 4);
+    const dataStart = offset + 8;
+    const data = buffer.subarray(dataStart, dataStart + chunkLength);
+
+    if (chunkType === GLB_JSON_CHUNK) {
+      json = JSON.parse(data.toString('utf8')) as GltfJson;
+    } else if (chunkType === GLB_BIN_CHUNK) {
+      bin = data;
+    }
+
+    offset = dataStart + chunkLength;
+  }
+
+  if (!json) {
+    throw new Error(`GLB "${fileName}" has no JSON chunk.`);
+  }
+
+  return { json, bin, byteLength: buffer.length };
+}
+
+function readGlbJson(fileName: string): GltfJson {
+  return readGlb(fileName).json;
+}
+
+/** Raw vertex positions of a named mesh node, in metres. */
+function nodePositions(glb: Glb, nodeName: string): [number, number, number][] {
+  const node = (glb.json.nodes ?? []).find((candidate) => candidate.name === nodeName);
+  if (!node || node.mesh === undefined) {
+    throw new Error(`GLB has no mesh node "${nodeName}".`);
+  }
+
+  const mesh = (glb.json.meshes ?? [])[node.mesh];
+  if (!mesh) {
+    throw new Error(`GLB node "${nodeName}" has no mesh.`);
+  }
+
+  const accessors = glb.json.accessors ?? [];
+  const bufferViews = glb.json.bufferViews ?? [];
+  const positions: [number, number, number][] = [];
+
+  for (const primitive of mesh.primitives) {
+    const accessorIndex = primitive.attributes.POSITION;
+    if (typeof accessorIndex !== 'number') {
+      continue;
+    }
+    const accessor = accessors[accessorIndex];
+    if (
+      !accessor ||
+      accessor.bufferView === undefined ||
+      accessor.componentType !== GLTF_FLOAT ||
+      accessor.type !== 'VEC3'
+    ) {
+      continue;
+    }
+    const view = bufferViews[accessor.bufferView];
+    if (!view) {
+      continue;
+    }
+
+    const base = (view.byteOffset ?? 0) + (accessor.byteOffset ?? 0);
+    const stride = view.byteStride ?? 12;
+    for (let index = 0; index < (accessor.count ?? 0); index += 1) {
+      const start = base + index * stride;
+      positions.push([
+        glb.bin.readFloatLE(start),
+        glb.bin.readFloatLE(start + 4),
+        glb.bin.readFloatLE(start + 8),
+      ]);
+    }
+  }
+
+  return positions;
 }
 
 function jpegSize(bytes: Buffer): { width: number; height: number } {
@@ -252,10 +325,10 @@ function modelSpecs(): ModelSpec[] {
       fileName: BROOD_FRAME_MODEL_FILE,
       nodes: Object.values(BROOD_FRAME_NODES),
       size: {
-        length: mm(broodBox.topBarLength),
-        width: mm(
+        length: mm(
           Math.max(broodFrame.topBarDepth, broodFrame.sideBarDepth, broodFrame.bottomBarDepth),
         ),
+        width: mm(broodBox.topBarLength),
         height: mm(broodBox.frameHeight),
       },
     },
@@ -313,10 +386,10 @@ function modelSpecs(): ModelSpec[] {
       fileName: SUPER_FRAME_MODEL_FILE,
       nodes: Object.values(SUPER_FRAME_NODES),
       size: {
-        length: mm(superBox.topBarLength),
-        width: mm(
+        length: mm(
           Math.max(superFrame.topBarDepth, superFrame.sideBarDepth, superFrame.bottomBarDepth),
         ),
+        width: mm(superBox.topBarLength),
         height: mm(superBox.frameHeight),
       },
     },
@@ -358,7 +431,7 @@ describe.each(modelSpecs())('public/models/$fileName', ({ fileName, nodes, size 
     const textures = glb.textures ?? [];
     const images = glb.images ?? [];
     const bufferViews = glb.bufferViews ?? [];
-    const binary = model.binary;
+    const binary = model.bin;
 
     const textureIndices = materials
       .map((material) => material.pbrMetallicRoughness?.baseColorTexture?.index)
@@ -458,6 +531,131 @@ describe('materials', () => {
           }
         }
       }
+    }
+  });
+});
+
+function uniqueSorted(values: number[]): number[] {
+  return Array.from(new Set(values.map((value) => value.toFixed(6))))
+    .map(Number)
+    .sort((a, b) => a - b);
+}
+
+function toothCentres(glb: Glb, nodeName: string): number[] {
+  const edges = uniqueSorted(nodePositions(glb, nodeName).map(([x]) => x));
+  const centres: number[] = [];
+
+  for (let index = 0; index + 1 < edges.length; index += 2) {
+    const left = edges[index] ?? 0;
+    const right = edges[index + 1] ?? 0;
+    centres.push((left + right) / 2);
+  }
+
+  return centres;
+}
+
+const boxSpecs = [
+  {
+    file: BROOD_BOX_MODEL_FILE,
+    nodes: BROOD_BOX_NODES,
+    box: dimensions.broodBox,
+    frame: dimensions.broodFrame,
+    frameFile: BROOD_FRAME_MODEL_FILE,
+    frameNodes: BROOD_FRAME_NODES,
+  },
+  {
+    file: SUPER_BOX_MODEL_FILE,
+    nodes: SUPER_BOX_NODES,
+    box: dimensions.superBox,
+    frame: dimensions.superFrame,
+    frameFile: SUPER_FRAME_MODEL_FILE,
+    frameNodes: SUPER_FRAME_NODES,
+  },
+];
+
+describe('cold-way frames and rebates', () => {
+  it('makes the frame top bar span the box interior plus the rebates', () => {
+    const frame = readGlbJson(BROOD_FRAME_MODEL_FILE);
+    const topBar = nodeBounds(frame, BROOD_FRAME_NODES.topBar);
+
+    expect(topBar.max[0] - topBar.min[0]).toBeCloseTo(mm(dimensions.broodFrame.topBarDepth), 4);
+    expect(topBar.max[2] - topBar.min[2]).toBeCloseTo(mm(dimensions.broodBox.topBarLength), 4);
+  });
+
+  it('thins the top-bar ends into lugs above the top-bar body', () => {
+    for (const { frameFile, frameNodes, box, frame } of boxSpecs) {
+      const glb = readGlb(frameFile);
+      const heights = uniqueSorted(nodePositions(glb, frameNodes.topBar).map(([, y]) => y));
+      const frameTop = mm(box.frameHeight);
+      const expected = [
+        frameTop,
+        frameTop - mm(frame.lugThickness),
+        frameTop - mm(frame.topBarThickness),
+      ];
+
+      for (const height of expected) {
+        expect(heights.some((candidate) => Math.abs(candidate - height) < 1e-6)).toBe(true);
+      }
+    }
+  });
+
+  it('keeps the bottom board plus landing board footprint as deep as the table', () => {
+    const board = boundsOf(readGlbJson(BOTTOM_BOARD_MODEL_FILE));
+    const landing = boundsOf(readGlbJson(LANDING_BOARD_MODEL_FILE));
+    const boardDepth = board.max[2] - board.min[2];
+    const landingDepth = landing.max[2] - landing.min[2];
+    const expectedDepth = dimensions.bottomBoard.width + dimensions.landingBoard.depth;
+
+    expect(board.max[0] - board.min[0]).toBeCloseTo(mm(dimensions.bottomBoard.length), 4);
+    expect(boardDepth + landingDepth).toBeCloseTo(mm(expectedDepth), 4);
+  });
+
+  it('gives each box the right number of castellation teeth and spacing', () => {
+    for (const { file, nodes, box } of boxSpecs) {
+      const glb = readGlb(file);
+
+      for (const nodeName of [nodes.castellationsFront, nodes.castellationsBack]) {
+        const centres = toothCentres(glb, nodeName);
+        expect(centres).toHaveLength(box.frameCount + 1);
+
+        const halfInternalWidth = mm(box.internalWidth) / 2;
+        expect(Math.max(...centres.map((centre) => Math.abs(centre)))).toBeLessThanOrEqual(
+          halfInternalWidth,
+        );
+
+        for (let index = 1; index < centres.length - 2; index += 1) {
+          const previous = centres[index] ?? 0;
+          const current = centres[index + 1] ?? 0;
+          expect(current - previous).toBeCloseTo(mm(box.frameSpacing), 4);
+        }
+      }
+    }
+  });
+
+  it('puts the rebate shelf at the lug height in every wall', () => {
+    for (const { file, nodes, box, frame } of boxSpecs) {
+      const glb = readGlb(file);
+      const shelf = mm(rebateShelfInBox(box, frame, dimensions.frameRest));
+
+      for (const nodeName of [nodes.wallFront, nodes.wallBack, nodes.wallLeft, nodes.wallRight]) {
+        const heights = nodePositions(glb, nodeName).map(([, y]) => y);
+        expect(heights.some((height) => Math.abs(height - shelf) < 1e-6)).toBe(true);
+      }
+    }
+  });
+
+  it('closes the top corners: the side walls reach into the rebate zone', () => {
+    for (const { file, nodes, box } of boxSpecs) {
+      const glb = readGlb(file);
+      const wallTop = mm(box.wallHeight);
+      const positions = [nodes.wallLeft, nodes.wallRight].flatMap((nodeName) =>
+        nodePositions(glb, nodeName).filter(([, y]) => y >= wallTop - 1e-6),
+      );
+      const depths = positions.map(([, , z]) => z);
+      const depth = Math.max(...depths) - Math.min(...depths);
+      const expected = box.internalDepth + 2 * dimensions.frameRest.rebateDepth;
+
+      expect(depth).toBeCloseTo(mm(expected), 4);
     }
   });
 });

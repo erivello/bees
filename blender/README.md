@@ -13,11 +13,18 @@ npm run models
 Richiede Blender installato (`brew install --cask blender`). Lo script legge le
 misure da `shared/dimensions.json` (millimetri), converte in metri ed esporta con
 Y verso l'alto. Quando cambia una misura o uno script, rigenera i GLB e
-committali nella stessa PR. Le misure del fondo antivarroa, del cassettino
-(compresa la corsa `traySlideDistance`), del predellino, del riduttore di
-porticina, dei listelli dei telaini, del melario, dell'escludiregina, del
-coprifavo e del tetto sono valori di partenza da confermare con l'utente
-(SPEC §12).
+committali nella stessa PR. Le misure esterne dell'arnia sono quelle del disegno
+Pitarresi "Nomadismo 10 T" (SPEC §3.2); `broodBox`, `superBox` e `frameRest`
+contengono le misure interne, la battuta (`rebateDepth`) e lo spazio ape
+(`beeSpace`). Restano valori di partenza da confermare con l'utente la
+larghezza della traversa inferiore, la scanalatura del foglio cereo, la
+profondità orizzontale della battuta, lo spazio ape, il passo dei telaini di
+nido e melario e le misure dei distanziatori (SPEC §12).
+
+Sono ancora valori di partenza anche le misure del fondo antivarroa, del
+cassettino (compresa la corsa `traySlideDistance`), del predellino, del riduttore
+di porticina, delle barre dell'escludiregina, del foro del coprifavo e della
+sporgenza del tetto, tutte da confermare con l'utente (SPEC §12).
 
 ## Materiali e texture
 
@@ -36,8 +43,8 @@ cornice dell'escludiregina usano `HiveWaxPropolis`, con cera e propoli solo
 in una fascia sottile e discontinua lungo i bordi lunghi, così le facce larghe
 (come il coprifavo) restano legno pulito. I portafavi dei telaini usano
 la stessa texture su tutto il listello, ripetuta anche attraverso la larghezza
-perché la cera resti visibile. Il tetto e le barre dell'escludiregina usano
-`HiveMetal`, con una piccola environment map applicata solo ai materiali
+perché la cera resti visibile. Il tetto, le barre dell'escludiregina e i
+distanziatori dentellati sulle battute usano `HiveMetal`, con una piccola environment map applicata solo ai materiali
 metallici per avere riflessi da lamiera senza schiarire il resto della scena;
 la rete antivarroa resta un metallo scuro senza texture. Le venature
 del legno corrono lungo il lato più lungo di ogni faccia. Nessuna texture supera
@@ -50,23 +57,30 @@ documentati qui; cambiarli richiede di aggiornare codice e test insieme.
 
 ### `public/models/brood-box.glb`
 
-| Nodo                 | Descrizione                                     |
-| -------------------- | ----------------------------------------------- |
-| `BroodBox`           | radice del nido Dadant-Blatt aperto             |
-| `BroodBox_WallFront` | parete anteriore (+Z dopo l'esportazione Y up)  |
-| `BroodBox_WallBack`  | parete posteriore (‑Z dopo l'esportazione Y up) |
-| `BroodBox_WallLeft`  | parete sinistra (‑X)                            |
-| `BroodBox_WallRight` | parete destra (+X)                              |
+| Nodo                          | Descrizione                                                       |
+| ----------------------------- | ----------------------------------------------------------------- |
+| `BroodBox`                    | radice del nido Dadant-Blatt aperto                               |
+| `BroodBox_WallFront`          | parete anteriore (+Z), con la battuta per le alette del portafavo |
+| `BroodBox_WallBack`           | parete posteriore (‑Z), con la battuta per le alette              |
+| `BroodBox_WallLeft`           | parete sinistra (‑X)                                              |
+| `BroodBox_WallRight`          | parete destra (+X)                                                |
+| `BroodBox_CastellationsFront` | distanziatore metallico dentellato sulla battuta anteriore        |
+| `BroodBox_CastellationsBack`  | distanziatore metallico dentellato sulla battuta posteriore       |
+
+I telaini sono **a freddo**: il portafavo corre in profondità (Z) e le alette
+poggiano sulle battute ricavate nelle pareti anteriore e posteriore. Le battute
+sono parte della mesh delle due pareti; i distanziatori dentellati, con un
+incavo per telaino alla spaziatura di `dimensions.json`, sono nodi separati.
 
 ### `public/models/brood-frame.glb`
 
-| Nodo                      | Descrizione                        |
-| ------------------------- | ---------------------------------- |
-| `BroodFrame`              | radice di un telaino da nido vuoto |
-| `BroodFrame_TopBar`       | portafavo superiore                |
-| `BroodFrame_SideBarLeft`  | montante sinistro                  |
-| `BroodFrame_SideBarRight` | montante destro                    |
-| `BroodFrame_BottomBar`    | traversa inferiore                 |
+| Nodo                      | Descrizione                                            |
+| ------------------------- | ------------------------------------------------------ |
+| `BroodFrame`              | radice di un telaino da nido vuoto, orientato a freddo |
+| `BroodFrame_TopBar`       | portafavo superiore con le due alette assottigliate    |
+| `BroodFrame_SideBarLeft`  | montante sinistro                                      |
+| `BroodFrame_SideBarRight` | montante destro                                        |
+| `BroodFrame_BottomBar`    | traversa inferiore                                     |
 
 ### `public/models/bottom-board.glb`
 
@@ -111,23 +125,25 @@ documentati qui; cambiarli richiede di aggiornare codice e test insieme.
 
 ### `public/models/super-box.glb`
 
-| Nodo                 | Descrizione                                     |
-| -------------------- | ----------------------------------------------- |
-| `SuperBox`           | radice del melario aperto                       |
-| `SuperBox_WallFront` | parete anteriore (+Z dopo l'esportazione Y up)  |
-| `SuperBox_WallBack`  | parete posteriore (‑Z dopo l'esportazione Y up) |
-| `SuperBox_WallLeft`  | parete sinistra (‑X)                            |
-| `SuperBox_WallRight` | parete destra (+X)                              |
+| Nodo                          | Descrizione                                                       |
+| ----------------------------- | ----------------------------------------------------------------- |
+| `SuperBox`                    | radice del melario aperto                                         |
+| `SuperBox_WallFront`          | parete anteriore (+Z), con la battuta per le alette del portafavo |
+| `SuperBox_WallBack`           | parete posteriore (‑Z), con la battuta per le alette              |
+| `SuperBox_WallLeft`           | parete sinistra (‑X)                                              |
+| `SuperBox_WallRight`          | parete destra (+X)                                                |
+| `SuperBox_CastellationsFront` | distanziatore metallico dentellato sulla battuta anteriore        |
+| `SuperBox_CastellationsBack`  | distanziatore metallico dentellato sulla battuta posteriore       |
 
 ### `public/models/super-frame.glb`
 
-| Nodo                      | Descrizione                           |
-| ------------------------- | ------------------------------------- |
-| `SuperFrame`              | radice di un telaino da melario vuoto |
-| `SuperFrame_TopBar`       | portafavo superiore                   |
-| `SuperFrame_SideBarLeft`  | montante sinistro                     |
-| `SuperFrame_SideBarRight` | montante destro                       |
-| `SuperFrame_BottomBar`    | traversa inferiore                    |
+| Nodo                      | Descrizione                                               |
+| ------------------------- | --------------------------------------------------------- |
+| `SuperFrame`              | radice di un telaino da melario vuoto, orientato a freddo |
+| `SuperFrame_TopBar`       | portafavo superiore con le due alette assottigliate       |
+| `SuperFrame_SideBarLeft`  | montante sinistro                                         |
+| `SuperFrame_SideBarRight` | montante destro                                           |
+| `SuperFrame_BottomBar`    | traversa inferiore                                        |
 
 ### `public/models/inner-cover.glb`
 

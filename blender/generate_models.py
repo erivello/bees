@@ -18,14 +18,16 @@ GLB node contract (the TypeScript code looks these names up):
 
 Brood box — ``public/models/brood-box.glb``:
   - ``BroodBox``             root node of the open brood box
-  - ``BroodBox_WallFront``   wall at the front (+Z after the Y-up export)
-  - ``BroodBox_WallBack``    wall at the back (-Z after the Y-up export)
+  - ``BroodBox_WallFront``   front wall (+Z), with the top-bar rebate
+  - ``BroodBox_WallBack``    back wall (-Z), with the top-bar rebate
   - ``BroodBox_WallLeft``    wall on the left (-X)
   - ``BroodBox_WallRight``   wall on the right (+X)
+  - ``BroodBox_CastellationsFront`` notched metal spacer on the front rebate
+  - ``BroodBox_CastellationsBack``  notched metal spacer on the back rebate
 
 Brood frame — ``public/models/brood-frame.glb``:
   - ``BroodFrame``              root node of one empty brood frame
-  - ``BroodFrame_TopBar``       top bar
+  - ``BroodFrame_TopBar``       top bar with its two thinned lugs
   - ``BroodFrame_SideBarLeft``  left side bar
   - ``BroodFrame_SideBarRight`` right side bar
   - ``BroodFrame_BottomBar``    bottom bar
@@ -58,14 +60,16 @@ Queen excluder — ``public/models/queen-excluder.glb``:
 
 Super box — ``public/models/super-box.glb``:
   - ``SuperBox``             root node of the open super
-  - ``SuperBox_WallFront``   wall at the front (+Z after the Y-up export)
-  - ``SuperBox_WallBack``    wall at the back (-Z after the Y-up export)
+  - ``SuperBox_WallFront``   front wall (+Z), with the top-bar rebate
+  - ``SuperBox_WallBack``    back wall (-Z), with the top-bar rebate
   - ``SuperBox_WallLeft``    wall on the left (-X)
   - ``SuperBox_WallRight``   wall on the right (+X)
+  - ``SuperBox_CastellationsFront`` notched metal spacer on the front rebate
+  - ``SuperBox_CastellationsBack``  notched metal spacer on the back rebate
 
 Super frame — ``public/models/super-frame.glb``:
   - ``SuperFrame``              root node of one empty super frame
-  - ``SuperFrame_TopBar``       top bar
+  - ``SuperFrame_TopBar``       top bar with its two thinned lugs
   - ``SuperFrame_SideBarLeft``  left side bar
   - ``SuperFrame_SideBarRight`` right side bar
   - ``SuperFrame_BottomBar``    bottom bar
@@ -530,72 +534,180 @@ def parent_parts(root, parts):
         part.parent = root
 
 
-def build_box(root_name, box, materials):
-    material = materials["wood"]
-    edge = materials["edge"]
+def frame_centres(box):
+    count = box["frameCount"]
+    spacing = box["frameSpacing"] * MM_TO_M
+    first = -((count - 1) * spacing) / 2
+    return [first + index * spacing for index in range(count)]
 
-    internal_length = box["internalLength"] * MM_TO_M
+
+def build_box(root_name, box, frame, rest, materials):
+    """Build an open box with the cold-way top-bar rebates and castellations.
+
+    The frames are cold-way: their top bars run front to back (Blender Y) and
+    the lugs rest on a shelf cut into the front and back walls. The notched
+    metal castellation strips on those shelves set the frame spacing.
+    """
+    wood = materials["wood"]
+    edge = materials["edge"]
+    metal = materials["metal"]
+
     internal_width = box["internalWidth"] * MM_TO_M
+    internal_depth = box["internalDepth"] * MM_TO_M
     wall_height = box["wallHeight"] * MM_TO_M
     wall_thickness = box["wallThickness"] * MM_TO_M
+    rebate_depth = rest["rebateDepth"] * MM_TO_M
+    bee_space = rest["beeSpace"] * MM_TO_M
+    lug_thickness = frame["lugThickness"] * MM_TO_M
+    castellation_thickness = rest["castellationThickness"] * MM_TO_M
+    castellation_height = rest["castellationHeight"] * MM_TO_M
 
-    external_length = internal_length + 2 * wall_thickness
     external_width = internal_width + 2 * wall_thickness
-    wall_top = wall_height
-
-    half_length = external_length / 2
+    external_depth = internal_depth + 2 * wall_thickness
     half_width = external_width / 2
+    half_depth = external_depth / 2
     half_internal_width = internal_width / 2
+    half_internal_depth = internal_depth / 2
+    shelf_top = wall_height - bee_space - lug_thickness
+    spacing = box["frameSpacing"] * MM_TO_M
+    half_tooth = castellation_thickness / 2
+
+    if rebate_depth >= wall_thickness:
+        raise ValueError("The rebate must be shallower than the box wall.")
+    if shelf_top <= 0 or shelf_top >= wall_height:
+        raise ValueError("The frame rest must sit inside the box wall.")
+    if box["frameCount"] < 1:
+        raise ValueError("The box needs at least one frame.")
+    if box["frameCount"] * spacing > internal_width + 1e-9:
+        raise ValueError("The frames do not fit across the box width.")
+    if castellation_thickness >= spacing:
+        raise ValueError("The castellation teeth must be narrower than the frame spacing.")
+    if half_tooth >= half_internal_width:
+        raise ValueError("The castellation teeth do not fit inside the box width.")
+
+    inner_front = -half_depth + wall_thickness
+    inner_back = half_depth - wall_thickness
+    front_notch_outer = inner_front - rebate_depth
+    back_notch_outer = inner_back + rebate_depth
 
     parts = [
-        add_box(
+        add_boxes(
             f"{root_name}_WallFront",
-            (-half_length, -half_width, 0.0),
-            (half_length, -half_width + wall_thickness, wall_top),
-            material,
+            [
+                (
+                    (-half_width, -half_depth, 0.0),
+                    (half_width, inner_front, shelf_top),
+                ),
+                (
+                    (-half_width, -half_depth, shelf_top),
+                    (half_width, front_notch_outer, wall_height),
+                ),
+            ],
+            wood,
             top_material=edge,
             edge_top_uvs=True,
         ),
-        add_box(
+        add_boxes(
             f"{root_name}_WallBack",
-            (-half_length, half_width - wall_thickness, 0.0),
-            (half_length, half_width, wall_top),
-            material,
+            [
+                (
+                    (-half_width, inner_back, 0.0),
+                    (half_width, half_depth, shelf_top),
+                ),
+                (
+                    (-half_width, back_notch_outer, shelf_top),
+                    (half_width, half_depth, wall_height),
+                ),
+            ],
+            wood,
             top_material=edge,
             edge_top_uvs=True,
         ),
-        add_box(
+        # The upper side walls reach into the rebate zone so the four top
+        # corners stay closed; below the shelf they stop at the interior.
+        add_boxes(
             f"{root_name}_WallLeft",
-            (-half_length, -half_internal_width, 0.0),
-            (-half_length + wall_thickness, half_internal_width, wall_top),
-            material,
+            [
+                (
+                    (-half_width, -half_internal_depth, 0.0),
+                    (-half_width + wall_thickness, half_internal_depth, shelf_top),
+                ),
+                (
+                    (-half_width, front_notch_outer, shelf_top),
+                    (-half_width + wall_thickness, back_notch_outer, wall_height),
+                ),
+            ],
+            wood,
             top_material=edge,
             edge_top_uvs=True,
         ),
-        add_box(
+        add_boxes(
             f"{root_name}_WallRight",
-            (half_length - wall_thickness, -half_internal_width, 0.0),
-            (half_length, half_internal_width, wall_top),
-            material,
+            [
+                (
+                    (half_width - wall_thickness, -half_internal_depth, 0.0),
+                    (half_width, half_internal_depth, shelf_top),
+                ),
+                (
+                    (half_width - wall_thickness, front_notch_outer, shelf_top),
+                    (half_width, back_notch_outer, wall_height),
+                ),
+            ],
+            wood,
             top_material=edge,
             edge_top_uvs=True,
         ),
     ]
+
+    centres = frame_centres(box)
+    teeth = [centres[0] - spacing / 2]
+    for index in range(len(centres) - 1):
+        teeth.append((centres[index] + centres[index + 1]) / 2)
+    teeth.append(centres[-1] + spacing / 2)
+
+    front_teeth = []
+    back_teeth = []
+    for raw_centre in teeth:
+        centre = max(
+            -half_internal_width + half_tooth,
+            min(half_internal_width - half_tooth, raw_centre),
+        )
+        front_teeth.append(
+            (
+                (centre - half_tooth, front_notch_outer, shelf_top),
+                (centre + half_tooth, inner_front, shelf_top + castellation_height),
+            )
+        )
+        back_teeth.append(
+            (
+                (centre - half_tooth, inner_back, shelf_top),
+                (centre + half_tooth, back_notch_outer, shelf_top + castellation_height),
+            )
+        )
+
+    parts.append(add_boxes(f"{root_name}_CastellationsFront", front_teeth, metal))
+    parts.append(add_boxes(f"{root_name}_CastellationsBack", back_teeth, metal))
 
     root = make_root(root_name)
     parent_parts(root, parts)
     return root, parts
 
 
-def build_brood_box(box, materials):
-    return build_box("BroodBox", box, materials)
+def build_brood_box(box, frame, rest, materials):
+    return build_box("BroodBox", box, frame, rest, materials)
 
 
-def build_super_box(box, materials):
-    return build_box("SuperBox", box, materials)
+def build_super_box(box, frame, rest, materials):
+    return build_box("SuperBox", box, frame, rest, materials)
 
 
 def build_frame(root_name, frame, box, materials):
+    """Build one empty frame in the cold-way orientation.
+
+    The top bar runs front to back (Blender Y, exported to Z), so the frame
+    slots into the box side by side across its width. The top bar ends are
+    thinned into lugs that rest on the rebates.
+    """
     material = materials["wood"]
     top_bar_material = materials["edge"]
 
@@ -605,10 +717,17 @@ def build_frame(root_name, frame, box, materials):
 
     top_bar_thickness = frame["topBarThickness"] * MM_TO_M
     top_bar_depth = frame["topBarDepth"] * MM_TO_M
+    lug_length = frame["lugLength"] * MM_TO_M
+    lug_thickness = frame["lugThickness"] * MM_TO_M
     side_bar_thickness = frame["sideBarThickness"] * MM_TO_M
     side_bar_depth = frame["sideBarDepth"] * MM_TO_M
     bottom_bar_thickness = frame["bottomBarThickness"] * MM_TO_M
     bottom_bar_depth = frame["bottomBarDepth"] * MM_TO_M
+
+    if abs((frame_width / 2 + lug_length) - top_bar_length / 2) > 1e-9:
+        raise ValueError("topBarLength must equal frameWidth + 2 * lugLength.")
+    if lug_thickness >= top_bar_thickness:
+        raise ValueError("The lug must be thinner than the top bar.")
 
     half_frame_width = frame_width / 2
     half_top_bar_length = top_bar_length / 2
@@ -616,33 +735,46 @@ def build_frame(root_name, frame, box, materials):
     half_side_bar_depth = side_bar_depth / 2
     half_bottom_bar_depth = bottom_bar_depth / 2
     top_bar_bottom = frame_height - top_bar_thickness
+    lug_bottom = frame_height - lug_thickness
     side_bar_right = half_frame_width - side_bar_thickness
 
     parts = [
-        add_box(
+        add_boxes(
             f"{root_name}_TopBar",
-            (-half_top_bar_length, -half_top_bar_depth, top_bar_bottom),
-            (half_top_bar_length, half_top_bar_depth, frame_height),
+            [
+                (
+                    (-half_top_bar_depth, -half_frame_width, top_bar_bottom),
+                    (half_top_bar_depth, half_frame_width, frame_height),
+                ),
+                (
+                    (-half_top_bar_depth, -half_top_bar_length, lug_bottom),
+                    (half_top_bar_depth, -half_frame_width, frame_height),
+                ),
+                (
+                    (-half_top_bar_depth, half_frame_width, lug_bottom),
+                    (half_top_bar_depth, half_top_bar_length, frame_height),
+                ),
+            ],
             top_bar_material,
             edge_uvs=True,
             edge_u_repeat=2.0,
         ),
         add_box(
             f"{root_name}_SideBarLeft",
-            (-half_frame_width, -half_side_bar_depth, bottom_bar_thickness),
-            (-side_bar_right, half_side_bar_depth, top_bar_bottom),
+            (-half_side_bar_depth, -half_frame_width, bottom_bar_thickness),
+            (half_side_bar_depth, -side_bar_right, top_bar_bottom),
             material,
         ),
         add_box(
             f"{root_name}_SideBarRight",
-            (side_bar_right, -half_side_bar_depth, bottom_bar_thickness),
-            (half_frame_width, half_side_bar_depth, top_bar_bottom),
+            (-half_side_bar_depth, side_bar_right, bottom_bar_thickness),
+            (half_side_bar_depth, half_frame_width, top_bar_bottom),
             material,
         ),
         add_box(
             f"{root_name}_BottomBar",
-            (-half_frame_width, -half_bottom_bar_depth, 0.0),
-            (half_frame_width, half_bottom_bar_depth, bottom_bar_thickness),
+            (-half_bottom_bar_depth, -half_frame_width, 0.0),
+            (half_bottom_bar_depth, half_frame_width, bottom_bar_thickness),
             material,
         ),
     ]
@@ -1051,17 +1183,18 @@ def main():
     try:
         texture_paths = generate_textures(texture_directory)
         box = dimensions["broodBox"]
+        brood_frame = dimensions["broodFrame"]
         board = dimensions["bottomBoard"]
         reducer = dimensions["entranceReducer"]
+        rest = dimensions["frameRest"]
         super_box = dimensions["superBox"]
+        super_frame = dimensions["superFrame"]
 
-        generate_model(BROOD_BOX_FILE, build_brood_box, texture_paths, box)
         generate_model(
-            BROOD_FRAME_FILE,
-            build_brood_frame,
-            texture_paths,
-            dimensions["broodFrame"],
-            box,
+            BROOD_BOX_FILE, build_brood_box, texture_paths, box, brood_frame, rest
+        )
+        generate_model(
+            BROOD_FRAME_FILE, build_brood_frame, texture_paths, brood_frame, box
         )
         generate_model(
             BOTTOM_BOARD_FILE, build_bottom_board, texture_paths, board, reducer
@@ -1085,12 +1218,14 @@ def main():
             texture_paths,
             dimensions["queenExcluder"],
         )
-        generate_model(SUPER_BOX_FILE, build_super_box, texture_paths, super_box)
+        generate_model(
+            SUPER_BOX_FILE, build_super_box, texture_paths, super_box, super_frame, rest
+        )
         generate_model(
             SUPER_FRAME_FILE,
             build_super_frame,
             texture_paths,
-            dimensions["superFrame"],
+            super_frame,
             super_box,
         )
         generate_model(
@@ -1099,9 +1234,7 @@ def main():
             texture_paths,
             dimensions["innerCover"],
         )
-        generate_model(
-            ROOF_FILE, build_roof, texture_paths, dimensions["roof"]
-        )
+        generate_model(ROOF_FILE, build_roof, texture_paths, dimensions["roof"])
     finally:
         shutil.rmtree(texture_directory, ignore_errors=True)
 

@@ -1,12 +1,18 @@
 {
   "units": "millimetres",
+  "frameRest": {
+    "rebateDepth": 10,
+    "beeSpace": 10,
+    "castellationThickness": 1,
+    "castellationHeight": 4
+  },
   "broodBox": {
-    "internalLength": 470,
-    "internalWidth": 370,
-    "wallHeight": 300,
-    "wallThickness": 20,
+    "internalWidth": 385,
+    "internalDepth": 450,
+    "wallHeight": 345,
+    "wallThickness": 25,
     "frameCount": 10,
-    "frameSpacing": 37,
+    "frameSpacing": 38.5,
     "frameWidth": 435,
     "frameHeight": 300,
     "topBarLength": 470
@@ -14,70 +20,78 @@
   "broodFrame": {
     "topBarThickness": 20,
     "topBarDepth": 25,
+    "lugLength": 17.5,
+    "lugThickness": 10,
     "sideBarThickness": 10,
-    "sideBarDepth": 10,
-    "bottomBarThickness": 10,
-    "bottomBarDepth": 10
+    "sideBarDepth": 25,
+    "bottomBarThickness": 16,
+    "bottomBarDepth": 25,
+    "foundationGrooveWidth": 2,
+    "foundationGrooveDepth": 4
   },
   "bottomBoard": {
-    "length": 530,
-    "width": 430,
-    "height": 42,
+    "length": 435,
+    "width": 500,
+    "height": 50,
     "rimWidth": 30,
     "screenThickness": 2,
-    "trayLength": 470,
-    "trayWidth": 370,
+    "trayLength": 360,
+    "trayWidth": 420,
     "trayHeight": 20,
-    "traySlideDistance": 400
+    "traySlideDistance": 470
   },
   "landingBoard": {
-    "length": 470,
-    "depth": 100,
+    "length": 400,
+    "depth": 80,
     "thickness": 20
   },
   "entranceReducer": {
-    "width": 470,
+    "width": 400,
     "height": 20,
     "thickness": 15,
     "openingWidth": 120
   },
   "queenExcluder": {
-    "length": 510,
-    "width": 410,
+    "length": 435,
+    "width": 500,
     "thickness": 8,
     "rimWidth": 20,
     "barWidth": 6,
     "barCount": 18
   },
   "superBox": {
-    "internalLength": 470,
-    "internalWidth": 370,
-    "wallHeight": 160,
-    "wallThickness": 20,
-    "frameCount": 10,
-    "frameSpacing": 37,
+    "internalWidth": 385,
+    "internalDepth": 450,
+    "wallHeight": 173,
+    "wallThickness": 25,
+    "frameCount": 9,
+    "frameSpacing": 42.7,
     "frameWidth": 435,
     "frameHeight": 160,
     "topBarLength": 470
   },
   "superFrame": {
-    "topBarThickness": 18,
-    "topBarDepth": 22,
+    "topBarThickness": 20,
+    "topBarDepth": 25,
+    "lugLength": 17.5,
+    "lugThickness": 10,
     "sideBarThickness": 10,
-    "sideBarDepth": 10,
-    "bottomBarThickness": 10,
-    "bottomBarDepth": 10
+    "sideBarDepth": 25,
+    "bottomBarThickness": 16,
+    "bottomBarDepth": 25,
+    "foundationGrooveWidth": 2,
+    "foundationGrooveDepth": 4
   },
   "innerCover": {
-    "length": 510,
-    "width": 410,
+    "length": 435,
+    "width": 500,
     "thickness": 10,
     "holeSize": 80
   },
   "roof": {
-    "length": 550,
-    "width": 450,
-    "height": 60,
+    "length": 485,
+    "width": 550,
+    "height": 100,
     "sheetThickness": 4
   },
   "inspection": {
