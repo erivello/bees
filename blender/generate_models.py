@@ -27,7 +27,7 @@ Brood frame — ``public/models/brood-frame.glb``:
 Screened bottom board — ``public/models/bottom-board.glb``:
   - ``BottomBoard``           root node of the bottom board
   - ``BottomBoard_RimFront``  front rim with the entrance gap
-  - ``BottomBoard_RimBack``   back rim
+  - ``BottomBoard_RimBack``   back rim with a slot to slide the tray out
   - ``BottomBoard_RimLeft``   left rim
   - ``BottomBoard_RimRight``  right rim
   - ``BottomBoard_Screen``    varroa screen
@@ -321,6 +321,8 @@ def build_bottom_board(board, reducer):
     height = board["height"] * MM_TO_M
     rim_width = board["rimWidth"] * MM_TO_M
     screen_thickness = board["screenThickness"] * MM_TO_M
+    tray_length = board["trayLength"] * MM_TO_M
+    tray_height = board["trayHeight"] * MM_TO_M
     entrance_width = reducer["width"] * MM_TO_M
     entrance_height = reducer["height"] * MM_TO_M
 
@@ -328,9 +330,14 @@ def build_bottom_board(board, reducer):
         raise ValueError("The entrance must be narrower than the bottom board.")
     if entrance_height >= height:
         raise ValueError("The entrance must be shorter than the bottom board rim.")
+    if tray_height >= height:
+        raise ValueError("The tray slot must be lower than the bottom board rim.")
+    if tray_length > length:
+        raise ValueError("The tray must fit through the bottom board.")
 
     half_length = length / 2
     half_width = width / 2
+    half_tray_length = tray_length / 2
     inner_half_length = half_length - rim_width
     inner_half_width = half_width - rim_width
     half_entrance_width = entrance_width / 2
@@ -338,8 +345,10 @@ def build_bottom_board(board, reducer):
     screen_bottom = entrance_bottom - screen_thickness
     front_rim_back = -half_width + rim_width
 
-    if screen_bottom < board["trayHeight"] * MM_TO_M:
-        raise ValueError("The tray must fit below the screen.")
+    if tray_height > screen_bottom:
+        raise ValueError("The tray slot must end at or below the screen.")
+    if tray_length > 2 * inner_half_length:
+        raise ValueError("The tray must fit between the bottom board side rims.")
 
     parts = [
         add_boxes(
@@ -360,10 +369,22 @@ def build_bottom_board(board, reducer):
             ],
             wood,
         ),
-        add_box(
+        add_boxes(
             "BottomBoard_RimBack",
-            (-half_length, half_width - rim_width, 0.0),
-            (half_length, half_width, height),
+            [
+                (
+                    (-half_length, half_width - rim_width, tray_height),
+                    (half_length, half_width, height),
+                ),
+                (
+                    (-half_length, half_width - rim_width, 0.0),
+                    (-half_tray_length, half_width, tray_height),
+                ),
+                (
+                    (half_tray_length, half_width - rim_width, 0.0),
+                    (half_length, half_width, tray_height),
+                ),
+            ],
             wood,
         ),
         add_box(

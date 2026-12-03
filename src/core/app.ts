@@ -7,6 +7,7 @@ import { createDaylightEnvironment } from '../features/environment/daylight';
 import { hiveCentreMetres, hiveExternalSizeMetres } from '../domain/hive';
 import { loadHive } from '../features/hive/hive';
 import { createHiveInspection, type HiveInspection } from '../features/hive/inspection';
+import { createSlidingTray, type SlidingTray } from '../features/hive/sliding-tray';
 import type { Overlay } from '../features/ui/overlay';
 
 export async function createApp(canvas: HTMLCanvasElement, overlay: Overlay): Promise<void> {
@@ -33,11 +34,13 @@ export async function createApp(canvas: HTMLCanvasElement, overlay: Overlay): Pr
   controls.update();
 
   let inspection: HiveInspection | null = null;
+  let slidingTray: SlidingTray | null = null;
 
   try {
     const hive = await loadHive();
     scene.add(hive.root);
     inspection = createHiveInspection(hive, camera, renderer.domElement);
+    slidingTray = createSlidingTray(hive.root, camera, renderer.domElement);
     overlay.setStatus(t('scene.hint'));
   } catch (error) {
     console.error(error);
@@ -54,6 +57,7 @@ export async function createApp(canvas: HTMLCanvasElement, overlay: Overlay): Pr
   startLoop((deltaSeconds) => {
     controls.update();
     inspection?.update(deltaSeconds);
+    slidingTray?.update(deltaSeconds);
     renderer.render(scene, camera);
   });
 }

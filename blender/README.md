@@ -13,10 +13,11 @@ npm run models
 Richiede Blender installato (`brew install --cask blender`). Lo script legge le
 misure da `shared/dimensions.json` (millimetri), converte in metri ed esporta con
 Y verso l'alto. Quando cambia una misura o uno script, rigenera i GLB e
-committali nella stessa PR. Le misure del fondo antivarroa, del cassettino, del
-predellino, del riduttore di porticina, dei listelli dei telaini, del melario,
-dell'escludiregina, del coprifavo e del tetto sono valori di partenza da
-confermare con l'utente (SPEC §12).
+committali nella stessa PR. Le misure del fondo antivarroa, del cassettino
+(compresa la corsa `traySlideDistance`), del predellino, del riduttore di
+porticina, dei listelli dei telaini, del melario, dell'escludiregina, del
+coprifavo e del tetto sono valori di partenza da confermare con l'utente
+(SPEC §12).
 
 ## Contratto dei nodi
 
@@ -45,14 +46,14 @@ documentati qui; cambiarli richiede di aggiornare codice e test insieme.
 
 ### `public/models/bottom-board.glb`
 
-| Nodo                   | Descrizione                                 |
-| ---------------------- | ------------------------------------------- |
-| `BottomBoard`          | radice del fondo antivarroa                 |
-| `BottomBoard_RimFront` | bordo anteriore (+Z) con apertura porticina |
-| `BottomBoard_RimBack`  | bordo posteriore (‑Z)                       |
-| `BottomBoard_RimLeft`  | bordo sinistro (‑X)                         |
-| `BottomBoard_RimRight` | bordo destro (+X)                           |
-| `BottomBoard_Screen`   | rete antivarroa                             |
+| Nodo                   | Descrizione                                  |
+| ---------------------- | -------------------------------------------- |
+| `BottomBoard`          | radice del fondo antivarroa                  |
+| `BottomBoard_RimFront` | bordo anteriore (+Z) con apertura porticina  |
+| `BottomBoard_RimBack`  | bordo posteriore (‑Z) con fessura cassettino |
+| `BottomBoard_RimLeft`  | bordo sinistro (‑X)                          |
+| `BottomBoard_RimRight` | bordo destro (+X)                            |
+| `BottomBoard_Screen`   | rete antivarroa                              |
 
 ### `public/models/tray.glb`
 
