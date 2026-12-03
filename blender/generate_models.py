@@ -257,7 +257,7 @@ def generate_textures(directory):
             directory, "hive-metal", metal_color_array(METAL_TEXTURE_SIZE, seed=33)
         ),
     }
-    return directory, paths
+    return paths
 
 
 def load_texture(path):
