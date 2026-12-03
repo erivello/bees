@@ -26,6 +26,30 @@ cassettino (compresa la corsa `traySlideDistance`), del predellino, del riduttor
 di porticina, delle barre dell'escludiregina, del foro del coprifavo e della
 sporgenza del tetto, tutte da confermare con l'utente (SPEC §12).
 
+## Materiali e texture
+
+Anche i materiali e le texture nascono dallo script, mai modificati a mano. Lo
+script genera in Python (numpy) tre immagini procedurali e le salva come JPEG,
+poi le assegna a materiali PBR Principled BSDF che finiscono dentro i GLB:
+
+| Texture                 | Dimensione | Usata per                                                  |
+| ----------------------- | ---------- | ---------------------------------------------------------- |
+| `hive-wood.jpg`         | 512×512    | abete chiaro con venature dritte, pochi nodi e usura lieve |
+| `hive-wax-propolis.jpg` | 256×256    | cera e propoli in una fascia sottile lungo i bordi         |
+| `hive-metal.jpg`        | 256×256    | lamiera zincata del tetto e metallo dell'escludiregina     |
+
+Le facce superiori delle casse, dei bordi del fondo, del coprifavo e della
+cornice dell'escludiregina usano `HiveWaxPropolis`, con cera e propoli solo
+in una fascia sottile e discontinua lungo i bordi lunghi, così le facce larghe
+(come il coprifavo) restano legno pulito. I portafavi dei telaini usano
+la stessa texture su tutto il listello, ripetuta anche attraverso la larghezza
+perché la cera resti visibile. Il tetto, le barre dell'escludiregina e i
+distanziatori dentellati sulle battute usano `HiveMetal`, con una piccola environment map applicata solo ai materiali
+metallici per avere riflessi da lamiera senza schiarire il resto della scena;
+la rete antivarroa resta un metallo scuro senza texture. Le venature
+del legno corrono lungo il lato più lungo di ogni faccia. Nessuna texture supera
+i 512×512 e l'intera cartella `public/models/` resta intorno agli 0,5 MB.
+
 ## Contratto dei nodi
 
 Il codice TypeScript carica i GLB e cerca i nodi per nome. I nomi sono stabili e
@@ -141,4 +165,7 @@ incavo per telaino alla spaziatura di `dimensions.json`, sono nodi separati.
 
 Il test `tests/models.test.ts` verifica che ogni GLB committato contenga i nodi
 documentati, che le misure siano in metri e che l'asse Y sia quello verticale,
-senza bisogno di Blender.
+che le primitive testurizzate abbiano `TEXCOORD_0`, che le texture siano JPEG
+non più grandi di 512×512, che tetto ed escludiregina usino `HiveMetal`, che
+cera e propoli siano sui bordi e sui portafavi e che l'intera cartella resti
+sotto 1 MB, senza bisogno di Blender.

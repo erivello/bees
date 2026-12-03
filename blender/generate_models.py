@@ -8,6 +8,12 @@ The script reads ``shared/dimensions.json`` (millimetres) and writes GLBs to
 ``public/models/``. Units are converted to metres and the exporter keeps Y up,
 as required by ADR-0002.
 
+The script also generates the materials: procedural JPEG textures for wood,
+wax/propolis and galvanised metal are created with numpy, assigned through
+Principled BSDF and embedded in the GLBs. No GLB or texture is edited by hand.
+Grain, wear, wax and propolis are material parameters, not hive dimensions, so
+they live here rather than in ``shared/dimensions.json``.
+
 GLB node contract (the TypeScript code looks these names up):
 
 Brood box — ``public/models/brood-box.glb``:
@@ -86,10 +92,26 @@ node by name.
 
 import json
 import os
+import shutil
+import tempfile
 
 import bpy
+import numpy as np
 
 MM_TO_M = 0.001
+
+# Procedural texture settings. These are material parameters, not hive
+# dimensions, so they live here rather than in shared/dimensions.json.
+WOOD_TEXTURE_SIZE = 512
+EDGE_TEXTURE_SIZE = 256
+METAL_TEXTURE_SIZE = 256
+TEXTURE_JPEG_QUALITY = 82
+# Physical size of one wood-grain tile, in metres. Wood faces are mapped in
+# world space so the grain keeps a consistent scale across every component.
+UV_TILE_METRES = 0.35
+# Wax/propolis repeats along the length of an edge, while the width is mapped
+# once so the deposits stay on the long edges of strips and top bars.
+EDGE_TILE_METRES = 0.25
 
 BROOD_BOX_FILE = "brood-box.glb"
 BROOD_FRAME_FILE = "brood-frame.glb"
@@ -118,27 +140,281 @@ def clear_scene():
     bpy.ops.wm.read_factory_settings(use_empty=True)
 
 
-def add_boxes(name, boxes, material):
+def fft_noise(size, sigma_x, sigma_y, seed):
+    """Tileable band-limited noise, normalised to 0..1.
+
+    Low sigma values give fine detail; high values give broad blotches. The
+    Gaussian filter in frequency space keeps the result periodic, so the
+    texture can repeat without visible seams.
+    """
+    rng = np.random.default_rng(seed)
+    white = rng.standard_normal((size, size))
+    frequencies = np.fft.fftfreq(size)
+    freq_y, freq_x = np.meshgrid(frequencies, frequencies, indexing="ij")
+    response = np.exp(
+        -2 * (np.pi**2) * ((sigma_x * freq_x) ** 2 + (sigma_y * freq_y) ** 2)
+    )
+    smooth = np.real(np.fft.ifft2(np.fft.fft2(white) * response))
+    smooth -= smooth.min()
+    peak = smooth.max()
+    if peak > 0:
+        smooth /= peak
+    return smooth
+
+
+def knot_field(size, count, seed):
+    """Sparse knots: tileable elliptical bumps, stretched along the grain.
+
+    Returns (core, halo): core is the dark knot itself, halo is a wider ring
+    used to bend the grain around it.
+    """
+    rng = np.random.default_rng(seed)
+    rows = np.arange(size)[:, None]
+    columns = np.arange(size)[None, :]
+    core = np.zeros((size, size))
+    halo = np.zeros((size, size))
+    first_row, first_column = rng.uniform(0, size, 2)
+    for index in range(count):
+        # Spread the knots evenly across the tile so they never cluster.
+        shift = index / count
+        centre_row = (
+            first_row + shift * size * 0.5 + rng.uniform(-0.1, 0.1) * size
+        ) % size
+        centre_column = (first_column + shift * size) % size
+        radius = rng.uniform(0.024, 0.034) * size
+        # Wrap-around distances keep the texture seamless when it repeats.
+        d_row = np.abs(rows - centre_row)
+        d_row = np.minimum(d_row, size - d_row) / (radius * 2.2)
+        d_column = np.abs(columns - centre_column)
+        d_column = np.minimum(d_column, size - d_column) / radius
+        distance = d_row**2 + d_column**2
+        core = np.maximum(core, np.exp(-distance * 1.6))
+        halo = np.maximum(halo, np.exp(-distance * 0.35))
+    return core, halo
+
+
+def wood_color_array(size, seed):
+    """Sawn fir: pale, fine straight grain, a few knots and light wear.
+
+    Grain lines run along the rows (V axis), which face_uvs maps to the
+    length of each board.
+    """
+    columns = np.linspace(0.0, 1.0, size, endpoint=False)[None, :]
+
+    broad = fft_noise(size, 42, 42, seed + 1)
+    medium = fft_noise(size, 13, 13, seed + 2)
+    fine = fft_noise(size, 2.0, 2.0, seed + 3)
+    knots, knot_halo = knot_field(size, 2, seed + 5)
+
+    # Broad warp makes the ring spacing irregular, as in sawn boards.
+    warp = (medium - 0.5) * 0.20 + (broad - 0.5) * 0.25 + knot_halo * 0.12
+    rings = 0.5 + 0.5 * np.sin(2 * np.pi * (columns * 13 + warp))
+    grain = 0.5 + 0.5 * np.sin(2 * np.pi * (columns * 90 + warp * 3.0))
+    tone = np.clip(0.5 + (rings - 0.5) * 0.34 + (grain - 0.5) * 0.05, 0.0, 1.0)
+
+    # Earlywood is pale cream, latewood a warmer straw: fir or spruce.
+    latewood = np.array([0.76, 0.60, 0.39])
+    earlywood = np.array([0.90, 0.79, 0.60])
+    colour = latewood + (earlywood - latewood) * tone[..., None]
+
+    lines = (0.5 + 0.5 * np.sin(2 * np.pi * (columns * 13 + warp))) ** 10
+    colour *= (1.0 - 0.10 * lines)[..., None]
+
+    knot_colour = np.array([0.62, 0.42, 0.22])
+    knot_ring = np.clip(knot_halo - knots, 0.0, 1.0) * 0.08
+    colour *= (1.0 - knot_ring)[..., None]
+    knots = knots * 0.85
+    colour = colour * (1.0 - knots[..., None]) + knot_colour * knots[..., None]
+
+    # Light weathering only: a faint grey-brown cast, no dark blotches.
+    weather = np.clip((broad - 0.5) * 1.4, 0.0, 1.0)
+    grey = colour.mean(axis=-1, keepdims=True)
+    colour = colour * (1.0 - 0.10 * weather[..., None]) + grey * 0.92 * (
+        0.10 * weather[..., None]
+    )
+    colour *= (0.97 + 0.03 * fine)[..., None]
+    return np.clip(colour, 0.0, 1.0)
+
+
+def edge_color_array(size, seed):
+    """Fir with thin wax and propolis deposits along the long edges.
+
+    U runs across the strip (0 and 1 are its long edges), V along it. Deposits
+    stay in a narrow, broken band at each edge, so wide faces such as the inner
+    cover stay mostly clean wood.
+    """
+    colour = wood_color_array(size, seed)
+    columns = np.linspace(0.0, 1.0, size, endpoint=False)[None, :]
+    from_edge = np.minimum(columns, 1.0 - columns)
+
+    band = np.clip(1.0 - from_edge / 0.10, 0.0, 1.0)
+    rim = np.clip(1.0 - from_edge / 0.04, 0.0, 1.0)
+
+    wax_noise = fft_noise(size, 9, 4, seed + 10)
+    wax = band * np.clip((wax_noise - 0.45) * 2.0, 0.0, 1.0) * 0.55
+    wax_colour = np.array([0.93, 0.85, 0.55])
+    colour = colour * (1.0 - wax[..., None]) + wax_colour * wax[..., None]
+
+    propolis_noise = fft_noise(size, 14, 5, seed + 11)
+    propolis = np.clip(
+        rim * np.clip((propolis_noise - 0.35) * 2.2, 0.0, 1.0) * 0.85
+        + band * np.clip((propolis_noise - 0.62) * 3.0, 0.0, 1.0) * 0.6,
+        0.0,
+        1.0,
+    )
+    propolis_colour = np.array([0.42, 0.20, 0.07])
+    colour = (
+        colour * (1.0 - propolis[..., None])
+        + propolis_colour * propolis[..., None]
+    )
+    return np.clip(colour, 0.0, 1.0)
+
+
+def metal_color_array(size, seed):
+    """Galvanised sheet metal: mottled grey with a faint brushed grain."""
+    blotches = fft_noise(size, 16, 16, seed + 20)
+    brushed = fft_noise(size, 1.0, 18.0, seed + 21)
+    grain = fft_noise(size, 1.2, 1.2, seed + 22)
+
+    base = np.array([0.64, 0.65, 0.67])
+    colour = base * (0.93 + 0.07 * blotches)[..., None]
+    colour += (brushed - 0.5)[..., None] * 0.035
+    colour += (grain - 0.5)[..., None] * 0.015
+    return np.clip(colour, 0.0, 1.0)
+
+
+def save_texture(directory, name, colour):
+    size = colour.shape[0]
+    rgba = np.ones((size, size, 4), dtype=np.float32)
+    rgba[..., :3] = colour
+    image = bpy.data.images.new(name, width=size, height=size, alpha=False)
+    image.pixels.foreach_set(rgba.ravel())
+    image.update()
+    image.file_format = "JPEG"
+
+    path = os.path.join(directory, f"{name}.jpg")
+    image.filepath_raw = path
+    # Do not touch image.colorspace_settings before saving: in Blender it
+    # resets a generated image buffer. The loaded texture is marked sRGB.
+    image.save()
+    bpy.data.images.remove(image)
+    return path
+
+
+def generate_textures(directory):
+    """Build the shared JPEG textures once and return their file paths."""
+    paths = {
+        "wood": save_texture(
+            directory, "hive-wood", wood_color_array(WOOD_TEXTURE_SIZE, seed=9)
+        ),
+        "edge": save_texture(
+            directory,
+            "hive-wax-propolis",
+            edge_color_array(EDGE_TEXTURE_SIZE, seed=21),
+        ),
+        "metal": save_texture(
+            directory, "hive-metal", metal_color_array(METAL_TEXTURE_SIZE, seed=33)
+        ),
+    }
+    return paths
+
+
+def load_texture(path):
+    image = bpy.data.images.load(path, check_existing=False)
+    image.colorspace_settings.name = "sRGB"
+    return image
+
+
+def face_uvs(points, edge_mode, edge_u_repeat=1.0):
+    """Planar UVs with grain running along the face's longest in-plane axis."""
+    edge_a = np.subtract(points[1], points[0])
+    edge_b = np.subtract(points[2], points[0])
+    normal = np.cross(edge_a, edge_b)
+    dominant = int(np.argmax(np.abs(normal)))
+
+    if dominant == 2:
+        axes = (0, 1)
+    elif dominant == 0:
+        axes = (1, 2)
+    else:
+        axes = (0, 2)
+
+    spans = [
+        max(point[axis] for point in points) - min(point[axis] for point in points)
+        for axis in axes
+    ]
+    if spans[0] >= spans[1]:
+        length_axis, width_axis = axes[0], axes[1]
+        width_span = spans[1]
+    else:
+        length_axis, width_axis = axes[1], axes[0]
+        width_span = spans[0]
+
+    if edge_mode:
+        width_min = min(point[width_axis] for point in points)
+        return [
+            (
+                (point[width_axis] - width_min)
+                / width_span
+                * edge_u_repeat
+                if width_span > 0
+                else 0.0,
+                point[length_axis] / EDGE_TILE_METRES,
+            )
+            for point in points
+        ]
+
+    return [
+        (point[width_axis] / UV_TILE_METRES, point[length_axis] / UV_TILE_METRES)
+        for point in points
+    ]
+
+
+LOCAL_FACES = [
+    (0, 1, 2, 3),
+    (4, 5, 6, 7),
+    (0, 1, 5, 4),
+    (1, 2, 6, 5),
+    (2, 3, 7, 6),
+    (3, 0, 4, 7),
+]
+
+# LOCAL_FACES[1] is the top face (maximum Z), which gets the wax/propolis edge
+# material when one is supplied.
+TOP_FACE_INDEX = 1
+EDGE_MATERIAL_INDEX = 1
+
+
+def add_boxes(
+    name,
+    boxes,
+    material,
+    top_material=None,
+    edge_uvs=False,
+    edge_top_uvs=False,
+    edge_u_repeat=1.0,
+):
     vertices = []
     faces = []
+    uvs = []
+    material_indices = []
 
     for minimum, maximum in boxes:
         min_x, min_y, min_z = minimum
         max_x, max_y, max_z = maximum
         offset = len(vertices)
+        corners = [
+            (min_x, min_y, min_z),
+            (max_x, min_y, min_z),
+            (max_x, max_y, min_z),
+            (min_x, max_y, min_z),
+            (min_x, min_y, max_z),
+            (max_x, min_y, max_z),
+            (max_x, max_y, max_z),
+            (min_x, max_y, max_z),
+        ]
 
-        vertices.extend(
-            [
-                (min_x, min_y, min_z),
-                (max_x, min_y, min_z),
-                (max_x, max_y, min_z),
-                (min_x, max_y, min_z),
-                (min_x, min_y, max_z),
-                (max_x, min_y, max_z),
-                (max_x, max_y, max_z),
-                (min_x, max_y, max_z),
-            ]
-        )
+        vertices.extend(corners)
         faces.extend(
             [
                 (offset + 0, offset + 1, offset + 2, offset + 3),
@@ -150,18 +426,56 @@ def add_boxes(name, boxes, material):
             ]
         )
 
+        for index, face in enumerate(LOCAL_FACES):
+            points = [corners[vertex] for vertex in face]
+            is_edge = top_material is not None and index == TOP_FACE_INDEX
+            uvs.extend(
+                face_uvs(
+                    points,
+                    edge_uvs or (edge_top_uvs and is_edge),
+                    edge_u_repeat,
+                )
+            )
+            material_indices.append(EDGE_MATERIAL_INDEX if is_edge else 0)
+
     mesh = bpy.data.meshes.new(name)
     mesh.from_pydata(vertices, [], faces)
     mesh.update()
 
+    uv_layer = mesh.uv_layers.new(name="UVMap")
+    for loop, uv in zip(uv_layer.data, uvs):
+        loop.uv = uv
+
     obj = bpy.data.objects.new(name, mesh)
     obj.data.materials.append(material)
+    if top_material is not None:
+        obj.data.materials.append(top_material)
+        for polygon, index in zip(mesh.polygons, material_indices):
+            polygon.material_index = index
+
     bpy.context.collection.objects.link(obj)
     return obj
 
 
-def add_box(name, minimum, maximum, material):
-    return add_boxes(name, [(minimum, maximum)], material)
+def add_box(
+    name,
+    minimum,
+    maximum,
+    material,
+    top_material=None,
+    edge_uvs=False,
+    edge_top_uvs=False,
+    edge_u_repeat=1.0,
+):
+    return add_boxes(
+        name,
+        [(minimum, maximum)],
+        material,
+        top_material=top_material,
+        edge_uvs=edge_uvs,
+        edge_top_uvs=edge_top_uvs,
+        edge_u_repeat=edge_u_repeat,
+    )
 
 
 def make_material(name, base_color, roughness, metallic=0.0):
@@ -175,16 +489,38 @@ def make_material(name, base_color, roughness, metallic=0.0):
     return material
 
 
-def make_wood_material():
-    return make_material("HiveWood", (0.55, 0.36, 0.18), 0.8)
+def make_textured_material(name, texture_path, roughness, metallic=0.0):
+    material = bpy.data.materials.new(name)
+    material.use_nodes = True
+    nodes = material.node_tree.nodes
+    links = material.node_tree.links
+    principled = nodes.get("Principled BSDF")
+    texture = nodes.new("ShaderNodeTexImage")
+    texture.image = load_texture(texture_path)
+    texture.interpolation = "Linear"
+    texture.extension = "REPEAT"
+
+    if principled is not None:
+        principled.inputs["Roughness"].default_value = roughness
+        principled.inputs["Metallic"].default_value = metallic
+        links.new(texture.outputs["Color"], principled.inputs["Base Color"])
+    return material
 
 
-def make_screen_material():
-    return make_material("HiveScreen", (0.25, 0.25, 0.25), 0.4, metallic=0.8)
-
-
-def make_metal_material():
-    return make_material("HiveMetal", (0.72, 0.73, 0.75), 0.35, metallic=0.9)
+def create_materials(texture_paths):
+    """Build the materials for the current scene from the generated textures."""
+    return {
+        "wood": make_textured_material("HiveWood", texture_paths["wood"], 0.80),
+        "edge": make_textured_material(
+            "HiveWaxPropolis", texture_paths["edge"], 0.70
+        ),
+        "metal": make_textured_material(
+            "HiveMetal", texture_paths["metal"], 0.32, metallic=0.85
+        ),
+        "screen": make_material(
+            "HiveScreen", (0.30, 0.31, 0.32), 0.55, metallic=0.30
+        ),
+    }
 
 
 def make_root(name):
@@ -205,15 +541,16 @@ def frame_centres(box):
     return [first + index * spacing for index in range(count)]
 
 
-def build_box(root_name, box, frame, rest):
+def build_box(root_name, box, frame, rest, materials):
     """Build an open box with the cold-way top-bar rebates and castellations.
 
     The frames are cold-way: their top bars run front to back (Blender Y) and
     the lugs rest on a shelf cut into the front and back walls. The notched
     metal castellation strips on those shelves set the frame spacing.
     """
-    wood = make_wood_material()
-    metal = make_metal_material()
+    wood = materials["wood"]
+    edge = materials["edge"]
+    metal = materials["metal"]
 
     internal_width = box["internalWidth"] * MM_TO_M
     internal_depth = box["internalDepth"] * MM_TO_M
@@ -267,6 +604,8 @@ def build_box(root_name, box, frame, rest):
                 ),
             ],
             wood,
+            top_material=edge,
+            edge_top_uvs=True,
         ),
         add_boxes(
             f"{root_name}_WallBack",
@@ -281,6 +620,8 @@ def build_box(root_name, box, frame, rest):
                 ),
             ],
             wood,
+            top_material=edge,
+            edge_top_uvs=True,
         ),
         # The upper side walls reach into the rebate zone so the four top
         # corners stay closed; below the shelf they stop at the interior.
@@ -297,6 +638,8 @@ def build_box(root_name, box, frame, rest):
                 ),
             ],
             wood,
+            top_material=edge,
+            edge_top_uvs=True,
         ),
         add_boxes(
             f"{root_name}_WallRight",
@@ -311,6 +654,8 @@ def build_box(root_name, box, frame, rest):
                 ),
             ],
             wood,
+            top_material=edge,
+            edge_top_uvs=True,
         ),
     ]
 
@@ -348,22 +693,23 @@ def build_box(root_name, box, frame, rest):
     return root, parts
 
 
-def build_brood_box(box, frame, rest):
-    return build_box("BroodBox", box, frame, rest)
+def build_brood_box(box, frame, rest, materials):
+    return build_box("BroodBox", box, frame, rest, materials)
 
 
-def build_super_box(box, frame, rest):
-    return build_box("SuperBox", box, frame, rest)
+def build_super_box(box, frame, rest, materials):
+    return build_box("SuperBox", box, frame, rest, materials)
 
 
-def build_frame(root_name, frame, box):
+def build_frame(root_name, frame, box, materials):
     """Build one empty frame in the cold-way orientation.
 
     The top bar runs front to back (Blender Y, exported to Z), so the frame
     slots into the box side by side across its width. The top bar ends are
     thinned into lugs that rest on the rebates.
     """
-    material = make_wood_material()
+    material = materials["wood"]
+    top_bar_material = materials["edge"]
 
     frame_width = box["frameWidth"] * MM_TO_M
     frame_height = box["frameHeight"] * MM_TO_M
@@ -409,7 +755,9 @@ def build_frame(root_name, frame, box):
                     (half_top_bar_depth, half_top_bar_length, frame_height),
                 ),
             ],
-            material,
+            top_bar_material,
+            edge_uvs=True,
+            edge_u_repeat=2.0,
         ),
         add_box(
             f"{root_name}_SideBarLeft",
@@ -436,17 +784,18 @@ def build_frame(root_name, frame, box):
     return root, parts
 
 
-def build_brood_frame(frame, box):
-    return build_frame("BroodFrame", frame, box)
+def build_brood_frame(frame, box, materials):
+    return build_frame("BroodFrame", frame, box, materials)
 
 
-def build_super_frame(frame, box):
-    return build_frame("SuperFrame", frame, box)
+def build_super_frame(frame, box, materials):
+    return build_frame("SuperFrame", frame, box, materials)
 
 
-def build_bottom_board(board, reducer):
-    wood = make_wood_material()
-    screen = make_screen_material()
+def build_bottom_board(board, reducer, materials):
+    wood = materials["wood"]
+    edge = materials["edge"]
+    screen = materials["screen"]
 
     length = board["length"] * MM_TO_M
     width = board["width"] * MM_TO_M
@@ -500,6 +849,8 @@ def build_bottom_board(board, reducer):
                 ),
             ],
             wood,
+            top_material=edge,
+            edge_top_uvs=True,
         ),
         add_boxes(
             "BottomBoard_RimBack",
@@ -518,18 +869,24 @@ def build_bottom_board(board, reducer):
                 ),
             ],
             wood,
+            top_material=edge,
+            edge_top_uvs=True,
         ),
         add_box(
             "BottomBoard_RimLeft",
             (-half_length, -inner_half_width, 0.0),
             (-inner_half_length, inner_half_width, height),
             wood,
+            top_material=edge,
+            edge_top_uvs=True,
         ),
         add_box(
             "BottomBoard_RimRight",
             (inner_half_length, -inner_half_width, 0.0),
             (half_length, inner_half_width, height),
             wood,
+            top_material=edge,
+            edge_top_uvs=True,
         ),
         add_box(
             "BottomBoard_Screen",
@@ -544,8 +901,8 @@ def build_bottom_board(board, reducer):
     return root, parts
 
 
-def build_tray(board):
-    material = make_wood_material()
+def build_tray(board, materials):
+    material = materials["wood"]
 
     length = board["trayLength"] * MM_TO_M
     width = board["trayWidth"] * MM_TO_M
@@ -565,8 +922,8 @@ def build_tray(board):
     return root, parts
 
 
-def build_landing_board(landing):
-    material = make_wood_material()
+def build_landing_board(landing, materials):
+    material = materials["wood"]
 
     length = landing["length"] * MM_TO_M
     depth = landing["depth"] * MM_TO_M
@@ -586,8 +943,8 @@ def build_landing_board(landing):
     return root, parts
 
 
-def build_entrance_reducer(reducer):
-    material = make_wood_material()
+def build_entrance_reducer(reducer, materials):
+    material = materials["wood"]
 
     width = reducer["width"] * MM_TO_M
     height = reducer["height"] * MM_TO_M
@@ -618,9 +975,10 @@ def build_entrance_reducer(reducer):
     return root, parts
 
 
-def build_queen_excluder(excluder):
-    wood = make_wood_material()
-    metal = make_metal_material()
+def build_queen_excluder(excluder, materials):
+    wood = materials["wood"]
+    edge = materials["edge"]
+    metal = materials["metal"]
 
     length = excluder["length"] * MM_TO_M
     width = excluder["width"] * MM_TO_M
@@ -674,6 +1032,8 @@ def build_queen_excluder(excluder):
                 ),
             ],
             wood,
+            top_material=edge,
+            edge_top_uvs=True,
         ),
         add_boxes("QueenExcluder_Bars", bars, metal),
     ]
@@ -683,8 +1043,9 @@ def build_queen_excluder(excluder):
     return root, parts
 
 
-def build_inner_cover(cover):
-    material = make_wood_material()
+def build_inner_cover(cover, materials):
+    material = materials["wood"]
+    edge = materials["edge"]
 
     length = cover["length"] * MM_TO_M
     width = cover["width"] * MM_TO_M
@@ -720,6 +1081,8 @@ def build_inner_cover(cover):
                 ),
             ],
             material,
+            top_material=edge,
+            edge_top_uvs=True,
         )
     ]
 
@@ -728,8 +1091,8 @@ def build_inner_cover(cover):
     return root, parts
 
 
-def build_roof(roof):
-    material = make_metal_material()
+def build_roof(roof, materials):
+    material = materials["metal"]
 
     length = roof["length"] * MM_TO_M
     width = roof["width"] * MM_TO_M
@@ -798,14 +1161,16 @@ def export_glb(file_name, root, parts):
         export_yup=True,
         export_apply=True,
         export_animations=False,
+        export_image_format="JPEG",
+        export_image_quality=TEXTURE_JPEG_QUALITY,
     )
     print(f"Wrote {output_path}")
     return output_path
 
 
-def generate_model(file_name, builder, *args):
+def generate_model(file_name, builder, texture_paths, *args):
     clear_scene()
-    root, parts = builder(*args)
+    root, parts = builder(*args, create_materials(texture_paths))
     return export_glb(file_name, root, parts)
 
 
@@ -814,26 +1179,64 @@ def main():
     if dimensions.get("units") != "millimetres":
         raise ValueError('dimensions.json must use "millimetres".')
 
-    box = dimensions["broodBox"]
-    brood_frame = dimensions["broodFrame"]
-    board = dimensions["bottomBoard"]
-    reducer = dimensions["entranceReducer"]
-    rest = dimensions["frameRest"]
+    texture_directory = tempfile.mkdtemp(prefix=".bees-textures-", dir=repo_root())
+    try:
+        texture_paths = generate_textures(texture_directory)
+        box = dimensions["broodBox"]
+        brood_frame = dimensions["broodFrame"]
+        board = dimensions["bottomBoard"]
+        reducer = dimensions["entranceReducer"]
+        rest = dimensions["frameRest"]
+        super_box = dimensions["superBox"]
+        super_frame = dimensions["superFrame"]
 
-    super_box = dimensions["superBox"]
-    super_frame = dimensions["superFrame"]
-
-    generate_model(BROOD_BOX_FILE, build_brood_box, box, brood_frame, rest)
-    generate_model(BROOD_FRAME_FILE, build_brood_frame, brood_frame, box)
-    generate_model(BOTTOM_BOARD_FILE, build_bottom_board, board, reducer)
-    generate_model(TRAY_FILE, build_tray, board)
-    generate_model(LANDING_BOARD_FILE, build_landing_board, dimensions["landingBoard"])
-    generate_model(ENTRANCE_REDUCER_FILE, build_entrance_reducer, reducer)
-    generate_model(QUEEN_EXCLUDER_FILE, build_queen_excluder, dimensions["queenExcluder"])
-    generate_model(SUPER_BOX_FILE, build_super_box, super_box, super_frame, rest)
-    generate_model(SUPER_FRAME_FILE, build_super_frame, super_frame, super_box)
-    generate_model(INNER_COVER_FILE, build_inner_cover, dimensions["innerCover"])
-    generate_model(ROOF_FILE, build_roof, dimensions["roof"])
+        generate_model(
+            BROOD_BOX_FILE, build_brood_box, texture_paths, box, brood_frame, rest
+        )
+        generate_model(
+            BROOD_FRAME_FILE, build_brood_frame, texture_paths, brood_frame, box
+        )
+        generate_model(
+            BOTTOM_BOARD_FILE, build_bottom_board, texture_paths, board, reducer
+        )
+        generate_model(TRAY_FILE, build_tray, texture_paths, board)
+        generate_model(
+            LANDING_BOARD_FILE,
+            build_landing_board,
+            texture_paths,
+            dimensions["landingBoard"],
+        )
+        generate_model(
+            ENTRANCE_REDUCER_FILE,
+            build_entrance_reducer,
+            texture_paths,
+            reducer,
+        )
+        generate_model(
+            QUEEN_EXCLUDER_FILE,
+            build_queen_excluder,
+            texture_paths,
+            dimensions["queenExcluder"],
+        )
+        generate_model(
+            SUPER_BOX_FILE, build_super_box, texture_paths, super_box, super_frame, rest
+        )
+        generate_model(
+            SUPER_FRAME_FILE,
+            build_super_frame,
+            texture_paths,
+            super_frame,
+            super_box,
+        )
+        generate_model(
+            INNER_COVER_FILE,
+            build_inner_cover,
+            texture_paths,
+            dimensions["innerCover"],
+        )
+        generate_model(ROOF_FILE, build_roof, texture_paths, dimensions["roof"])
+    finally:
+        shutil.rmtree(texture_directory, ignore_errors=True)
 
 
 if __name__ == "__main__":

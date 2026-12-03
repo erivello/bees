@@ -3,7 +3,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { t } from './i18n';
 import { startLoop } from './loop';
 import { createRenderer } from './renderer';
-import { createDaylightEnvironment } from '../features/environment/daylight';
+import { applyMetalEnvironment, createDaylightEnvironment } from '../features/environment/daylight';
 import { hiveCentreMetres, hiveExternalSizeMetres } from '../domain/hive';
 import { loadHive } from '../features/hive/hive';
 import { createHiveInspection, type HiveInspection } from '../features/hive/inspection';
@@ -13,7 +13,7 @@ import type { Overlay } from '../features/ui/overlay';
 export async function createApp(canvas: HTMLCanvasElement, overlay: Overlay): Promise<void> {
   const renderer = createRenderer(canvas);
   const scene = new Scene();
-  createDaylightEnvironment(scene);
+  const environment = createDaylightEnvironment(scene, renderer);
 
   const size = hiveExternalSizeMetres();
   const centre = hiveCentreMetres();
@@ -38,6 +38,7 @@ export async function createApp(canvas: HTMLCanvasElement, overlay: Overlay): Pr
 
   try {
     const hive = await loadHive();
+    applyMetalEnvironment(hive.root, environment);
     scene.add(hive.root);
     inspection = createHiveInspection(hive, camera, renderer.domElement);
     slidingTray = createSlidingTray(hive.root, camera, renderer.domElement);

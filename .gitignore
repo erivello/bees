@@ -19,6 +19,7 @@ test-results/
 # Blender
 *.blend1
 __pycache__/
+.bees-textures-*/
 
 # Claude Code e auto-dev: file locali
 .claude/settings.local.json
