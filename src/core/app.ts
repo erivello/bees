@@ -13,7 +13,7 @@ import type { Overlay } from '../features/ui/overlay';
 export async function createApp(canvas: HTMLCanvasElement, overlay: Overlay): Promise<void> {
   const renderer = createRenderer(canvas);
   const scene = new Scene();
-  createDaylightEnvironment(scene);
+  createDaylightEnvironment(scene, renderer);
 
   const size = hiveExternalSizeMetres();
   const centre = hiveCentreMetres();
