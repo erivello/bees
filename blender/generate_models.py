@@ -200,10 +200,14 @@ def edge_color_array(size, seed):
     wax_colour = np.array([0.88, 0.79, 0.45])
     colour = colour * (1.0 - wax[..., None]) + wax_colour * wax[..., None]
 
-    propolis_noise = fft_noise(size, 14, 7, seed + 11)
-    propolis = np.clip((propolis_noise - 0.42) * 2.6, 0.0, 1.0)
-    propolis *= 0.35 + 0.65 * near_edge
-    propolis_colour = np.array([0.20, 0.06, 0.02])
+    propolis_noise = fft_noise(size, 16, 6, seed + 11)
+    propolis = near_edge * np.clip((propolis_noise - 0.24) * 2.5, 0.0, 1.0)
+    outermost = np.clip(1.0 - np.minimum(columns, 1.0 - columns) / 0.14, 0.0, 1.0)
+    blobs = np.clip(
+        (fft_noise(size, 11, 9, seed + 13) - 0.58) * 3.0, 0.0, 1.0
+    )
+    propolis = np.clip(propolis + outermost * 0.80 + blobs * 0.55, 0.0, 1.0)
+    propolis_colour = np.array([0.24, 0.065, 0.025])
     colour = (
         colour * (1.0 - propolis[..., None])
         + propolis_colour * propolis[..., None]
@@ -217,7 +221,7 @@ def metal_color_array(size, seed):
     brushed = fft_noise(size, 1.0, 18.0, seed + 21)
     grain = fft_noise(size, 1.2, 1.2, seed + 22)
 
-    base = np.array([0.72, 0.73, 0.75])
+    base = np.array([0.64, 0.65, 0.67])
     colour = base * (0.93 + 0.07 * blotches)[..., None]
     colour += (brushed - 0.5)[..., None] * 0.035
     colour += (grain - 0.5)[..., None] * 0.015
@@ -412,7 +416,7 @@ def add_box(
         name,
         [(minimum, maximum)],
         material,
-        top_material,
+        top_material=top_material,
         edge_uvs=edge_uvs,
         edge_top_uvs=edge_top_uvs,
         edge_u_repeat=edge_u_repeat,
@@ -498,7 +502,7 @@ def build_box(root_name, box, materials):
             (-half_length, -half_width, 0.0),
             (half_length, -half_width + wall_thickness, wall_top),
             material,
-            edge,
+            top_material=edge,
             edge_top_uvs=True,
         ),
         add_box(
@@ -506,7 +510,7 @@ def build_box(root_name, box, materials):
             (-half_length, half_width - wall_thickness, 0.0),
             (half_length, half_width, wall_top),
             material,
-            edge,
+            top_material=edge,
             edge_top_uvs=True,
         ),
         add_box(
@@ -514,7 +518,7 @@ def build_box(root_name, box, materials):
             (-half_length, -half_internal_width, 0.0),
             (-half_length + wall_thickness, half_internal_width, wall_top),
             material,
-            edge,
+            top_material=edge,
             edge_top_uvs=True,
         ),
         add_box(
@@ -522,7 +526,7 @@ def build_box(root_name, box, materials):
             (half_length - wall_thickness, -half_internal_width, 0.0),
             (half_length, half_internal_width, wall_top),
             material,
-            edge,
+            top_material=edge,
             edge_top_uvs=True,
         ),
     ]
@@ -662,7 +666,7 @@ def build_bottom_board(board, reducer, materials):
                 ),
             ],
             wood,
-            edge,
+            top_material=edge,
             edge_top_uvs=True,
         ),
         add_boxes(
@@ -682,7 +686,7 @@ def build_bottom_board(board, reducer, materials):
                 ),
             ],
             wood,
-            edge,
+            top_material=edge,
             edge_top_uvs=True,
         ),
         add_box(
@@ -690,7 +694,7 @@ def build_bottom_board(board, reducer, materials):
             (-half_length, -inner_half_width, 0.0),
             (-inner_half_length, inner_half_width, height),
             wood,
-            edge,
+            top_material=edge,
             edge_top_uvs=True,
         ),
         add_box(
@@ -698,7 +702,7 @@ def build_bottom_board(board, reducer, materials):
             (inner_half_length, -inner_half_width, 0.0),
             (half_length, inner_half_width, height),
             wood,
-            edge,
+            top_material=edge,
             edge_top_uvs=True,
         ),
         add_box(
@@ -845,7 +849,7 @@ def build_queen_excluder(excluder, materials):
                 ),
             ],
             wood,
-            edge,
+            top_material=edge,
             edge_top_uvs=True,
         ),
         add_boxes("QueenExcluder_Bars", bars, metal),
@@ -894,7 +898,7 @@ def build_inner_cover(cover, materials):
                 ),
             ],
             material,
-            edge,
+            top_material=edge,
             edge_top_uvs=True,
         )
     ]

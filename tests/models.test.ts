@@ -463,9 +463,9 @@ describe('materials', () => {
 });
 
 describe('model budget', () => {
-  it('keeps every committed GLB under 3 MB in total', () => {
+  it('keeps every committed GLB under 1 MB in total', () => {
     const total = modelSpecs().reduce((sum, spec) => sum + readGlb(spec.fileName).byteLength, 0);
-    expect(total).toBeLessThan(3 * 1024 * 1024);
+    expect(total).toBeLessThan(1024 * 1024);
   });
 });
 

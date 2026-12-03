@@ -8,12 +8,18 @@ import {
   PlaneGeometry,
   PMREMGenerator,
   Scene,
+  type Object3D,
+  type Texture,
   type WebGLRenderer,
 } from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 
-/** Daylight sky, sun and a grassy ground plane for the apiary scene. */
-export function createDaylightEnvironment(scene: Scene, renderer: WebGLRenderer): void {
+/**
+ * Daylight sky, sun and a grassy ground plane for the apiary scene. Returns a
+ * small PMREM environment for the metal materials only, so the rest of the
+ * scene keeps the plain daylight brightness.
+ */
+export function createDaylightEnvironment(scene: Scene, renderer: WebGLRenderer): Texture {
   const skyColor = new Color(0xbcd7ea);
   scene.background = skyColor;
   scene.fog = new Fog(skyColor, 10, 40);
@@ -37,11 +43,30 @@ export function createDaylightEnvironment(scene: Scene, renderer: WebGLRenderer)
   scene.add(ground);
 
   // A small studio environment gives the metal roof and excluder bars something
-  // to reflect, so they read as sheet metal instead of flat grey paint.
+  // to reflect, so they read as sheet metal instead of flat grey paint. It is
+  // applied to those materials only, never to the whole scene.
   const room = new RoomEnvironment();
   const pmrem = new PMREMGenerator(renderer);
-  scene.environment = pmrem.fromScene(room, 0.04).texture;
-  scene.environmentIntensity = 0.55;
+  const environment = pmrem.fromScene(room, 0.04).texture;
   room.dispose();
   pmrem.dispose();
+  return environment;
+}
+
+/** Reflects the metal environment only on the GLB's sheet-metal materials. */
+export function applyMetalEnvironment(root: Object3D, environment: Texture): void {
+  root.traverse((object) => {
+    if (!(object instanceof Mesh)) {
+      return;
+    }
+
+    const materials = Array.isArray(object.material) ? object.material : [object.material];
+    for (const material of materials) {
+      if (material instanceof MeshStandardMaterial && material.name === 'HiveMetal') {
+        material.envMap = environment;
+        material.envMapIntensity = 0.7;
+        material.needsUpdate = true;
+      }
+    }
+  });
 }

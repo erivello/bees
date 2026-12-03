@@ -36,8 +36,9 @@ cornice dell'escludiregina usano `HiveWaxPropolis`, con cera lungo i bordi
 lunghi e propoli distribuita lungo la lunghezza. I portafavi dei telaini usano
 la stessa texture su tutto il listello, ripetuta anche attraverso la larghezza
 perché la cera resti visibile. Il tetto e le barre dell'escludiregina usano
-`HiveMetal`, con una piccola environment map nella scena per avere riflessi da
-lamiera; la rete antivarroa resta un metallo scuro senza texture. Le venature
+`HiveMetal`, con una piccola environment map applicata solo ai materiali
+metallici per avere riflessi da lamiera senza schiarire il resto della scena;
+la rete antivarroa resta un metallo scuro senza texture. Le venature
 del legno corrono lungo il lato più lungo di ogni faccia. Nessuna texture supera
 i 512×512 e l'intera cartella `public/models/` resta intorno agli 0,5 MB.
 
@@ -150,4 +151,4 @@ documentati, che le misure siano in metri e che l'asse Y sia quello verticale,
 che le primitive testurizzate abbiano `TEXCOORD_0`, che le texture siano JPEG
 non più grandi di 512×512, che tetto ed escludiregina usino `HiveMetal`, che
 cera e propoli siano sui bordi e sui portafavi e che l'intera cartella resti
-sotto i 3 MB, senza bisogno di Blender.
+sotto 1 MB, senza bisogno di Blender.
