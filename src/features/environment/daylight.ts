@@ -6,20 +6,19 @@ import {
   Mesh,
   MeshStandardMaterial,
   PlaneGeometry,
-  PMREMGenerator,
   Scene,
   type Object3D,
   type Texture,
-  type WebGLRenderer,
 } from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { PMREMGenerator, type WebGPURenderer } from 'three/webgpu';
 
 /**
  * Daylight sky, sun and a grassy ground plane for the apiary scene. Returns a
  * small PMREM environment for the metal materials only, so the rest of the
  * scene keeps the plain daylight brightness.
  */
-export function createDaylightEnvironment(scene: Scene, renderer: WebGLRenderer): Texture {
+export function createDaylightEnvironment(scene: Scene, renderer: WebGPURenderer): Texture {
   const skyColor = new Color(0xbcd7ea);
   scene.background = skyColor;
   scene.fog = new Fog(skyColor, 10, 40);

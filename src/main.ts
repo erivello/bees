@@ -1,6 +1,6 @@
 import './style.css';
 import { createApp } from './core/app';
-import { applyDocumentTranslations } from './core/i18n';
+import { applyDocumentTranslations, t } from './core/i18n';
 import { createOverlay } from './features/ui/overlay';
 
 applyDocumentTranslations();
@@ -13,4 +13,7 @@ if (!canvas || !uiRoot) {
 }
 
 const overlay = createOverlay(uiRoot);
-void createApp(canvas, overlay);
+createApp(canvas, overlay).catch((error: unknown) => {
+  console.error(error);
+  overlay.setStatus(t('scene.error'));
+});
