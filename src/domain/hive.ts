@@ -2,6 +2,7 @@ import {
   boxExternalSize,
   broodFrameCentres,
   dimensions,
+  frameBottomInBox,
   millimetresToMetres,
   superFrameCentres,
   type HiveDimensions,
@@ -97,9 +98,9 @@ export function hiveCentreMetres(dimensionsInUse: HiveDimensions = dimensions): 
  *
  * Each model is centred on X/Z with its own base at Y = 0. The bottom board
  * rests on the ground, the tray slides inside it, and the brood box sits on
- * top of the bottom board. The frames stand at the base of the brood box,
- * above the screen, with their top bars flush with the top of the box (no
- * top-bar rebate is modelled yet). Above the brood box stack the queen
+ * top of the bottom board. Frames hang cold-way: their top bars run front to
+ * back and they line up side by side across the width, with their lugs resting
+ * on rebates in the front and back walls. Above the brood box stack the queen
  * excluder, the super with its frames and the inner cover, all flush with the
  * outer box footprint. The metal roof rests its top sheet on the inner cover,
  * with its skirts hanging down around the top of the super. The reducer fills
@@ -116,6 +117,7 @@ export function hiveLayout(dimensionsInUse: HiveDimensions = dimensions): HiveLa
     queenExcluder,
     innerCover,
     roof,
+    frameRest,
   } = dimensionsInUse;
   const bottomBoardHeight = bottomBoard.height;
   const halfBottomBoardWidth = bottomBoard.width / 2;
@@ -142,16 +144,16 @@ export function hiveLayout(dimensionsInUse: HiveDimensions = dimensions): HiveLa
       z: millimetresToMetres(halfBottomBoardWidth - entranceReducer.thickness / 2),
     },
     frames: broodFrameCentres(broodBox).map((centre) => ({
-      x: 0,
-      y: millimetresToMetres(bottomBoardHeight),
-      z: millimetresToMetres(centre),
+      x: millimetresToMetres(centre),
+      y: millimetresToMetres(bottomBoardHeight + frameBottomInBox(broodBox, frameRest)),
+      z: 0,
     })),
     queenExcluder: { x: 0, y: millimetresToMetres(broodBoxTop), z: 0 },
     superBox: { x: 0, y: millimetresToMetres(queenExcluderTop), z: 0 },
     superFrames: superFrameCentres(superBox).map((centre) => ({
-      x: 0,
-      y: millimetresToMetres(queenExcluderTop),
-      z: millimetresToMetres(centre),
+      x: millimetresToMetres(centre),
+      y: millimetresToMetres(queenExcluderTop + frameBottomInBox(superBox, frameRest)),
+      z: 0,
     })),
     innerCover: { x: 0, y: millimetresToMetres(superBoxTop), z: 0 },
     roof: { x: 0, y: millimetresToMetres(roofBottom), z: 0 },
