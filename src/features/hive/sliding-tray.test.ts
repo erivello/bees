@@ -114,6 +114,21 @@ describe('sliding tray input', () => {
     expect(trayGroup.position.z).toBeGreaterThan(halfway);
   });
 
+  it('stops a running slide when disposed', () => {
+    const { tray, trayGroup, fire } = createHarness();
+
+    fire('pointerdown', pointer({}));
+    fire('pointerup', pointer({}));
+    advanceAnimationTime(durationSeconds() / 2);
+    const position = trayGroup.position.z;
+
+    tray.dispose();
+    advanceAnimationTime(durationSeconds());
+
+    expect(trayGroup.position.z).toBeCloseTo(position, 9);
+    expect(tray.isAnimating).toBe(false);
+  });
+
   it('cancels a pending tap when a second finger touches down', () => {
     const { tray, trayGroup, fire } = createHarness();
 

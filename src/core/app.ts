@@ -6,16 +6,25 @@ import { backendLabel, createRenderer, type RendererBackend } from './renderer';
 import { applyMetalEnvironment, createDaylightEnvironment } from '../features/environment/daylight';
 import { hiveCentreMetres, hiveExternalSizeMetres } from '../domain/hive';
 import { loadHive } from '../features/hive/hive';
-import { createHiveInspection } from '../features/hive/inspection';
-import { createSlidingTray } from '../features/hive/sliding-tray';
+import { createHiveInspection, type HiveInspection } from '../features/hive/inspection';
+import { createSlidingTray, type SlidingTray } from '../features/hive/sliding-tray';
 import type { Overlay } from '../features/ui/overlay';
+
+/** The scene animations, exposed so render-on-demand can query them. */
+export interface AppAnimations {
+  readonly inspection: HiveInspection | null;
+  readonly slidingTray: SlidingTray | null;
+}
 
 function reportBackend(canvas: HTMLCanvasElement, backend: RendererBackend): void {
   canvas.dataset.rendererBackend = backend;
   console.info(`[bees] Active renderer backend: ${backendLabel(backend)}`);
 }
 
-export async function createApp(canvas: HTMLCanvasElement, overlay: Overlay): Promise<void> {
+export async function createApp(
+  canvas: HTMLCanvasElement,
+  overlay: Overlay,
+): Promise<AppAnimations> {
   const { renderer, backend } = await createRenderer(canvas);
   reportBackend(canvas, backend);
 
@@ -40,12 +49,15 @@ export async function createApp(canvas: HTMLCanvasElement, overlay: Overlay): Pr
   controls.maxPolarAngle = Math.PI / 2 - 0.02;
   controls.update();
 
+  let inspection: HiveInspection | null = null;
+  let slidingTray: SlidingTray | null = null;
+
   try {
     const hive = await loadHive();
     applyMetalEnvironment(hive.root, environment);
     scene.add(hive.root);
-    createHiveInspection(hive, camera, renderer.domElement);
-    createSlidingTray(hive.root, camera, renderer.domElement);
+    inspection = createHiveInspection(hive, camera, renderer.domElement);
+    slidingTray = createSlidingTray(hive.root, camera, renderer.domElement);
     overlay.setStatus(t('scene.hint'));
   } catch (error) {
     console.error(error);
@@ -71,4 +83,6 @@ export async function createApp(canvas: HTMLCanvasElement, overlay: Overlay): Pr
     controls.update();
     renderer.render(scene, camera);
   });
+
+  return { inspection, slidingTray };
 }

@@ -78,18 +78,16 @@ export function createHiveInspection(
   function startMotion(component: RemovableComponent, to: Vector3): void {
     const group = hive.removable[component];
     const from = group.position.clone();
-    const apex = new Vector3(
-      (from.x + to.x) / 2,
-      (from.y + to.y) / 2 + liftHeight,
-      (from.z + to.z) / 2,
-    );
+    const travel = { y: from.y };
+    const lift = { height: 0 };
 
-    const timeline = gsap.timeline({
-      onComplete: () => {
-        group.position.copy(to);
-        motion = null;
-      },
-    });
+    // The y travel and the arc are kept apart so the lift stays on top of the
+    // component instead of collapsing at the midpoint of a high stack.
+    const applyHeight = (): void => {
+      group.position.y = travel.y + lift.height;
+    };
+
+    const timeline = gsap.timeline();
 
     timeline.to(
       group.position,
@@ -97,15 +95,33 @@ export function createHiveInspection(
       0,
     );
     timeline.to(
-      group.position,
-      { y: apex.y, duration: MOVE_DURATION_SECONDS / 2, ease: 'sine.out' },
+      travel,
+      {
+        y: to.y,
+        duration: MOVE_DURATION_SECONDS,
+        ease: 'sine.inOut',
+        onUpdate: applyHeight,
+      },
       0,
     );
     timeline.to(
-      group.position,
-      { y: to.y, duration: MOVE_DURATION_SECONDS / 2, ease: 'sine.in' },
-      MOVE_DURATION_SECONDS / 2,
+      lift,
+      {
+        height: liftHeight,
+        duration: MOVE_DURATION_SECONDS / 2,
+        ease: 'sine.out',
+        yoyo: true,
+        repeat: 1,
+        onUpdate: applyHeight,
+      },
+      0,
     );
+
+    timeline.eventCallback('onComplete', () => {
+      if (motion === timeline) {
+        motion = null;
+      }
+    });
 
     motion = timeline;
   }
@@ -177,6 +193,8 @@ export function createHiveInspection(
       domElement.removeEventListener('pointerdown', onPointerDown);
       domElement.removeEventListener('pointerup', onPointerUp);
       domElement.removeEventListener('pointercancel', onPointerCancel);
+      motion?.kill();
+      motion = null;
     },
   };
 }

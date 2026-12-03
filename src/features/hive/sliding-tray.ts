@@ -138,6 +138,8 @@ export function createSlidingTray(
       domElement.removeEventListener('pointerdown', onPointerDown);
       domElement.removeEventListener('pointerup', onPointerUp);
       domElement.removeEventListener('pointercancel', onPointerCancel);
+      slide?.kill();
+      slide = null;
     },
   };
 }
