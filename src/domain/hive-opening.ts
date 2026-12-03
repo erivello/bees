@@ -102,7 +102,7 @@ export function removableComponentSizes(
     innerCover: {
       length: innerCover.length,
       width: innerCover.width,
-      height: innerCover.thickness,
+      height: innerCover.height,
     },
     super: superSize,
     queenExcluder: {

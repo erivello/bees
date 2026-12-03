@@ -19,6 +19,9 @@ export const BROOD_BOX_NODES = {
   wallRight: 'BroodBox_WallRight',
   castellationsFront: 'BroodBox_CastellationsFront',
   castellationsBack: 'BroodBox_CastellationsBack',
+  handleLeft: 'BroodBox_HandleLeft',
+  handleRight: 'BroodBox_HandleRight',
+  cornerClips: 'BroodBox_CornerClips',
 } as const;
 
 export const BROOD_FRAME_NODES = {
@@ -36,6 +39,7 @@ export const BOTTOM_BOARD_NODES = {
   rimLeft: 'BottomBoard_RimLeft',
   rimRight: 'BottomBoard_RimRight',
   screen: 'BottomBoard_Screen',
+  cornerClips: 'BottomBoard_CornerClips',
 } as const;
 
 export const TRAY_NODES = {
@@ -68,6 +72,9 @@ export const SUPER_BOX_NODES = {
   wallRight: 'SuperBox_WallRight',
   castellationsFront: 'SuperBox_CastellationsFront',
   castellationsBack: 'SuperBox_CastellationsBack',
+  handHoldLeft: 'SuperBox_HandHoldLeft',
+  handHoldRight: 'SuperBox_HandHoldRight',
+  cornerClips: 'SuperBox_CornerClips',
 } as const;
 
 export const SUPER_FRAME_NODES = {
@@ -80,6 +87,7 @@ export const SUPER_FRAME_NODES = {
 
 export const INNER_COVER_NODES = {
   root: 'InnerCover',
+  rim: 'InnerCover_Rim',
   board: 'InnerCover_Board',
 } as const;
 
@@ -90,4 +98,7 @@ export const ROOF_NODES = {
   skirtBack: 'Roof_SkirtBack',
   skirtLeft: 'Roof_SkirtLeft',
   skirtRight: 'Roof_SkirtRight',
+  hem: 'Roof_Hem',
+  cornerFolds: 'Roof_CornerFolds',
+  frame: 'Roof_Frame',
 } as const;

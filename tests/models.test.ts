@@ -399,7 +399,7 @@ function modelSpecs(): ModelSpec[] {
       size: {
         length: mm(innerCover.length),
         width: mm(innerCover.width),
-        height: mm(innerCover.thickness),
+        height: mm(innerCover.height),
       },
     },
     {
@@ -481,12 +481,30 @@ describe('materials', () => {
       ROOF_NODES.skirtBack,
       ROOF_NODES.skirtLeft,
       ROOF_NODES.skirtRight,
+      ROOF_NODES.hem,
+      ROOF_NODES.cornerFolds,
     ]) {
       expect(nodeMaterialNames(roof, node)).toContain('HiveMetal');
     }
+    expect(nodeMaterialNames(roof, ROOF_NODES.frame)).toContain('HiveWood');
 
     const excluder = readGlb(QUEEN_EXCLUDER_MODEL_FILE).json;
     expect(nodeMaterialNames(excluder, QUEEN_EXCLUDER_NODES.bars)).toContain('HiveMetal');
+  });
+
+  it('uses metal for the folding handles and the migratory corner clips', () => {
+    const broodBox = readGlb(BROOD_BOX_MODEL_FILE).json;
+    expect(nodeMaterialNames(broodBox, BROOD_BOX_NODES.handleLeft)).toContain('HiveMetal');
+    expect(nodeMaterialNames(broodBox, BROOD_BOX_NODES.handleRight)).toContain('HiveMetal');
+    expect(nodeMaterialNames(broodBox, BROOD_BOX_NODES.cornerClips)).toContain('HiveMetal');
+
+    const superBox = readGlb(SUPER_BOX_MODEL_FILE).json;
+    expect(nodeMaterialNames(superBox, SUPER_BOX_NODES.cornerClips)).toContain('HiveMetal');
+    expect(nodeMaterialNames(superBox, SUPER_BOX_NODES.handHoldLeft)).toContain('HiveWood');
+    expect(nodeMaterialNames(superBox, SUPER_BOX_NODES.handHoldRight)).toContain('HiveWood');
+
+    const bottomBoard = readGlb(BOTTOM_BOARD_MODEL_FILE).json;
+    expect(nodeMaterialNames(bottomBoard, BOTTOM_BOARD_NODES.cornerClips)).toContain('HiveMetal');
   });
 
   it('spreads wax and propolis on wall tops, rims and frame top bars', () => {
@@ -604,10 +622,14 @@ describe('cold-way frames and rebates', () => {
     const landing = boundsOf(readGlbJson(LANDING_BOARD_MODEL_FILE));
     const boardDepth = board.max[2] - board.min[2];
     const landingDepth = landing.max[2] - landing.min[2];
+    const clipProud = mm(dimensions.hardware.cornerClipProud);
     const expectedDepth = dimensions.bottomBoard.width + dimensions.landingBoard.depth;
 
-    expect(board.max[0] - board.min[0]).toBeCloseTo(mm(dimensions.bottomBoard.length), 4);
-    expect(boardDepth + landingDepth).toBeCloseTo(mm(expectedDepth), 4);
+    expect(board.max[0] - board.min[0]).toBeCloseTo(
+      mm(dimensions.bottomBoard.length) + 2 * clipProud,
+      4,
+    );
+    expect(boardDepth + landingDepth).toBeCloseTo(mm(expectedDepth) + 2 * clipProud, 4);
   });
 
   it('gives each box the right number of castellation teeth and spacing', () => {
@@ -686,6 +708,102 @@ describe('top of the hive', () => {
     expect(top.max[1] - top.min[1]).toBeCloseTo(mm(dimensions.roof.sheetThickness), 4);
     expect(skirt.max[1]).toBeCloseTo(top.min[1], 4);
     expect(skirt.min[1]).toBeCloseTo(0, 4);
+  });
+});
+
+describe('inner cover tray', () => {
+  it('is a tray with a base board and a rim, closed to the top height', () => {
+    const cover = readGlbJson(INNER_COVER_MODEL_FILE);
+    const board = nodeBounds(cover, INNER_COVER_NODES.board);
+    const rim = nodeBounds(cover, INNER_COVER_NODES.rim);
+    const { innerCover } = dimensions;
+
+    expect(board.max[1] - board.min[1]).toBeCloseTo(mm(innerCover.boardThickness), 4);
+    expect(rim.min[1]).toBeCloseTo(mm(innerCover.boardThickness), 4);
+    expect(rim.max[1]).toBeCloseTo(mm(innerCover.height), 4);
+    expect(rim.max[0] - rim.min[0]).toBeCloseTo(mm(innerCover.length), 4);
+    expect(rim.max[2] - rim.min[2]).toBeCloseTo(mm(innerCover.width), 4);
+  });
+
+  it('cuts a round central feeder hole through the base board', () => {
+    const board = nodePositions(readGlb(INNER_COVER_MODEL_FILE), INNER_COVER_NODES.board);
+    const holeRadius = mm(dimensions.innerCover.holeDiameter / 2);
+    const radii = board.map(([x, , z]) => Math.hypot(x, z));
+    const onCircle = radii.filter((radius) => Math.abs(radius - holeRadius) < 1e-6);
+
+    expect(Math.min(...radii)).toBeCloseTo(holeRadius, 4);
+    expect(onCircle.length).toBeGreaterThanOrEqual(8);
+  });
+});
+
+describe('box hardware', () => {
+  it('folds a metal handle flat on each brood box long side', () => {
+    const glb = readGlb(BROOD_BOX_MODEL_FILE);
+    const external = boxExternalSizeMetres(dimensions.broodBox);
+    const left = nodeBounds(glb.json, BROOD_BOX_NODES.handleLeft);
+    const right = nodeBounds(glb.json, BROOD_BOX_NODES.handleRight);
+
+    expect(left.min[0]).toBeCloseTo(-external.length / 2, 3);
+    expect(right.max[0]).toBeCloseTo(external.length / 2, 3);
+    expect(left.max[1] - left.min[1]).toBeCloseTo(mm(dimensions.hardware.handleHeight), 3);
+    expect(left.max[2] - left.min[2]).toBeCloseTo(mm(dimensions.hardware.handleWidth), 3);
+    expect(right.max[1] - right.min[1]).toBeCloseTo(mm(dimensions.hardware.handleHeight), 3);
+    expect(right.max[2] - right.min[2]).toBeCloseTo(mm(dimensions.hardware.handleWidth), 3);
+  });
+
+  it('recesses a hand-hold into each super long side', () => {
+    const glb = readGlb(SUPER_BOX_MODEL_FILE);
+    const external = boxExternalSizeMetres(dimensions.superBox);
+    const depth = mm(dimensions.hardware.handholdDepth);
+    const liner = mm(dimensions.hardware.handholdLinerThickness);
+    const left = nodeBounds(glb.json, SUPER_BOX_NODES.handHoldLeft);
+    const right = nodeBounds(glb.json, SUPER_BOX_NODES.handHoldRight);
+
+    expect(left.min[0]).toBeCloseTo(-external.length / 2 + depth - liner, 3);
+    expect(right.max[0]).toBeCloseTo(external.length / 2 - depth + liner, 3);
+    expect(left.max[1] - left.min[1]).toBeCloseTo(mm(dimensions.hardware.handholdHeight), 3);
+    expect(right.max[1] - right.min[1]).toBeCloseTo(mm(dimensions.hardware.handholdHeight), 3);
+  });
+
+  it('clips all four corners of the bottom board, brood box and super', () => {
+    const proud = mm(dimensions.hardware.cornerClipProud);
+    const specs = [
+      {
+        file: BOTTOM_BOARD_MODEL_FILE,
+        node: BOTTOM_BOARD_NODES.cornerClips,
+        length: mm(dimensions.bottomBoard.length),
+        width: mm(dimensions.bottomBoard.width),
+        top: mm(dimensions.bottomBoard.height),
+      },
+      {
+        file: BROOD_BOX_MODEL_FILE,
+        node: BROOD_BOX_NODES.cornerClips,
+        length: boxExternalSizeMetres(dimensions.broodBox).length,
+        width: boxExternalSizeMetres(dimensions.broodBox).width,
+        top: mm(dimensions.broodBox.wallHeight),
+      },
+      {
+        file: SUPER_BOX_MODEL_FILE,
+        node: SUPER_BOX_NODES.cornerClips,
+        length: boxExternalSizeMetres(dimensions.superBox).length,
+        width: boxExternalSizeMetres(dimensions.superBox).width,
+        top: mm(dimensions.superBox.wallHeight),
+      },
+    ];
+
+    for (const { file, node, length, width, top } of specs) {
+      const clips = nodeBounds(readGlbJson(file), node);
+
+      expect(clips.min[0]).toBeCloseTo(-length / 2 - proud, 3);
+      expect(clips.max[0]).toBeCloseTo(length / 2 + proud, 3);
+      expect(clips.min[2]).toBeCloseTo(-width / 2 - proud, 3);
+      expect(clips.max[2]).toBeCloseTo(width / 2 + proud, 3);
+      expect(clips.max[1]).toBeCloseTo(top + proud, 3);
+      expect(clips.max[1] - clips.min[1]).toBeCloseTo(
+        mm(dimensions.hardware.cornerClipHeight) + proud,
+        3,
+      );
+    }
   });
 });
 

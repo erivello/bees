@@ -23,8 +23,10 @@ nido e melario e le misure dei distanziatori (SPEC §12).
 
 Sono ancora valori di partenza anche le misure del fondo antivarroa, del
 cassettino (compresa la corsa `traySlideDistance`), del predellino, del riduttore
-di porticina, delle barre dell'escludiregina, del foro del coprifavo e della
-sporgenza del tetto, tutte da confermare con l'utente (SPEC §12).
+di porticina, delle barre dell'escludiregina, del coprifavo a cassetta (altezza,
+tavola di fondo, cornice e foro del nutritore), del tetto (orlo, pieghe d'angolo
+e telaio) e della ferramenta (maniglie, incavi e clip), tutte da confermare con
+l'utente (SPEC §12).
 
 ## Materiali e texture
 
@@ -43,10 +45,14 @@ cornice dell'escludiregina usano `HiveWaxPropolis`, con cera e propoli solo
 in una fascia sottile e discontinua lungo i bordi lunghi, così le facce larghe
 (come il coprifavo) restano legno pulito. I portafavi dei telaini usano
 la stessa texture su tutto il listello, ripetuta anche attraverso la larghezza
-perché la cera resti visibile. Il tetto, le barre dell'escludiregina e i
-distanziatori dentellati sulle battute usano `HiveMetal`, con una piccola environment map applicata solo ai materiali
+perché la cera resti visibile. La lamiera del tetto, le maniglie pieghevoli del
+nido, le clip da nomadismo di fondo, casse e melario, le barre dell'escludiregina
+e i distanziatori dentellati sulle battute usano `HiveMetal`, con una piccola
+environment map applicata solo ai materiali
 metallici per avere riflessi da lamiera senza schiarire il resto della scena;
-la rete antivarroa resta un metallo scuro senza texture. Le venature
+il telaio del tetto, la cornice del coprifavo, il fondo del coprifavo e gli
+incavi del melario restano `HiveWood`. La rete antivarroa resta un metallo scuro
+senza texture. Le venature
 del legno corrono lungo il lato più lungo di ogni faccia. Nessuna texture supera
 i 512×512 e l'intera cartella `public/models/` resta intorno agli 0,5 MB.
 
@@ -66,6 +72,9 @@ documentati qui; cambiarli richiede di aggiornare codice e test insieme.
 | `BroodBox_WallRight`          | parete destra (+X)                                                |
 | `BroodBox_CastellationsFront` | distanziatore metallico dentellato sulla battuta anteriore        |
 | `BroodBox_CastellationsBack`  | distanziatore metallico dentellato sulla battuta posteriore       |
+| `BroodBox_HandleLeft`         | maniglia metallica pieghevole sul lato lungo sinistro             |
+| `BroodBox_HandleRight`        | maniglia metallica pieghevole sul lato lungo destro               |
+| `BroodBox_CornerClips`        | clip metalliche da nomadismo ai quattro angoli                    |
 
 I telaini sono **a freddo**: il portafavo corre in profondità (Z) e le alette
 poggiano sulle battute ricavate nelle pareti anteriore e posteriore. Le battute
@@ -84,14 +93,15 @@ incavo per telaino alla spaziatura di `dimensions.json`, sono nodi separati.
 
 ### `public/models/bottom-board.glb`
 
-| Nodo                   | Descrizione                                  |
-| ---------------------- | -------------------------------------------- |
-| `BottomBoard`          | radice del fondo antivarroa                  |
-| `BottomBoard_RimFront` | bordo anteriore (+Z) con apertura porticina  |
-| `BottomBoard_RimBack`  | bordo posteriore (‑Z) con fessura cassettino |
-| `BottomBoard_RimLeft`  | bordo sinistro (‑X)                          |
-| `BottomBoard_RimRight` | bordo destro (+X)                            |
-| `BottomBoard_Screen`   | rete antivarroa                              |
+| Nodo                      | Descrizione                                    |
+| ------------------------- | ---------------------------------------------- |
+| `BottomBoard`             | radice del fondo antivarroa                    |
+| `BottomBoard_RimFront`    | bordo anteriore (+Z) con apertura porticina    |
+| `BottomBoard_RimBack`     | bordo posteriore (‑Z) con fessura cassettino   |
+| `BottomBoard_RimLeft`     | bordo sinistro (‑X)                            |
+| `BottomBoard_RimRight`    | bordo destro (+X)                              |
+| `BottomBoard_Screen`      | rete antivarroa                                |
+| `BottomBoard_CornerClips` | clip metalliche da nomadismo ai quattro angoli |
 
 ### `public/models/tray.glb`
 
@@ -134,6 +144,9 @@ incavo per telaino alla spaziatura di `dimensions.json`, sono nodi separati.
 | `SuperBox_WallRight`          | parete destra (+X)                                                |
 | `SuperBox_CastellationsFront` | distanziatore metallico dentellato sulla battuta anteriore        |
 | `SuperBox_CastellationsBack`  | distanziatore metallico dentellato sulla battuta posteriore       |
+| `SuperBox_HandHoldLeft`       | incavo per la mano sul lato lungo sinistro                        |
+| `SuperBox_HandHoldRight`      | incavo per la mano sul lato lungo destro                          |
+| `SuperBox_CornerClips`        | clip metalliche da nomadismo ai quattro angoli                    |
 
 ### `public/models/super-frame.glb`
 
@@ -147,21 +160,25 @@ incavo per telaino alla spaziatura di `dimensions.json`, sono nodi separati.
 
 ### `public/models/inner-cover.glb`
 
-| Nodo               | Descrizione                 |
-| ------------------ | --------------------------- |
-| `InnerCover`       | radice del coprifavo        |
-| `InnerCover_Board` | tavola con il foro centrale |
+| Nodo               | Descrizione                                          |
+| ------------------ | ---------------------------------------------------- |
+| `InnerCover`       | radice del coprifavo a cassetta da 75 mm             |
+| `InnerCover_Rim`   | cornice in legno della cassetta                      |
+| `InnerCover_Board` | tavola di fondo con il foro rotondo per il nutritore |
 
 ### `public/models/roof.glb`
 
-| Nodo              | Descrizione                                     |
-| ----------------- | ----------------------------------------------- |
-| `Roof`            | radice del tetto in lamiera                     |
-| `Roof_Top`        | lamiera superiore                               |
-| `Roof_SkirtFront` | fascia anteriore (+Z dopo l'esportazione Y up)  |
-| `Roof_SkirtBack`  | fascia posteriore (‑Z dopo l'esportazione Y up) |
-| `Roof_SkirtLeft`  | fascia sinistra (‑X)                            |
-| `Roof_SkirtRight` | fascia destra (+X)                              |
+| Nodo               | Descrizione                                     |
+| ------------------ | ----------------------------------------------- |
+| `Roof`             | radice del tetto in lamiera                     |
+| `Roof_Top`         | lamiera superiore                               |
+| `Roof_SkirtFront`  | fascia anteriore (+Z dopo l'esportazione Y up)  |
+| `Roof_SkirtBack`   | fascia posteriore (‑Z dopo l'esportazione Y up) |
+| `Roof_SkirtLeft`   | fascia sinistra (‑X)                            |
+| `Roof_SkirtRight`  | fascia destra (+X)                              |
+| `Roof_Hem`         | orlo ripiegato all'interno sul bordo inferiore  |
+| `Roof_CornerFolds` | pieghe della lamiera ai quattro angoli          |
+| `Roof_Frame`       | telaio in legno visibile da sotto               |
 
 Il test `tests/models.test.ts` verifica che ogni GLB committato contenga i nodi
 documentati, che le misure siano in metri e che l'asse Y sia quello verticale,

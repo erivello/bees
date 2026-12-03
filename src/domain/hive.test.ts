@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { dimensions, frameBottomInBox, frameTopInBox, millimetresToMetres } from './dimensions';
+import {
+  dimensions,
+  frameBottomInBox,
+  frameTopInBox,
+  millimetresToMetres,
+  roofFrameOffset,
+} from './dimensions';
 import { hiveCentreMetres, hiveExternalSize, hiveExternalSizeMetres, hiveLayout } from './hive';
 
 const mm = millimetresToMetres;
@@ -134,19 +140,47 @@ describe('hive layout', () => {
     const broodBoxTop = bottomBoard.height + broodBox.wallHeight;
     const queenExcluderTop = broodBoxTop + queenExcluder.thickness;
     const superBoxTop = queenExcluderTop + superBox.wallHeight;
-    const innerCoverTop = superBoxTop + innerCover.thickness;
+    const innerCoverTop = superBoxTop + innerCover.height;
 
-    const roofSkirtHeight = roof.height - roof.sheetThickness;
-    const roofSheetBottom = innerCoverTop;
+    const frameOffset = roofFrameOffset(roof, innerCover);
+    const roofBottom = innerCoverTop - frameOffset;
 
     expect(layout.queenExcluder.y).toBeCloseTo(mm(broodBoxTop), 6);
     expect(layout.superBox.y).toBeCloseTo(mm(queenExcluderTop), 6);
     expect(layout.innerCover.y).toBeCloseTo(mm(superBoxTop), 6);
 
-    expect(layout.roof.y).toBeCloseTo(mm(roofSheetBottom - roofSkirtHeight), 6);
-    expect(layout.roof.y + mm(roofSkirtHeight)).toBeCloseTo(mm(roofSheetBottom), 6);
-    expect(layout.roof.y).toBeLessThan(mm(superBoxTop));
+    // The wooden frame in the roof rests on the inner cover tray...
+    expect(layout.roof.y).toBeCloseTo(mm(roofBottom), 6);
+    expect(layout.roof.y + mm(frameOffset)).toBeCloseTo(mm(innerCoverTop), 6);
+    // ...and the metal skirt reaches down to the top of the super.
+    expect(layout.roof.y).toBeCloseTo(mm(superBoxTop), 6);
+    expect(layout.roof.y).toBeGreaterThanOrEqual(mm(superBoxTop) - EPSILON);
     expect(layout.roof.y + mm(roof.height)).toBeCloseTo(mm(hiveExternalSize().height), 6);
+  });
+
+  it('seats the roof on the tray inner cover without overlapping the super or the cover', () => {
+    const layout = hiveLayout();
+    const { bottomBoard, broodBox, queenExcluder, superBox, innerCover, roof } = dimensions;
+
+    const superTop =
+      bottomBoard.height + broodBox.wallHeight + queenExcluder.thickness + superBox.wallHeight;
+    const coverTop = superTop + innerCover.height;
+    const frameOffset = roofFrameOffset(roof, innerCover);
+    const frameBottom = layout.roof.y + mm(frameOffset);
+
+    // The metal skirt stops at the super top and the wooden frame rests on
+    // the cover top: the two surfaces touch, they do not interpenetrate.
+    expect(layout.roof.y).toBeGreaterThanOrEqual(mm(superTop) - EPSILON);
+    expect(frameBottom).toBeCloseTo(mm(coverTop), 6);
+
+    // The tray sits inside the roof cavity, clear of the metal skirts.
+    const skirtThickness = mm(roof.sheetThickness);
+    expect(mm(innerCover.length) / 2 + skirtThickness).toBeLessThanOrEqual(mm(roof.length) / 2);
+    expect(mm(innerCover.width) / 2 + skirtThickness).toBeLessThanOrEqual(mm(roof.width) / 2);
+    expect(layout.innerCover.y).toBeGreaterThanOrEqual(layout.roof.y - EPSILON);
+    expect(layout.innerCover.y + mm(innerCover.height)).toBeLessThanOrEqual(
+      layout.roof.y + mm(roof.height) + EPSILON,
+    );
   });
 
   it('hangs nine super frames cold-way, centred over the brood frames', () => {
@@ -222,8 +256,9 @@ describe('hive layout', () => {
           broodBox.wallHeight +
           queenExcluder.thickness +
           superBox.wallHeight +
-          innerCover.thickness +
-          roof.sheetThickness,
+          innerCover.height +
+          roof.height -
+          roofFrameOffset(roof, innerCover),
       ),
       6,
     );
