@@ -1,8 +1,8 @@
+import { gsap } from 'gsap';
 import { Raycaster, Vector2, type Camera, type Object3D } from 'three';
 import { TRAY_NODES } from '../../domain/model-contract';
 import {
   createTrayState,
-  slideProgress,
   toggleTray,
   trayOffset,
   trayTargetProgress,
@@ -13,8 +13,8 @@ const TAP_TOLERANCE_PIXELS = 8;
 const SLIDE_DURATION_SECONDS = 0.6;
 
 export interface SlidingTray {
-  /** Advances any running slide animation. */
-  update(deltaSeconds: number): void;
+  /** Whether the tray is currently sliding in or out. */
+  readonly isAnimating: boolean;
   /** Removes the pointer listeners. */
   dispose(): void;
 }
@@ -52,8 +52,7 @@ export function createSlidingTray(
   const pointer = new Vector2();
 
   let state: TrayState = createTrayState();
-  let progress = 0;
-  let animation = { from: 0, to: 0, elapsed: 0 };
+  let slide: gsap.core.Tween | null = null;
   let pressX = 0;
   let pressY = 0;
   let pressPointerId: number | null = null;
@@ -70,12 +69,32 @@ export function createSlidingTray(
     return nearest !== undefined && isPartOf(nearest.object, tray);
   }
 
+  function slideTo(targetState: TrayState): void {
+    const offset = trayOffset(trayTargetProgress(targetState));
+
+    const tween = gsap.to(tray.position, {
+      x: closedPosition.x + offset.x,
+      y: closedPosition.y + offset.y,
+      z: closedPosition.z + offset.z,
+      duration: SLIDE_DURATION_SECONDS,
+      ease: 'sine.inOut',
+      overwrite: true,
+    });
+
+    tween.eventCallback('onComplete', () => {
+      if (slide === tween) {
+        slide = null;
+      }
+    });
+    slide = tween;
+  }
+
   function handleTap(event: PointerEvent): void {
     if (!pickTray(event)) {
       return;
     }
     state = toggleTray(state);
-    animation = { from: progress, to: trayTargetProgress(state), elapsed: 0 };
+    slideTo(state);
   }
 
   function onPointerDown(event: PointerEvent): void {
@@ -111,29 +130,8 @@ export function createSlidingTray(
   domElement.addEventListener('pointercancel', onPointerCancel);
 
   return {
-    update(deltaSeconds: number): void {
-      if (progress === animation.to) {
-        return;
-      }
-
-      animation.elapsed += deltaSeconds;
-      progress = slideProgress(
-        animation.from,
-        animation.to,
-        animation.elapsed,
-        SLIDE_DURATION_SECONDS,
-      );
-
-      const offset = trayOffset(progress);
-      tray.position.set(
-        closedPosition.x + offset.x,
-        closedPosition.y + offset.y,
-        closedPosition.z + offset.z,
-      );
-
-      if (animation.elapsed >= SLIDE_DURATION_SECONDS) {
-        progress = animation.to;
-      }
+    get isAnimating(): boolean {
+      return slide !== null;
     },
 
     dispose(): void {

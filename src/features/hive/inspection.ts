@@ -1,3 +1,4 @@
+import { gsap } from 'gsap';
 import { Raycaster, Vector2, Vector3, type Camera, type Object3D } from 'three';
 import { dimensions, millimetresToMetres } from '../../domain/dimensions';
 import {
@@ -16,17 +17,10 @@ const MOVE_DURATION_SECONDS = 0.6;
 const TAP_TOLERANCE_PIXELS = 8;
 
 export interface HiveInspection {
-  /** Advances any running open/close animation. */
-  update(deltaSeconds: number): void;
+  /** Whether a component is currently being lifted or returned. */
+  readonly isAnimating: boolean;
   /** Removes the pointer listeners. */
   dispose(): void;
-}
-
-interface Motion {
-  component: RemovableComponent;
-  from: Vector3;
-  to: Vector3;
-  elapsed: number;
 }
 
 /**
@@ -52,7 +46,7 @@ export function createHiveInspection(
   }
 
   let state = createHiveOpeningState();
-  let motion: Motion | null = null;
+  let motion: gsap.core.Timeline | null = null;
   let pressX = 0;
   let pressY = 0;
   let pressPointerId: number | null = null;
@@ -82,12 +76,38 @@ export function createHiveInspection(
   }
 
   function startMotion(component: RemovableComponent, to: Vector3): void {
-    motion = {
-      component,
-      from: hive.removable[component].position.clone(),
-      to,
-      elapsed: 0,
-    };
+    const group = hive.removable[component];
+    const from = group.position.clone();
+    const apex = new Vector3(
+      (from.x + to.x) / 2,
+      (from.y + to.y) / 2 + liftHeight,
+      (from.z + to.z) / 2,
+    );
+
+    const timeline = gsap.timeline({
+      onComplete: () => {
+        group.position.copy(to);
+        motion = null;
+      },
+    });
+
+    timeline.to(
+      group.position,
+      { x: to.x, z: to.z, duration: MOVE_DURATION_SECONDS, ease: 'sine.inOut' },
+      0,
+    );
+    timeline.to(
+      group.position,
+      { y: apex.y, duration: MOVE_DURATION_SECONDS / 2, ease: 'sine.out' },
+      0,
+    );
+    timeline.to(
+      group.position,
+      { y: to.y, duration: MOVE_DURATION_SECONDS / 2, ease: 'sine.in' },
+      MOVE_DURATION_SECONDS / 2,
+    );
+
+    motion = timeline;
   }
 
   function handleTap(event: PointerEvent): void {
@@ -149,23 +169,8 @@ export function createHiveInspection(
   domElement.addEventListener('pointercancel', onPointerCancel);
 
   return {
-    update(deltaSeconds: number): void {
-      if (!motion) {
-        return;
-      }
-
-      motion.elapsed += deltaSeconds;
-      const progress = Math.min(motion.elapsed / MOVE_DURATION_SECONDS, 1);
-      const eased = progress * progress * (3 - 2 * progress);
-      const group = hive.removable[motion.component];
-
-      group.position.lerpVectors(motion.from, motion.to, eased);
-      group.position.y += Math.sin(Math.PI * progress) * liftHeight;
-
-      if (progress >= 1) {
-        group.position.copy(motion.to);
-        motion = null;
-      }
+    get isAnimating(): boolean {
+      return motion !== null;
     },
 
     dispose(): void {
