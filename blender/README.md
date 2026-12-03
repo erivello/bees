@@ -18,8 +18,13 @@ Pitarresi "Nomadismo 10 T" (SPEC §3.2); `broodBox`, `superBox` e `frameRest`
 contengono le misure interne, la battuta (`rebateDepth`) e lo spazio ape
 (`beeSpace`). Restano valori di partenza da confermare con l'utente la
 larghezza della traversa inferiore, la scanalatura del foglio cereo, la
-profondità della battuta, lo spazio ape, il passo dei telaini di nido e melario
-e le misure dei distanziatori (SPEC §12).
+profondità orizzontale della battuta, lo spazio ape, il passo dei telaini di
+nido e melario e le misure dei distanziatori (SPEC §12).
+
+Sono ancora valori di partenza anche le misure del fondo antivarroa, del
+cassettino (compresa la corsa `traySlideDistance`), del predellino, del riduttore
+di porticina, delle barre dell'escludiregina, del foro del coprifavo e della
+sporgenza del tetto, tutte da confermare con l'utente (SPEC §12).
 
 ## Contratto dei nodi
 

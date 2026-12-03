@@ -229,13 +229,24 @@ def build_box(root_name, box, frame, rest):
     external_depth = internal_depth + 2 * wall_thickness
     half_width = external_width / 2
     half_depth = external_depth / 2
+    half_internal_width = internal_width / 2
     half_internal_depth = internal_depth / 2
     shelf_top = wall_height - bee_space - lug_thickness
+    spacing = box["frameSpacing"] * MM_TO_M
+    half_tooth = castellation_thickness / 2
 
     if rebate_depth >= wall_thickness:
         raise ValueError("The rebate must be shallower than the box wall.")
     if shelf_top <= 0 or shelf_top >= wall_height:
         raise ValueError("The frame rest must sit inside the box wall.")
+    if box["frameCount"] < 1:
+        raise ValueError("The box needs at least one frame.")
+    if box["frameCount"] * spacing > internal_width + 1e-9:
+        raise ValueError("The frames do not fit across the box width.")
+    if castellation_thickness >= spacing:
+        raise ValueError("The castellation teeth must be narrower than the frame spacing.")
+    if half_tooth >= half_internal_width:
+        raise ValueError("The castellation teeth do not fit inside the box width.")
 
     inner_front = -half_depth + wall_thickness
     inner_back = half_depth - wall_thickness
@@ -271,31 +282,51 @@ def build_box(root_name, box, frame, rest):
             ],
             wood,
         ),
-        add_box(
+        # The upper side walls reach into the rebate zone so the four top
+        # corners stay closed; below the shelf they stop at the interior.
+        add_boxes(
             f"{root_name}_WallLeft",
-            (-half_width, -half_internal_depth, 0.0),
-            (-half_width + wall_thickness, half_internal_depth, wall_height),
+            [
+                (
+                    (-half_width, -half_internal_depth, 0.0),
+                    (-half_width + wall_thickness, half_internal_depth, shelf_top),
+                ),
+                (
+                    (-half_width, front_notch_outer, shelf_top),
+                    (-half_width + wall_thickness, back_notch_outer, wall_height),
+                ),
+            ],
             wood,
         ),
-        add_box(
+        add_boxes(
             f"{root_name}_WallRight",
-            (half_width - wall_thickness, -half_internal_depth, 0.0),
-            (half_width, half_internal_depth, wall_height),
+            [
+                (
+                    (half_width - wall_thickness, -half_internal_depth, 0.0),
+                    (half_width, half_internal_depth, shelf_top),
+                ),
+                (
+                    (half_width - wall_thickness, front_notch_outer, shelf_top),
+                    (half_width, back_notch_outer, wall_height),
+                ),
+            ],
             wood,
         ),
     ]
 
     centres = frame_centres(box)
-    spacing = box["frameSpacing"] * MM_TO_M
     teeth = [centres[0] - spacing / 2]
     for index in range(len(centres) - 1):
         teeth.append((centres[index] + centres[index + 1]) / 2)
     teeth.append(centres[-1] + spacing / 2)
 
-    half_tooth = castellation_thickness / 2
     front_teeth = []
     back_teeth = []
-    for centre in teeth:
+    for raw_centre in teeth:
+        centre = max(
+            -half_internal_width + half_tooth,
+            min(half_internal_width - half_tooth, raw_centre),
+        )
         front_teeth.append(
             (
                 (centre - half_tooth, front_notch_outer, shelf_top),
@@ -308,9 +339,6 @@ def build_box(root_name, box, frame, rest):
                 (centre + half_tooth, back_notch_outer, shelf_top + castellation_height),
             )
         )
-
-    if not front_teeth:
-        raise ValueError("The box needs at least one castellation tooth.")
 
     parts.append(add_boxes(f"{root_name}_CastellationsFront", front_teeth, metal))
     parts.append(add_boxes(f"{root_name}_CastellationsBack", back_teeth, metal))

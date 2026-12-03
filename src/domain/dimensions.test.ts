@@ -111,8 +111,13 @@ describe('dimensions.json', () => {
       expect(frame.foundationGrooveDepth).toBeGreaterThan(0);
     }
 
-    for (const box of [dimensions.broodBox, dimensions.superBox]) {
-      expect(box.topBarLength).toBe(box.frameWidth + 2 * dimensions.broodFrame.lugLength);
+    const boxes = [
+      [dimensions.broodBox, dimensions.broodFrame],
+      [dimensions.superBox, dimensions.superFrame],
+    ] as const;
+
+    for (const [box, frame] of boxes) {
+      expect(box.topBarLength).toBe(box.frameWidth + 2 * frame.lugLength);
       expect(box.topBarLength).toBe(box.internalDepth + 2 * dimensions.frameRest.rebateDepth);
     }
   });
@@ -136,6 +141,12 @@ describe('dimensions.json', () => {
     }
 
     expect(frameBottomInBox(broodBox, frameRest)).toBeGreaterThanOrEqual(frameRest.beeSpace);
+
+    // The 173 mm super cannot hold a 160 mm frame plus bee space on both
+    // sides: the gap below its bottom bars is measured to the frames below,
+    // through the queen excluder (SPEC §12).
+    expect(superBox.frameHeight + 2 * frameRest.beeSpace).toBeGreaterThan(superBox.wallHeight);
+    expect(broodBox.frameHeight + 2 * frameRest.beeSpace).toBeLessThanOrEqual(broodBox.wallHeight);
   });
 
   it('keeps the tray inside the bottom board rims', () => {
@@ -179,7 +190,7 @@ describe('dimensions.json', () => {
     const superBox = dimensions.superBox;
     const centres = superFrameCentres(superBox);
 
-    expect(centres).toHaveLength(9);
+    expect(centres).toHaveLength(superBox.frameCount);
     expect(framesSpan(superBox)).toBe(superBox.frameCount * superBox.frameSpacing);
     expect(framesFit(superBox)).toBe(true);
     expect(framesTopBarsFit(superBox)).toBe(true);

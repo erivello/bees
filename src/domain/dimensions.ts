@@ -392,7 +392,7 @@ export function rebateShelfInBox(
   frame: BroodFrameDimensions,
   rest: FrameRestDimensions = dimensions.frameRest,
 ): number {
-  return box.wallHeight - rest.beeSpace - frame.lugThickness;
+  return frameTopInBox(box, rest) - frame.lugThickness;
 }
 
 /** Offsets along the box width of the centre of every frame, in millimetres. */
@@ -414,7 +414,7 @@ export function broodFramesFit(box: BroodBoxDimensions): boolean {
   return framesFit(box);
 }
 
-/** Whether the brood frame top bars fit along the internal length of the box. */
+/** Whether the brood frame top bars fit along the internal depth, lugs included. */
 export function broodFramesTopBarsFit(box: BroodBoxDimensions): boolean {
   return framesTopBarsFit(box);
 }

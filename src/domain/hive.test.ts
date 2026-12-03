@@ -46,7 +46,7 @@ describe('hive layout', () => {
     const layout = hiveLayout();
     const { broodBox, broodFrame, frameRest } = dimensions;
     const offsets = layout.frames.map((frame) => frame.x);
-    const halfFrameThickness = mm(Math.max(broodFrame.topBarDepth, broodFrame.sideBarDepth));
+    const halfFrameThickness = mm(Math.max(broodFrame.topBarDepth, broodFrame.sideBarDepth)) / 2;
 
     expect(offsets).toHaveLength(broodBox.frameCount);
 
@@ -57,7 +57,7 @@ describe('hive layout', () => {
 
     const halfInternalWidth = mm(broodBox.internalWidth) / 2;
     for (const frame of layout.frames) {
-      expect(Math.abs(frame.x) + halfFrameThickness / 2).toBeLessThanOrEqual(halfInternalWidth);
+      expect(Math.abs(frame.x) + halfFrameThickness).toBeLessThanOrEqual(halfInternalWidth);
       expect(frame.z).toBeCloseTo(0, 9);
       expect(frame.y).toBeCloseTo(
         mm(dimensions.bottomBoard.height + frameBottomInBox(broodBox, frameRest)),
@@ -154,7 +154,6 @@ describe('hive layout', () => {
     const { superBox, superFrame, queenExcluder, broodBox, frameRest } = dimensions;
     const offsets = layout.superFrames.map((frame) => frame.x);
 
-    expect(offsets).toHaveLength(9);
     expect(offsets).toHaveLength(superBox.frameCount);
 
     offsets.slice(1).forEach((offset, index) => {
