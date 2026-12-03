@@ -160,10 +160,10 @@ function modelSpecs(): ModelSpec[] {
       fileName: BROOD_FRAME_MODEL_FILE,
       nodes: Object.values(BROOD_FRAME_NODES),
       size: {
-        length: mm(broodBox.topBarLength),
-        width: mm(
+        length: mm(
           Math.max(broodFrame.topBarDepth, broodFrame.sideBarDepth, broodFrame.bottomBarDepth),
         ),
+        width: mm(broodBox.topBarLength),
         height: mm(broodBox.frameHeight),
       },
     },
@@ -221,10 +221,10 @@ function modelSpecs(): ModelSpec[] {
       fileName: SUPER_FRAME_MODEL_FILE,
       nodes: Object.values(SUPER_FRAME_NODES),
       size: {
-        length: mm(superBox.topBarLength),
-        width: mm(
+        length: mm(
           Math.max(superFrame.topBarDepth, superFrame.sideBarDepth, superFrame.bottomBarDepth),
         ),
+        width: mm(superBox.topBarLength),
         height: mm(superBox.frameHeight),
       },
     },
@@ -271,6 +271,44 @@ describe.each(modelSpecs())('public/models/$fileName', ({ fileName, nodes, size 
     expect(bounds.max[2] - bounds.min[2]).toBeCloseTo(size.width, 3);
     expect(bounds.min[1]).toBeCloseTo(0, 3);
     expect(bounds.max[0]).toBeLessThan(2);
+  });
+});
+
+describe('cold-way frames and rebates', () => {
+  it('makes the frame top bar span the box interior plus the rebates', () => {
+    const frame = readGlbJson(BROOD_FRAME_MODEL_FILE);
+    const topBar = nodeBounds(frame, BROOD_FRAME_NODES.topBar);
+
+    expect(topBar.max[0] - topBar.min[0]).toBeCloseTo(mm(dimensions.broodFrame.topBarDepth), 4);
+    expect(topBar.max[2] - topBar.min[2]).toBeCloseTo(mm(dimensions.broodBox.topBarLength), 4);
+  });
+
+  it('keeps the bottom board plus landing board footprint 580 mm deep', () => {
+    const board = boundsOf(readGlbJson(BOTTOM_BOARD_MODEL_FILE));
+    const landing = boundsOf(readGlbJson(LANDING_BOARD_MODEL_FILE));
+    const boardDepth = board.max[2] - board.min[2];
+    const landingDepth = landing.max[2] - landing.min[2];
+
+    expect(board.max[0] - board.min[0]).toBeCloseTo(mm(dimensions.bottomBoard.length), 4);
+    expect(boardDepth + landingDepth).toBeCloseTo(mm(580), 4);
+  });
+
+  it('adds castellation strips on both rebates of every box', () => {
+    const boxes = [
+      [BROOD_BOX_MODEL_FILE, BROOD_BOX_NODES],
+      [SUPER_BOX_MODEL_FILE, SUPER_BOX_NODES],
+    ] as const;
+
+    for (const [file, nodes] of boxes) {
+      const json = readGlbJson(file);
+      const front = nodeBounds(json, nodes.castellationsFront);
+      const back = nodeBounds(json, nodes.castellationsBack);
+
+      expect(front.max[0]).toBeGreaterThan(front.min[0]);
+      expect(front.max[2]).toBeGreaterThan(front.min[2]);
+      expect(back.max[0]).toBeGreaterThan(back.min[0]);
+      expect(back.max[2]).toBeGreaterThan(back.min[2]);
+    }
   });
 });
 

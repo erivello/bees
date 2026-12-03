@@ -86,7 +86,31 @@ Ogni componente è un oggetto separato che si toglie e si rimette.
 
 ### 3.2 Misure
 - Misure **reali** della Dadant-Blatt, in millimetri, raccolte in un unico file condiviso (`shared/dimensions.json`) letto sia dagli script Blender sia dal codice *(tecnica)*.
-- Valori di partenza da confermare con l'utente (vedi 12): telaino da nido 435 × 300 mm esterni (portafavo 470 mm), telaino da melario 435 × 160 mm, cella da operaia circa 5,4 mm, cella da fuco circa 6,4 mm, passo tra i telaini circa 37 mm.
+- L'arnia è una **Dadant-Blatt da 10 telaini**. Le misure esterne vengono dal disegno Pitarresi "Nomadismo 10 T" (decisione dell'utente, 2026-12-03):
+
+| Componente | Larghezza (lato porticina) | Profondità (fronte‑retro) | Altezza |
+|---|---|---|---|
+| Tetto | 485 | 550 | 100 |
+| Coprifavo | 435 | 500 | 10 |
+| Melario | 435 | 500 | 173 |
+| Nido | 435 | 500 | 345 |
+| Fondo antivarroa, predellino incluso | 435 | 580 | 50 |
+
+- Le pareti sono spesse **25 mm** su ogni lato: interno **385 largo × 450 profondo**. Il tetto sporge di 25 mm per lato. Il fondo, con il predellino, è complessivamente 80 mm più profondo delle casse (435 × 580) e la fascia frontale è occupata dal predellino, che resta un componente separato (3.1); il fondo da solo ha l'impronta delle casse. Il coprifavo e l'escludiregina hanno l'impronta delle casse (435 × 500).
+- La porticina è sul **lato corto (435)**. I telaini sono **a freddo**: il portafavo (470 mm) corre in profondità, attraversa i 450 mm interni e poggia 10 mm per lato su **battute** ricavate nelle pareti anteriore e posteriore. I 10 telaini del nido si affiancano lungo i 385 mm di larghezza; il melario ne tiene **9**, più distanziati e centrati sul nido. La spaziatura è fissata da **distanziatori metallici dentellati** sulle battute (10 incavi nel nido, 9 nel melario), parte del GLB della cassa.
+- Telaini: nido 435 × 300 mm esterni (portafavo 470 mm), melario 435 × 160 mm. Sezioni dei listelli (decisione dell'utente, 2026-12-03):
+
+| Parte | Sezione |
+|---|---|
+| Portafavo | 470 lungo, 25 largo, 20 spesso |
+| Alette | 17,5 per lato, assottigliate a 10 di spessore |
+| Montanti | 10 nel piano del telaino, **25 attraverso il favo** |
+| Traversa inferiore | 16 spessa, 25 larga |
+| Scanalatura del foglio cereo | circa 2 × 4 (non modellata) |
+| Fili | schema a W nel nido, 6 fili diritti nel melario (non modellati) |
+
+- Il telaino pende dalle **alette da 10 mm**, quindi la battuta e lo spazio ape sopra i portafavi si misurano dall'aletta. Lo spazio ape standard (circa 8–10 mm) resta sopra i portafavi e sotto le traverse inferiori: nel nido sopra la rete, nel melario sopra i telaini sottostanti, attraverso l'escludiregina. La scanalatura del foglio cereo e i fili non sono modellati in questa fase.
+- Cella da operaia circa 5,4 mm, cella da fuco circa 6,4 mm.
 
 ### 3.3 Aspetto
 Legno con venature e usura, propoli e cera sui bordi e sui portafavi, lamiera sul tetto.
@@ -226,10 +250,16 @@ Ordine pensato per vedere presto l'arnia e un telaino ispezionabile. Le fasi 1�
 ---
 
 ## 12. Punti aperti da verificare
-- **Misure Dadant-Blatt** (3.2): confermare con l'utente i valori reali delle sue arnie, compresa l'altezza del melario.
-- **Misure del fondo e dei telaini** (3.1–3.2): fondo antivarroa, cassettino, predellino, riduttore di porticina e listelli dei telaini in `shared/dimensions.json` sono valori di partenza da confermare con l'utente. Anche la corsa del cassettino (`traySlideDistance`, 400 mm) è un valore di partenza. Il cassettino si sfila dal retro attraverso una fessura nel bordo posteriore del fondo: direzione e fessura sono da confermare con l'utente.
+- **Misure Dadant-Blatt** (3.2): le misure esterne sono decise (disegno Pitarresi "Nomadismo 10 T", 2026-12-03). Restano da confermare con l'utente:
+  - larghezza della traversa inferiore (ora 25 mm);
+  - sezione della scanalatura del foglio cereo (circa 2 × 4 mm, non modellata);
+  - profondità della battuta (`rebateDepth`, ora 10 mm);
+  - spazio ape (`beeSpace`, ora 10 mm);
+  - passo dei telaini di nido (`frameSpacing`, ora 38,5 mm) e di melario (ora 42,7 mm);
+  - spessore e altezza dei denti dei distanziatori (`castellationThickness` 1 mm, `castellationHeight` 4 mm).
+- **Misure del fondo e dei telaini** (3.1–3.2): fondo antivarroa, cassettino, predellino, riduttore di porticina e listelli dei telaini in `shared/dimensions.json` sono valori di partenza da confermare con l'utente. Anche la corsa del cassettino (`traySlideDistance`, 470 mm) è un valore di partenza. Il cassettino si sfila dal retro attraverso una fessura nel bordo posteriore del fondo: direzione e fessura sono da confermare con l'utente.
 - **Misure della parte alta** (3.1–3.2): numero e spaziatura delle barre dell'escludiregina, foro del coprifavo e sporgenza del tetto in `shared/dimensions.json` sono valori di partenza da confermare con l'utente.
-- **Spazio ape e battuta dei portafavi** (3.2): decisione presa il 2026-12-02 (issue #14). I telaini sono a freddo e stanno appesi con le alette del portafavo su battute ricavate nelle pareti della cassa, con spazio ape standard (circa 8–10 mm) sotto le traverse inferiori e sopra i portafavi, come valori di partenza da confermare. Il modello e l'aggiornamento di §3 arrivano con #14; questo non blocca più l'apertura dei componenti (#7).
+- **Spazio ape e battuta dei portafavi** (3.2): decisione presa il 2026-12-02 (issue #14). I telaini sono a freddo e stanno appesi con le alette del portafavo su battute ricavate nelle pareti della cassa, con spazio ape standard sotto le traverse inferiori e sopra i portafavi. Con la cassa melario da 173 mm e il telaino da 160 mm, l'interno del melario lascia solo 13 mm totali: i 10 mm sopra il portafavo e i 3 mm sotto la traversa (lo spazio ape vero e proprio sotto il telaino del melario è quello sopra i telaini del nido, attraverso l'escludiregina). Da confermare con l'utente.
 - **Posizione dei componenti tolti dall'arnia** (6.3): `restClearance`, `restSpacing` e `liftHeight` in `shared/dimensions.json` e la disposizione in fila a terra sul lato sinistro (‑X), in ordine di ispezione, sono valori di partenza da confermare con l'utente.
 - **Marcatura della regina** (5.1): marcata di default? Con il colore dell'anno in corso?
 - **Budget di prestazioni**: FPS minimi e dispositivi di riferimento per desktop e mobile.
