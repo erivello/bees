@@ -47,8 +47,8 @@ Screened bottom board — ``public/models/bottom-board.glb``:
   - ``BottomBoard_CornerClips`` metal migratory clips at the four corners
 
 Removable tray — ``public/models/tray.glb``:
-  - ``Tray``       root node of the tray
-  - ``Tray_Base``  tray body
+  - ``Tray``       root node of the galvanised sheet-metal tray
+  - ``Tray_Base``  bent sheet body with its folded rims
 
 Landing board — ``public/models/landing-board.glb``:
   - ``LandingBoard``       root node of the landing board
@@ -1341,20 +1341,58 @@ def build_bottom_board(board, reducer, hardware, materials):
 
 
 def build_tray(board, materials):
-    material = materials["wood"]
+    """Galvanised sheet-metal tray: a base sheet with four folded-up rims.
+
+    The tray is bent from one sheet, like the roof: a flat base at the bottom
+    and four rims folded up around its edges. It keeps the outer footprint of
+    the old wooden block, so it still slides out of the back of the bottom
+    board through the rear slot without clipping.
+    """
+    material = materials["metal"]
 
     length = board["trayLength"] * MM_TO_M
     width = board["trayWidth"] * MM_TO_M
     height = board["trayHeight"] * MM_TO_M
+    sheet_thickness = board["traySheetThickness"] * MM_TO_M
+    rim_height = board["trayRimHeight"] * MM_TO_M
 
-    parts = [
-        add_box(
-            "Tray_Base",
-            (-length / 2, -width / 2, 0.0),
-            (length / 2, width / 2, height),
-            material,
-        )
+    if sheet_thickness <= 0 or sheet_thickness >= height:
+        raise ValueError("The tray sheet must be thinner than the tray.")
+    if rim_height <= 0:
+        raise ValueError("The tray rims must rise above the sheet.")
+    if abs(sheet_thickness + rim_height - height) > 1e-9:
+        raise ValueError("trayHeight must equal traySheetThickness + trayRimHeight.")
+
+    half_length = length / 2
+    half_width = width / 2
+
+    boxes = [
+        # Flat base of the folded sheet.
+        (
+            (-half_length, -half_width, 0.0),
+            (half_length, half_width, sheet_thickness),
+        ),
+        # Rims folded up along the two long sides, front and back.
+        (
+            (-half_length, -half_width, sheet_thickness),
+            (half_length, -half_width + sheet_thickness, height),
+        ),
+        (
+            (-half_length, half_width - sheet_thickness, sheet_thickness),
+            (half_length, half_width, height),
+        ),
+        # Rims folded up along the two short sides, between the long rims.
+        (
+            (-half_length, -half_width + sheet_thickness, sheet_thickness),
+            (-half_length + sheet_thickness, half_width - sheet_thickness, height),
+        ),
+        (
+            (half_length - sheet_thickness, -half_width + sheet_thickness, sheet_thickness),
+            (half_length, half_width - sheet_thickness, height),
+        ),
     ]
+
+    parts = [add_boxes("Tray_Base", boxes, material)]
 
     root = make_root("Tray")
     parent_parts(root, parts)

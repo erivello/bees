@@ -160,6 +160,15 @@ describe('dimensions.json', () => {
     expect(board.trayHeight).toBeLessThan(board.height);
   });
 
+  it('folds the tray from a sheet with rims that add up to its height', () => {
+    const board = dimensions.bottomBoard;
+
+    expect(board.traySheetThickness).toBeGreaterThan(0);
+    expect(board.traySheetThickness).toBeLessThan(board.trayHeight);
+    expect(board.trayRimHeight).toBeGreaterThan(0);
+    expect(board.traySheetThickness + board.trayRimHeight).toBeCloseTo(board.trayHeight);
+  });
+
   it('keeps the screen and tray below the entrance floor', () => {
     const board = dimensions.bottomBoard;
     const entranceFloor = board.height - dimensions.entranceReducer.height;
@@ -343,6 +352,12 @@ describe('dimensions.json', () => {
       parseDimensions({
         ...rawDimensions,
         bottomBoard: { ...rawDimensions.bottomBoard, trayLength: 0 },
+      }),
+    ).toThrow();
+    expect(() =>
+      parseDimensions({
+        ...rawDimensions,
+        bottomBoard: { ...rawDimensions.bottomBoard, traySheetThickness: 0 },
       }),
     ).toThrow();
     expect(() => {
