@@ -48,13 +48,22 @@ in `public/models/textures/<risoluzione>/`:
 | `hive-wood`         | `basecolor`, `normal`, `roughness`, `ao`              | `HiveWood`        |
 | `hive-wax-propolis` | `basecolor`, `normal`, `roughness`, `ao`              | `HiveWaxPropolis` |
 | `hive-metal`        | `basecolor`, `normal`, `roughness`, `ao`, `metalness` | `HiveMetal`       |
+| `hive-paint`        | `basecolor`, `normal`, `roughness`, `ao`              | `HivePaint`       |
 
 L'elenco condiviso è in `shared/textures.json`, letto sia dallo script Blender
 sia dal codice TypeScript. I GLB contengono solo geometria e valori PBR piatti
 di ripiego; l'app carica il set della risoluzione giusta con `KTX2Loader` e lo
 sovrappone ai materiali in base al livello di qualità attivo (ADR 0009,
 `src/core/hive-textures.ts`). Nessuna texture supera 1024×1024 e l'intera
-cartella `public/models/` resta intorno ai 2 MB.
+cartella `public/models/` resta intorno ai 2,3 MB.
+
+Le facce esterne sono verniciate di giallo (SPEC §3.3): `HivePaint` è una
+vernice satinata sopra l'abete, con la venatura appena visibile. Nelle pareti di
+nido e melario e nei bordi del fondo la vernice va solo sulle facce laterali
+rivolte all'esterno (`paint_material` di `add_boxes`); facce interne e bordi
+superiori e inferiori restano abete. Paretine e listello della tettoia, traversi
+del fondo e predellino sono verniciati per intero. Coprifavo, telaio del tetto,
+telaini e incavi per la mano restano `HiveWood`.
 
 Le facce superiori delle casse, dei bordi del fondo e del coprifavo usano
 `HiveWaxPropolis`, con cera e propoli solo in una fascia sottile e discontinua
@@ -66,9 +75,9 @@ porticina a pettine, le maniglie pieghevoli del nido, le clip da nomadismo di
 fondo, casse e melario, i fili e le traversine dell'escludiregina e i
 distanziatori dentellati sulle battute usano `HiveMetal`, con una piccola
 environment map applicata solo ai materiali metallici per avere riflessi da
-lamiera senza schiarire il resto della scena; il telaio del tetto, il listello e
-le paretine della tettoia, la cornice del coprifavo, il fondo del coprifavo e
-gli incavi del melario restano `HiveWood`. La rete antivarroa resta un metallo
+lamiera senza schiarire il resto della scena; il telaio del tetto, la cornice e il fondo del
+coprifavo e gli incavi del melario restano `HiveWood`, mentre il listello e le
+paretine della tettoia sono `HivePaint`. La rete antivarroa resta un metallo
 scuro senza texture. Le venature del legno corrono lungo il lato più lungo di
 ogni faccia.
 

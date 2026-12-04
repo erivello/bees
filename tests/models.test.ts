@@ -464,7 +464,7 @@ describe('materials', () => {
 
     const broodBox = readGlb(BROOD_BOX_MODEL_FILE).json;
     expect(nodeMaterialNames(broodBox, BROOD_BOX_NODES.canopy)).toContain('HiveMetal');
-    expect(nodeMaterialNames(broodBox, BROOD_BOX_NODES.canopyBatten)).toContain('HiveWood');
+    expect(nodeMaterialNames(broodBox, BROOD_BOX_NODES.canopyBatten)).toContain('HivePaint');
 
     const reducer = readGlb(ENTRANCE_REDUCER_MODEL_FILE).json;
     expect(nodeMaterialNames(reducer, ENTRANCE_REDUCER_NODES.left)).toContain('HiveMetal');
@@ -530,6 +530,59 @@ describe('materials', () => {
 
     const innerCover = readGlb(INNER_COVER_MODEL_FILE).json;
     expect(nodeMaterialNames(innerCover, INNER_COVER_NODES.board)).toContain('HiveWaxPropolis');
+  });
+
+  it('paints the outer faces yellow and leaves the inside bare fir (SPEC 3.3)', () => {
+    const broodBox = readGlb(BROOD_BOX_MODEL_FILE).json;
+    const superBox = readGlb(SUPER_BOX_MODEL_FILE).json;
+    const bottomBoard = readGlb(BOTTOM_BOARD_MODEL_FILE).json;
+
+    // Walls and rims: paint outside, fir inside, wax and propolis on top.
+    for (const [glb, node] of [
+      [broodBox, BROOD_BOX_NODES.wallFront],
+      [broodBox, BROOD_BOX_NODES.wallBack],
+      [broodBox, BROOD_BOX_NODES.wallLeft],
+      [broodBox, BROOD_BOX_NODES.wallRight],
+      [superBox, SUPER_BOX_NODES.wallFront],
+      [superBox, SUPER_BOX_NODES.wallBack],
+      [superBox, SUPER_BOX_NODES.wallLeft],
+      [superBox, SUPER_BOX_NODES.wallRight],
+      [bottomBoard, BOTTOM_BOARD_NODES.rimFront],
+      [bottomBoard, BOTTOM_BOARD_NODES.rimBack],
+      [bottomBoard, BOTTOM_BOARD_NODES.rimLeft],
+      [bottomBoard, BOTTOM_BOARD_NODES.rimRight],
+    ] as const) {
+      const names = nodeMaterialNames(glb, node);
+      expect(names).toContain('HivePaint');
+      expect(names).toContain('HiveWood');
+      expect(names).toContain('HiveWaxPropolis');
+    }
+
+    // Small outer parts are painted all over.
+    for (const [glb, node] of [
+      [broodBox, BROOD_BOX_NODES.porchLeft],
+      [broodBox, BROOD_BOX_NODES.porchRight],
+      [broodBox, BROOD_BOX_NODES.canopyBatten],
+      [bottomBoard, BOTTOM_BOARD_NODES.runnerLeft],
+      [bottomBoard, BOTTOM_BOARD_NODES.runnerRight],
+      [readGlb(LANDING_BOARD_MODEL_FILE).json, LANDING_BOARD_NODES.board],
+    ] as const) {
+      expect(nodeMaterialNames(glb, node)).toEqual(['HivePaint']);
+    }
+
+    // Inner cover, roof frame, frames and hand-hold liners stay bare fir.
+    for (const fileName of [
+      INNER_COVER_MODEL_FILE,
+      ROOF_MODEL_FILE,
+      BROOD_FRAME_MODEL_FILE,
+      SUPER_FRAME_MODEL_FILE,
+    ]) {
+      const glb = readGlb(fileName).json;
+      const names = (glb.materials ?? []).map((material) => material.name);
+      expect(names).not.toContain('HivePaint');
+    }
+    expect(nodeMaterialNames(superBox, SUPER_BOX_NODES.handHoldLeft)).not.toContain('HivePaint');
+    expect(nodeMaterialNames(superBox, SUPER_BOX_NODES.handHoldRight)).not.toContain('HivePaint');
   });
 });
 
@@ -871,7 +924,7 @@ describe('entrance canopy', () => {
       [BROOD_BOX_NODES.porchLeft, -external.length / 2],
       [BROOD_BOX_NODES.porchRight, external.length / 2],
     ] as const) {
-      expect(nodeMaterialNames(glb.json, node)).toContain('HiveWood');
+      expect(nodeMaterialNames(glb.json, node)).toContain('HivePaint');
       const panel = nodeBounds(glb.json, node);
       expect(Math.min(Math.abs(panel.min[0] - outer), Math.abs(panel.max[0] - outer))).toBeCloseTo(
         0,

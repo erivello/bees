@@ -124,6 +124,11 @@ Ogni componente è un oggetto separato che si toglie e si rimette.
 ### 3.3 Aspetto
 Legno con venature e usura, propoli e cera sui bordi e sui portafavi, lamiera zincata sul tetto e sulle ferramenta metalliche.
 
+**Vernice gialla all'esterno** (decisione dell'utente, 2026-12-04, foto di riferimento Casagrande: https://casagrandeapicoltura.it/wp-content/uploads/2023/11/ART-265A-G.webp):
+- Sono verniciate **solo le facce esterne** di nido, melario e fondo, più le paretine e il listello della tettoia, il predellino e i traversi del fondo.
+- Restano in **abete naturale** gli interni, i bordi superiori e inferiori delle casse (dove stanno cera e propoli), gli incavi per la mano, il coprifavo, il telaio del tetto e i telaini.
+- Finitura **come nella foto, nuova**: vernice coprente e satinata, giallo caldo (circa sRGB 235, 165, 8 nella foto), con la venatura del legno appena visibile sotto; niente usura né scrostature.
+
 ---
 
 ## 4. Colonia e favi

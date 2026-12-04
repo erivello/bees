@@ -15,6 +15,11 @@
       "name": "hive-metal",
       "materials": ["HiveMetal"],
       "maps": ["basecolor", "normal", "roughness", "ao", "metalness"]
+    },
+    {
+      "name": "hive-paint",
+      "materials": ["HivePaint"],
+      "maps": ["basecolor", "normal", "roughness", "ao"]
     }
   ]
 }

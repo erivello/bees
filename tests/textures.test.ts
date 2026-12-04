@@ -64,7 +64,7 @@ describe('baked PBR texture sets', () => {
   it('declares base colour, normal, roughness and occlusion for every material', () => {
     const materials = HIVE_TEXTURE_SETS.flatMap((set) => set.materials);
 
-    expect(materials).toEqual(['HiveWood', 'HiveWaxPropolis', 'HiveMetal']);
+    expect(materials).toEqual(['HiveWood', 'HiveWaxPropolis', 'HiveMetal', 'HivePaint']);
     expect(TEXTURE_MAP_TYPES).toEqual(['basecolor', 'normal', 'roughness', 'ao', 'metalness']);
     expect(TEXTURE_RESOLUTIONS).toEqual([1024, 512]);
 

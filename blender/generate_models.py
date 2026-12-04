@@ -140,7 +140,11 @@ TEXTURE_SET_SEEDS = {
     "hive-wood": 9,
     "hive-wax-propolis": 21,
     "hive-metal": 33,
+    "hive-paint": 45,
 }
+# Warm yellow of the painted outer faces, read from the reference photo the
+# user chose (SPEC 3.3). It is an sRGB base colour, like the other sets.
+PAINT_COLOUR = (0.92, 0.65, 0.04)
 # Basis Universal encoder used for the KTX2 step. Override with BASISU=/path.
 BASISU_ENCODER = os.environ.get("BASISU", "basisu")
 BASISU_QUALITY = "180"
@@ -435,6 +439,34 @@ def metal_relief_arrays(size, seed):
     return np.clip(height, 0.0, 1.0), roughness, occlusion, metalness
 
 
+def painted_texture_maps(size, seed):
+    """Satin yellow paint over fir: the film fills the fine grain, but the
+    growth rings still show faintly through it, as on a new painted hive."""
+    wood_height, _, _ = wood_relief_arrays(size, seed)
+    # The paint film levels the finest grain and keeps only the broad relief.
+    levelled = tileable_blur(wood_height, 2.0)
+    orange_peel = fft_noise(size, 1.5, 1.5, seed + 40)
+    sheen = fft_noise(size, 24, 24, seed + 41)
+    broad = fft_noise(size, 40, 40, seed + 42)
+
+    height = np.clip(
+        0.5 + (levelled - 0.5) * 0.45 + (orange_peel - 0.5) * 0.04, 0.0, 1.0
+    )
+    roughness = np.clip(
+        0.48 + (sheen - 0.5) * 0.08 + (orange_peel - 0.5) * 0.04, 0.38, 0.60
+    )
+    occlusion = ambient_occlusion_from_height(height, strength=2.0, floor=0.75)
+
+    shade = 1.0 + (levelled - levelled.mean()) * 0.12 + (broad - 0.5) * 0.04
+    colour = np.array(PAINT_COLOUR) * shade[..., None]
+    return {
+        "basecolor": np.clip(colour, 0.0, 1.0),
+        "normal": normal_map_from_height(height, 2.5),
+        "roughness": roughness,
+        "ao": occlusion,
+    }
+
+
 def wood_texture_maps(size, seed):
     height, roughness, occlusion = wood_relief_arrays(size, seed)
     return {
@@ -470,6 +502,7 @@ TEXTURE_SET_GENERATORS = {
     "hive-wood": wood_texture_maps,
     "hive-wax-propolis": edge_texture_maps,
     "hive-metal": metal_texture_maps,
+    "hive-paint": painted_texture_maps,
 }
 
 
@@ -665,7 +698,24 @@ LOCAL_FACES = [
 # LOCAL_FACES[1] is the top face (maximum Z), which gets the wax/propolis edge
 # material when one is supplied.
 TOP_FACE_INDEX = 1
-EDGE_MATERIAL_INDEX = 1
+
+# The four side faces of LOCAL_FACES and the outward axis and sign of each:
+# 2 is minimum Y, 3 maximum X, 4 maximum Y and 5 minimum X.
+SIDE_FACE_AXES = {2: (1, -1), 3: (0, 1), 4: (1, 1), 5: (0, -1)}
+
+
+def faces_outward(index, minimum, maximum):
+    """Whether a side face of a box looks away from the part's vertical axis.
+
+    Parts are built around X = Y = 0, so a wall's outer face looks away from
+    it and its inner face looks back towards it. Top and bottom faces never
+    count: the rims of the boxes stay bare fir (SPEC 3.3).
+    """
+    if index not in SIDE_FACE_AXES:
+        return False
+    axis, sign = SIDE_FACE_AXES[index]
+    plane = maximum[axis] if sign > 0 else minimum[axis]
+    return plane * sign > 1e-9
 
 
 def add_boxes(
@@ -676,10 +726,21 @@ def add_boxes(
     edge_uvs=False,
     edge_top_uvs=False,
     edge_u_repeat=1.0,
+    paint_material=None,
 ):
+    """One mesh of axis-aligned boxes.
+
+    ``top_material`` goes on the top faces (wax and propolis on the rims) and
+    ``paint_material`` on the side faces that look outwards (SPEC 3.3).
+    """
     vertices = []
     faces = []
     uvs = []
+    slots = [material]
+    if top_material is not None:
+        slots.append(top_material)
+    if paint_material is not None:
+        slots.append(paint_material)
     material_indices = []
 
     for minimum, maximum in boxes:
@@ -719,7 +780,13 @@ def add_boxes(
                     edge_u_repeat,
                 )
             )
-            material_indices.append(EDGE_MATERIAL_INDEX if is_edge else 0)
+            if is_edge:
+                face_material = top_material
+            elif paint_material is not None and faces_outward(index, minimum, maximum):
+                face_material = paint_material
+            else:
+                face_material = material
+            material_indices.append(slots.index(face_material))
 
     mesh = bpy.data.meshes.new(name)
     mesh.from_pydata(vertices, [], faces)
@@ -730,9 +797,9 @@ def add_boxes(
         loop.uv = uv
 
     obj = bpy.data.objects.new(name, mesh)
-    obj.data.materials.append(material)
-    if top_material is not None:
-        obj.data.materials.append(top_material)
+    for slot in slots:
+        obj.data.materials.append(slot)
+    if len(slots) > 1:
         for polygon, index in zip(mesh.polygons, material_indices):
             polygon.material_index = index
 
@@ -749,6 +816,7 @@ def add_box(
     edge_uvs=False,
     edge_top_uvs=False,
     edge_u_repeat=1.0,
+    paint_material=None,
 ):
     return add_boxes(
         name,
@@ -758,6 +826,7 @@ def add_box(
         edge_uvs=edge_uvs,
         edge_top_uvs=edge_top_uvs,
         edge_u_repeat=edge_u_repeat,
+        paint_material=paint_material,
     )
 
 
@@ -1136,6 +1205,7 @@ def create_materials():
         "wood": make_material("HiveWood", (0.85, 0.74, 0.55), 0.80),
         "edge": make_material("HiveWaxPropolis", (0.84, 0.72, 0.53), 0.70),
         "metal": make_material("HiveMetal", (0.64, 0.65, 0.67), 0.32, metallic=0.85),
+        "paint": make_material("HivePaint", PAINT_COLOUR, 0.48),
         "screen": make_material(
             "HiveScreen", (0.30, 0.31, 0.32), 0.55, metallic=0.30
         ),
@@ -1184,6 +1254,7 @@ def build_box(
     wood = materials["wood"]
     edge = materials["edge"]
     metal = materials["metal"]
+    paint = materials["paint"]
 
     internal_width = box["internalWidth"] * MM_TO_M
     internal_depth = box["internalDepth"] * MM_TO_M
@@ -1319,6 +1390,7 @@ def build_box(
             wood,
             top_material=edge,
             edge_top_uvs=True,
+            paint_material=paint,
         ),
         add_boxes(
             f"{root_name}_WallBack",
@@ -1335,6 +1407,7 @@ def build_box(
             wood,
             top_material=edge,
             edge_top_uvs=True,
+            paint_material=paint,
         ),
         # The upper side walls reach into the rebate zone so the four top
         # corners stay closed; below the shelf they stop at the interior.
@@ -1350,6 +1423,7 @@ def build_box(
             wood,
             top_material=edge,
             edge_top_uvs=True,
+            paint_material=paint,
         ),
         add_boxes(
             f"{root_name}_WallRight",
@@ -1363,6 +1437,7 @@ def build_box(
             wood,
             top_material=edge,
             edge_top_uvs=True,
+            paint_material=paint,
         ),
     ]
 
@@ -1472,7 +1547,7 @@ def build_box(
                 f"{root_name}_CanopyBatten",
                 (-half_batten, front_wall - batten_depth, batten_bottom),
                 (half_batten, front_wall, batten_top),
-                wood,
+                paint,
             )
         )
 
@@ -1501,7 +1576,7 @@ def build_box(
                         [(outer, y, z) for y, z in panel_profile]
                         + [(inner, y, z) for y, z in panel_profile]
                     ],
-                    wood,
+                    paint,
                 )
             )
 
@@ -1634,6 +1709,7 @@ def build_bottom_board(board, reducer, landing, hardware, materials):
     edge = materials["edge"]
     metal = materials["metal"]
     screen = materials["screen"]
+    paint = materials["paint"]
 
     length = board["length"] * MM_TO_M
     width = board["width"] * MM_TO_M
@@ -1694,6 +1770,7 @@ def build_bottom_board(board, reducer, landing, hardware, materials):
             wood,
             top_material=edge,
             edge_top_uvs=True,
+            paint_material=paint,
         ),
         add_boxes(
             "BottomBoard_RimBack",
@@ -1714,6 +1791,7 @@ def build_bottom_board(board, reducer, landing, hardware, materials):
             wood,
             top_material=edge,
             edge_top_uvs=True,
+            paint_material=paint,
         ),
         add_box(
             "BottomBoard_RimLeft",
@@ -1722,6 +1800,7 @@ def build_bottom_board(board, reducer, landing, hardware, materials):
             wood,
             top_material=edge,
             edge_top_uvs=True,
+            paint_material=paint,
         ),
         add_box(
             "BottomBoard_RimRight",
@@ -1730,6 +1809,7 @@ def build_bottom_board(board, reducer, landing, hardware, materials):
             wood,
             top_material=edge,
             edge_top_uvs=True,
+            paint_material=paint,
         ),
         add_box(
             "BottomBoard_Screen",
@@ -1759,7 +1839,7 @@ def build_bottom_board(board, reducer, landing, hardware, materials):
             f"BottomBoard_Runner{side}",
             (x_min, runner_front, -runner_height),
             (x_min + runner_width, half_width, 0.0),
-            wood,
+            paint,
         )
         for side, x_min in (
             ("Left", -half_length),
@@ -1832,7 +1912,7 @@ def build_tray(board, materials):
 
 
 def build_landing_board(landing, materials):
-    material = materials["wood"]
+    material = materials["paint"]
 
     length = landing["length"] * MM_TO_M
     depth = landing["depth"] * MM_TO_M
