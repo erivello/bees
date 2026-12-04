@@ -13,12 +13,23 @@ import {
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { PMREMGenerator, type WebGPURenderer } from 'three/webgpu';
 
+/** The daylight environment plus the sun that quality tiers turn on and off. */
+export interface DaylightEnvironment {
+  /** Small PMREM environment for the metal materials only. */
+  environment: Texture;
+  /** The shadow-casting directional light. */
+  sun: DirectionalLight;
+}
+
 /**
  * Daylight sky, sun and a grassy ground plane for the apiary scene. Returns a
  * small PMREM environment for the metal materials only, so the rest of the
  * scene keeps the plain daylight brightness.
  */
-export function createDaylightEnvironment(scene: Scene, renderer: WebGPURenderer): Texture {
+export function createDaylightEnvironment(
+  scene: Scene,
+  renderer: WebGPURenderer,
+): DaylightEnvironment {
   const skyColor = new Color(0xbcd7ea);
   scene.background = skyColor;
   scene.fog = new Fog(skyColor, 10, 40);
@@ -49,7 +60,7 @@ export function createDaylightEnvironment(scene: Scene, renderer: WebGPURenderer
   const environment = pmrem.fromScene(room, 0.04).texture;
   room.dispose();
   pmrem.dispose();
-  return environment;
+  return { environment, sun };
 }
 
 /** Reflects the metal environment only on the GLB's sheet-metal materials. */

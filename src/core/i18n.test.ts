@@ -7,6 +7,10 @@ describe('i18n', () => {
     expect(t('scene.loading')).not.toBe('');
     expect(t('scene.hint')).not.toBe('');
     expect(t('scene.error')).not.toBe('');
+    expect(t('settings.title')).not.toBe('');
+    expect(t('settings.quality')).not.toBe('');
+    expect(t('settings.qualityHigh')).toBe('Alta');
+    expect(t('settings.qualityMinimum')).toBe('Minima');
   });
 
   it('fails loudly when a translation key is missing', () => {

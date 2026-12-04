@@ -2,10 +2,13 @@ import { PerspectiveCamera, Scene } from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { t } from './i18n';
 import { startLoop } from './loop';
+import { applyQualityTier } from './quality';
+import { getBrowserStorage, loadQualityTier, saveQualityTier } from './quality-store';
 import { createRenderScheduler } from './render-scheduler';
 import { backendLabel, createRenderer, type RendererBackend } from './renderer';
 import { applyMetalEnvironment, createDaylightEnvironment } from '../features/environment/daylight';
 import { hiveCentreMetres, hiveExternalSizeMetres } from '../domain/hive';
+import { chooseQualityTier, type QualityCapability, type QualityTier } from '../domain/quality';
 import { loadHive } from '../features/hive/hive';
 import { createHiveInspection, type HiveInspection } from '../features/hive/inspection';
 import { createSlidingTray, type SlidingTray } from '../features/hive/sliding-tray';
@@ -16,13 +19,31 @@ import type { Overlay } from '../features/ui/overlay';
 export interface AppHandle {
   readonly inspection: HiveInspection | null;
   readonly slidingTray: SlidingTray | null;
+  /** The active quality tier, remembered between visits. */
+  readonly qualityTier: QualityTier;
   /** Requests a frame after a change the loop cannot see, such as settings. */
   requestRender(): void;
+  /** Switches quality without reloading and remembers the choice. */
+  setQualityTier(tier: QualityTier): void;
+}
+
+interface NavigatorWithDeviceMemory extends Navigator {
+  readonly deviceMemory?: number;
 }
 
 function reportBackend(canvas: HTMLCanvasElement, backend: RendererBackend): void {
   canvas.dataset.rendererBackend = backend;
   console.info(`[bees] Active renderer backend: ${backendLabel(backend)}`);
+}
+
+/** The device facts the automatic tier choice is based on, from the browser. */
+function readCapability(backend: RendererBackend): QualityCapability {
+  const navigatorWithMemory = navigator as NavigatorWithDeviceMemory;
+  return {
+    backend,
+    deviceMemoryGb: navigatorWithMemory.deviceMemory,
+    hardwareConcurrency: navigatorWithMemory.hardwareConcurrency,
+  };
 }
 
 export async function createApp(
@@ -33,8 +54,14 @@ export async function createApp(
   const { renderer, backend } = await createRenderer(canvas);
   reportBackend(canvas, backend);
 
+  // A remembered choice wins; otherwise pick from the device's capability.
+  // The WebGL 2 fallback thus starts at Minimum on a first visit (R1.b).
+  const storage = getBrowserStorage();
+  let qualityTier = loadQualityTier(storage) ?? chooseQualityTier(readCapability(backend));
+
   const scene = new Scene();
-  const environment = createDaylightEnvironment(scene, renderer);
+  const { environment: metalEnvironment, sun } = createDaylightEnvironment(scene, renderer);
+  applyQualityTier(renderer, sun, qualityTier);
 
   const size = hiveExternalSizeMetres();
   const centre = hiveCentreMetres();
@@ -77,7 +104,7 @@ export async function createApp(
 
   try {
     const hive = await loadHive();
-    applyMetalEnvironment(hive.root, environment);
+    applyMetalEnvironment(hive.root, metalEnvironment);
     scene.add(hive.root);
     inspection = createHiveInspection(hive, camera, renderer.domElement);
     slidingTray = createSlidingTray(hive.root, camera, renderer.domElement);
@@ -129,7 +156,20 @@ export async function createApp(
   return {
     inspection,
     slidingTray,
+    get qualityTier(): QualityTier {
+      return qualityTier;
+    },
     requestRender(): void {
+      scheduler.invalidate();
+    },
+    setQualityTier(tier: QualityTier): void {
+      const changed = tier !== qualityTier;
+      qualityTier = tier;
+      if (changed) {
+        applyQualityTier(renderer, sun, tier);
+      }
+      saveQualityTier(storage, tier);
+      // Settings changes have no ongoing state, so ask for one frame.
       scheduler.invalidate();
     },
   };
