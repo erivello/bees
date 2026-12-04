@@ -111,6 +111,18 @@ describe('baked PBR texture sets', () => {
     }
   });
 
+  it('keeps the transcoder in step with the installed Three.js', () => {
+    // A Three.js upgrade can change the transcoder KTX2Loader expects: copy the
+    // new files from node_modules/three/examples/jsm/libs/basis/ when this fails.
+    for (const file of ['basis_transcoder.js', 'basis_transcoder.wasm']) {
+      const shipped = readFileSync(resolve(process.cwd(), 'public/basis', file));
+      const upstream = readFileSync(
+        resolve(process.cwd(), 'node_modules/three/examples/jsm/libs/basis', file),
+      );
+      expect(shipped.equals(upstream)).toBe(true);
+    }
+  });
+
   it('keeps the whole texture set within the GPU memory budget', () => {
     const total = TEXTURE_RESOLUTIONS.reduce(
       (sum, resolution) =>

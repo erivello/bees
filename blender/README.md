@@ -80,6 +80,10 @@ La codifica richiede **Basis Universal**, non installato di default:
 brew install basis_universal   # fornisce il comando `basisu`
 ```
 
+I KTX2 committati sono stati codificati con `basisu` **v2.50.0**: una versione
+diversa può produrre byte diversi, quindi per rigenerare file identici usa la
+stessa versione (`basisu -version`).
+
 `npm run models` cerca `basisu` nel `PATH` (oppure usa `BASISU=/percorso/basisu`)
 e si ferma con un errore chiaro se manca. Per rigenerare:
 

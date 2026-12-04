@@ -26,6 +26,13 @@ function isTextureMapType(value: string): value is TextureMapType {
   return (TEXTURE_MAP_TYPES as readonly string[]).includes(value);
 }
 
+const manifestResolutions = manifest.resolutions.join(',');
+if (manifestResolutions !== TEXTURE_RESOLUTIONS.join(',')) {
+  throw new Error(
+    `shared/textures.json resolutions ${manifestResolutions} do not match ${TEXTURE_RESOLUTIONS.join(',')}.`,
+  );
+}
+
 /** Whether a value is one of the baked resolutions. */
 export function isTextureResolution(value: number): value is TextureResolution {
   return (TEXTURE_RESOLUTIONS as readonly number[]).includes(value);
