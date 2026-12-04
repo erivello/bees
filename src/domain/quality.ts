@@ -23,6 +23,8 @@ export type AntialiasingQuality = 'none' | 'fxaa' | 'temporal';
 export interface QualitySettings {
   /** Shadow map quality: soft, simple or none. */
   readonly shadows: ShadowQuality;
+  /** Shadow map side in pixels, over the area fitted to the hive. */
+  readonly shadowMapSize: 1024 | 2048;
   /** Antialiasing technique applied after the scene pass. */
   readonly antialiasing: AntialiasingQuality;
   /** Whether screen-space ground-truth ambient occlusion runs. */
@@ -42,11 +44,14 @@ export interface QualitySettings {
  * antialiasing, depth of field and bloom; Medium gets soft shadows and spatial
  * antialiasing (FXAA); Low and Minimum keep simple or no shadows and no
  * post-processing. Only High is temporal, so only it asks the loop for extra
- * settling frames.
+ * settling frames. High also gets the larger shadow map; the others share
+ * 1024, which over the area fitted to the hive is still a few millimetres a
+ * pixel.
  */
 export const QUALITY_SETTINGS: Record<QualityTier, QualitySettings> = {
   high: {
     shadows: 'soft',
+    shadowMapSize: 2048,
     antialiasing: 'temporal',
     ambientOcclusion: true,
     depthOfField: true,
@@ -56,6 +61,7 @@ export const QUALITY_SETTINGS: Record<QualityTier, QualitySettings> = {
   },
   medium: {
     shadows: 'soft',
+    shadowMapSize: 1024,
     antialiasing: 'fxaa',
     ambientOcclusion: false,
     depthOfField: false,
@@ -65,6 +71,7 @@ export const QUALITY_SETTINGS: Record<QualityTier, QualitySettings> = {
   },
   low: {
     shadows: 'simple',
+    shadowMapSize: 1024,
     antialiasing: 'none',
     ambientOcclusion: false,
     depthOfField: false,
@@ -74,6 +81,7 @@ export const QUALITY_SETTINGS: Record<QualityTier, QualitySettings> = {
   },
   minimum: {
     shadows: 'none',
+    shadowMapSize: 1024,
     antialiasing: 'none',
     ambientOcclusion: false,
     depthOfField: false,

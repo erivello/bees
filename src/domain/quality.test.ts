@@ -71,6 +71,14 @@ describe('quality tier table', () => {
   });
 });
 
+describe('shadow map size', () => {
+  it('gives High the largest shadow map and never shrinks it down the tiers', () => {
+    const sizes = QUALITY_TIERS.map((tier) => qualitySettings(tier).shadowMapSize);
+    expect(sizes[0]).toBe(2048);
+    expect([...sizes].sort((a, b) => b - a)).toEqual(sizes);
+  });
+});
+
 describe('parsing a remembered tier', () => {
   it('accepts the known tiers', () => {
     expect(parseQualityTier('high')).toBe('high');

@@ -31,6 +31,8 @@ export function applyQualityTier(
   renderer.shadowMap.type = settings.shadows === 'soft' ? PCFShadowMap : BasicShadowMap;
   sun.castShadow = castShadows;
   sun.shadow.radius = settings.shadows === 'soft' ? SOFT_SHADOW_RADIUS : SIMPLE_SHADOW_RADIUS;
+  // The shadow node resizes its map to mapSize on the next shadow pass.
+  sun.shadow.mapSize.set(settings.shadowMapSize, settings.shadowMapSize);
 
   const renderScale = settings.renderScale;
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, MAX_PIXEL_RATIO) * renderScale);

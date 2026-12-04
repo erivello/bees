@@ -6,7 +6,12 @@ import { applyQualityTier } from './quality';
 import { getBrowserStorage, loadQualityTier, saveQualityTier } from './quality-store';
 import { createRenderScheduler } from './render-scheduler';
 import { backendLabel, createRenderer, type RendererBackend } from './renderer';
-import { applyMetalEnvironment, createDaylightEnvironment } from '../features/environment/daylight';
+import {
+  applyMetalEnvironment,
+  createDaylightEnvironment,
+  fitSunShadow,
+} from '../features/environment/daylight';
+import { shadowCastersBoundsMetres } from '../domain/shadow';
 import { createQualityEffects } from '../features/environment/quality-effects';
 import { hiveCentreMetres, hiveExternalSizeMetres } from '../domain/hive';
 import { chooseQualityTier, type QualityCapability, type QualityTier } from '../domain/quality';
@@ -62,6 +67,7 @@ export async function createApp(
 
   const scene = new Scene();
   const { environment: metalEnvironment, sun } = createDaylightEnvironment(scene, renderer);
+  fitSunShadow(sun, shadowCastersBoundsMetres());
   applyQualityTier(renderer, sun, qualityTier);
 
   const size = hiveExternalSizeMetres();
