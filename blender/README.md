@@ -22,7 +22,7 @@ profondità orizzontale della battuta, lo spazio ape, il passo dei telaini di
 nido e melario e le misure dei distanziatori (SPEC §12).
 
 Sono ancora valori di partenza anche le misure del fondo antivarroa, del
-cassettino (compresa la corsa `traySlideDistance`), del predellino, del riduttore
+cassettino (compresa la corsa `traySlideDistance`), dei traversi sotto il fondo, del predellino, del riduttore
 di porticina (larghezza, altezza, spessore e passo delle fessure a pettine),
 della tettoia sopra la porticina (sporgenza, inclinazione, altezza di fissaggio,
 lamiera, risvolto, gocciolatoio, ali laterali, paretine in legno e sezione del
@@ -102,15 +102,17 @@ incavo per telaino alla spaziatura di `dimensions.json`, sono nodi separati.
 
 ### `public/models/bottom-board.glb`
 
-| Nodo                      | Descrizione                                    |
-| ------------------------- | ---------------------------------------------- |
-| `BottomBoard`             | radice del fondo antivarroa                    |
-| `BottomBoard_RimFront`    | bordo anteriore (+Z) con apertura porticina    |
-| `BottomBoard_RimBack`     | bordo posteriore (‑Z) con fessura cassettino   |
-| `BottomBoard_RimLeft`     | bordo sinistro (‑X)                            |
-| `BottomBoard_RimRight`    | bordo destro (+X)                              |
-| `BottomBoard_Screen`      | rete antivarroa                                |
-| `BottomBoard_CornerClips` | clip metalliche da nomadismo ai quattro angoli |
+| Nodo                      | Descrizione                                               |
+| ------------------------- | --------------------------------------------------------- |
+| `BottomBoard`             | radice del fondo antivarroa                               |
+| `BottomBoard_RimFront`    | bordo anteriore (+Z) con apertura porticina               |
+| `BottomBoard_RimBack`     | bordo posteriore (‑Z) con fessura cassettino              |
+| `BottomBoard_RimLeft`     | bordo sinistro (‑X)                                       |
+| `BottomBoard_RimRight`    | bordo destro (+X)                                         |
+| `BottomBoard_Screen`      | rete antivarroa                                           |
+| `BottomBoard_CornerClips` | clip metalliche da nomadismo ai quattro angoli            |
+| `BottomBoard_RunnerLeft`  | traverso in legno sotto il lato sinistro, solleva l'arnia |
+| `BottomBoard_RunnerRight` | traverso in legno sotto il lato destro                    |
 
 ### `public/models/tray.glb`
 

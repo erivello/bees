@@ -67,7 +67,11 @@ describe('hive layout', () => {
       expect(Math.abs(frame.x) + halfFrameThickness).toBeLessThanOrEqual(halfInternalWidth);
       expect(frame.z).toBeCloseTo(0, 9);
       expect(frame.y).toBeCloseTo(
-        mm(dimensions.bottomBoard.height + frameBottomInBox(broodBox, frameRest)),
+        mm(
+          dimensions.bottomBoard.runnerHeight +
+            dimensions.bottomBoard.height +
+            frameBottomInBox(broodBox, frameRest),
+        ),
         6,
       );
     }
@@ -77,11 +81,15 @@ describe('hive layout', () => {
     const layout = hiveLayout();
     const { bottomBoard, broodBox, frameRest, entranceReducer } = dimensions;
 
-    const boxBottom = mm(bottomBoard.height);
-    const boxTop = mm(bottomBoard.height + broodBox.wallHeight);
-    const frameTop = mm(bottomBoard.height + frameTopInBox(broodBox, frameRest));
-    const frameBottom = mm(bottomBoard.height + frameBottomInBox(broodBox, frameRest));
-    const screenTop = mm(bottomBoard.height - entranceReducer.height);
+    const boxBottom = mm(bottomBoard.runnerHeight + bottomBoard.height);
+    const boxTop = mm(bottomBoard.runnerHeight + bottomBoard.height + broodBox.wallHeight);
+    const frameTop = mm(
+      bottomBoard.runnerHeight + bottomBoard.height + frameTopInBox(broodBox, frameRest),
+    );
+    const frameBottom = mm(
+      bottomBoard.runnerHeight + bottomBoard.height + frameBottomInBox(broodBox, frameRest),
+    );
+    const screenTop = mm(bottomBoard.runnerHeight + bottomBoard.height - entranceReducer.height);
 
     expect(boxTop - frameTop).toBeCloseTo(mm(frameRest.beeSpace), 6);
     expect(frameBottom - screenTop).toBeGreaterThanOrEqual(mm(frameRest.beeSpace));
@@ -108,8 +116,8 @@ describe('hive layout', () => {
     const entranceGap = {
       minX: -mm(entranceReducer.width / 2),
       maxX: mm(entranceReducer.width / 2),
-      minY: mm(bottomBoard.height - entranceReducer.height),
-      maxY: mm(bottomBoard.height),
+      minY: mm(bottomBoard.runnerHeight + bottomBoard.height - entranceReducer.height),
+      maxY: mm(bottomBoard.runnerHeight + bottomBoard.height),
       minZ: mm(bottomBoard.width / 2 - bottomBoard.rimWidth),
       maxZ: mm(bottomBoard.width / 2),
     };
@@ -125,11 +133,16 @@ describe('hive layout', () => {
     expect(landing.maxY).toBeLessThanOrEqual(entranceGap.minY + EPSILON);
     expect(landing.maxY).toBeCloseTo(entranceGap.minY, 6);
     expect(layout.landingBoard.y).toBeCloseTo(
-      mm(bottomBoard.height - entranceReducer.height - landingBoard.thickness),
+      mm(
+        bottomBoard.runnerHeight +
+          bottomBoard.height -
+          entranceReducer.height -
+          landingBoard.thickness,
+      ),
       6,
     );
     expect(layout.entranceReducer.y).toBeCloseTo(
-      mm(bottomBoard.height - entranceReducer.height),
+      mm(bottomBoard.runnerHeight + bottomBoard.height - entranceReducer.height),
       6,
     );
   });
@@ -138,7 +151,7 @@ describe('hive layout', () => {
     const layout = hiveLayout();
     const { bottomBoard, broodBox, queenExcluder, superBox, innerCover, roof } = dimensions;
 
-    const broodBoxTop = bottomBoard.height + broodBox.wallHeight;
+    const broodBoxTop = bottomBoard.runnerHeight + bottomBoard.height + broodBox.wallHeight;
     const queenExcluderTop = broodBoxTop + queenExcluder.thickness;
     const superBoxTop = queenExcluderTop + superBox.wallHeight;
     const innerCoverTop = superBoxTop + innerCover.height;
@@ -164,7 +177,11 @@ describe('hive layout', () => {
     const { bottomBoard, broodBox, queenExcluder, superBox, innerCover, roof } = dimensions;
 
     const superTop =
-      bottomBoard.height + broodBox.wallHeight + queenExcluder.thickness + superBox.wallHeight;
+      bottomBoard.runnerHeight +
+      bottomBoard.height +
+      broodBox.wallHeight +
+      queenExcluder.thickness +
+      superBox.wallHeight;
     const coverTop = superTop + innerCover.height;
     const frameOffset = roofFrameOffset(roof, innerCover);
     const frameBottom = layout.roof.y + mm(frameOffset);
@@ -202,9 +219,14 @@ describe('hive layout', () => {
       broodBox.wallHeight +
         queenExcluder.thickness +
         frameBottomInBox(superBox, frameRest) +
+        dimensions.bottomBoard.runnerHeight +
         dimensions.bottomBoard.height,
     );
-    const broodFrameTop = mm(dimensions.bottomBoard.height + frameTopInBox(broodBox, frameRest));
+    const broodFrameTop = mm(
+      dimensions.bottomBoard.runnerHeight +
+        dimensions.bottomBoard.height +
+        frameTopInBox(broodBox, frameRest),
+    );
 
     for (const position of layout.superFrames) {
       expect(position.y).toBeCloseTo(superFrameBottom, 6);
@@ -223,10 +245,15 @@ describe('hive layout', () => {
     const { bottomBoard, broodBox, queenExcluder, superBox, frameRest } = dimensions;
 
     const superBoxTop = mm(
-      bottomBoard.height + broodBox.wallHeight + queenExcluder.thickness + superBox.wallHeight,
+      bottomBoard.runnerHeight +
+        bottomBoard.height +
+        broodBox.wallHeight +
+        queenExcluder.thickness +
+        superBox.wallHeight,
     );
     const superFrameTop = mm(
-      bottomBoard.height +
+      bottomBoard.runnerHeight +
+        bottomBoard.height +
         broodBox.wallHeight +
         queenExcluder.thickness +
         frameTopInBox(superBox, frameRest),
@@ -234,7 +261,12 @@ describe('hive layout', () => {
 
     expect(superBoxTop - superFrameTop).toBeCloseTo(mm(frameRest.beeSpace), 6);
     expect(layout.superBox.y).toBeCloseTo(
-      mm(bottomBoard.height + broodBox.wallHeight + queenExcluder.thickness),
+      mm(
+        bottomBoard.runnerHeight +
+          bottomBoard.height +
+          broodBox.wallHeight +
+          queenExcluder.thickness,
+      ),
       6,
     );
   });
@@ -290,7 +322,8 @@ describe('hive layout', () => {
     expect(metres.length).toBeCloseTo(mm(roof.length), 6);
     expect(metres.height).toBeCloseTo(
       mm(
-        bottomBoard.height +
+        bottomBoard.runnerHeight +
+          bottomBoard.height +
           broodBox.wallHeight +
           queenExcluder.thickness +
           superBox.wallHeight +

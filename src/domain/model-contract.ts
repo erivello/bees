@@ -44,6 +44,8 @@ export const BOTTOM_BOARD_NODES = {
   rimRight: 'BottomBoard_RimRight',
   screen: 'BottomBoard_Screen',
   cornerClips: 'BottomBoard_CornerClips',
+  runnerLeft: 'BottomBoard_RunnerLeft',
+  runnerRight: 'BottomBoard_RunnerRight',
 } as const;
 
 export const TRAY_NODES = {

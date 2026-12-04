@@ -114,6 +114,8 @@ interface ModelSpec {
   fileName: string;
   nodes: readonly string[];
   size: Size3;
+  /** Lowest point of the model, when parts hang below its base (default 0). */
+  minY?: number;
 }
 
 const mm = millimetresToMetres;
@@ -329,8 +331,10 @@ function modelSpecs(): ModelSpec[] {
         // the stacking footprint from dimensions.json.
         length: mm(entranceCanopyWidth(entranceCanopy, broodBox)),
         width: broodBoxModel.width + mm(entranceCanopy.projection),
-        height: broodBoxModel.height,
+        // The porch side panels reach down to the base of the bottom board.
+        height: broodBoxModel.height + mm(bottomBoard.height),
       },
+      minY: -mm(bottomBoard.height),
     },
     {
       fileName: BROOD_FRAME_MODEL_FILE,
@@ -346,11 +350,14 @@ function modelSpecs(): ModelSpec[] {
     {
       fileName: BOTTOM_BOARD_MODEL_FILE,
       nodes: Object.values(BOTTOM_BOARD_NODES),
+      // The runners hang below the board's base and run forward under the
+      // landing board.
       size: {
         length: mm(bottomBoard.length),
-        width: mm(bottomBoard.width),
-        height: mm(bottomBoard.height),
+        width: mm(bottomBoard.width + landingBoard.depth),
+        height: mm(bottomBoard.height + bottomBoard.runnerHeight),
       },
+      minY: -mm(bottomBoard.runnerHeight),
     },
     {
       fileName: TRAY_MODEL_FILE,
@@ -425,7 +432,7 @@ function modelSpecs(): ModelSpec[] {
   ];
 }
 
-describe.each(modelSpecs())('public/models/$fileName', ({ fileName, nodes, size }) => {
+describe.each(modelSpecs())('public/models/$fileName', ({ fileName, nodes, size, minY }) => {
   const model = readGlb(fileName);
   const glb = model.json;
 
@@ -478,7 +485,7 @@ describe.each(modelSpecs())('public/models/$fileName', ({ fileName, nodes, size 
     expect(bounds.max[0] - bounds.min[0]).toBeCloseTo(size.length, 3);
     expect(bounds.max[1] - bounds.min[1]).toBeCloseTo(size.height, 3);
     expect(bounds.max[2] - bounds.min[2]).toBeCloseTo(size.width, 3);
-    expect(bounds.min[1]).toBeCloseTo(0, 3);
+    expect(bounds.min[1]).toBeCloseTo(minY ?? 0, 3);
     expect(bounds.max[0]).toBeLessThan(2);
   });
 });
@@ -654,9 +661,12 @@ describe('cold-way frames and rebates', () => {
   });
 
   it('keeps the bottom board plus landing board footprint as deep as the table', () => {
-    const board = boundsOf(readGlbJson(BOTTOM_BOARD_MODEL_FILE));
+    const boardJson = readGlbJson(BOTTOM_BOARD_MODEL_FILE);
+    const board = boundsOf(boardJson);
+    const rimFront = nodeBounds(boardJson, BOTTOM_BOARD_NODES.rimFront);
+    const rimBack = nodeBounds(boardJson, BOTTOM_BOARD_NODES.rimBack);
     const landing = boundsOf(readGlbJson(LANDING_BOARD_MODEL_FILE));
-    const boardDepth = board.max[2] - board.min[2];
+    const boardDepth = rimFront.max[2] - rimBack.min[2];
     const landingDepth = landing.max[2] - landing.min[2];
     const clipProud = mm(dimensions.hardware.cornerClipProud);
     const expectedDepth = dimensions.bottomBoard.width + dimensions.landingBoard.depth;
@@ -665,7 +675,17 @@ describe('cold-way frames and rebates', () => {
       mm(dimensions.bottomBoard.length) + 2 * clipProud,
       4,
     );
-    expect(boardDepth + landingDepth).toBeCloseTo(mm(expectedDepth) + 2 * clipProud, 4);
+    expect(boardDepth + landingDepth).toBeCloseTo(mm(expectedDepth), 4);
+
+    // The runners under the board span the same depth, landing board included.
+    for (const node of [BOTTOM_BOARD_NODES.runnerLeft, BOTTOM_BOARD_NODES.runnerRight]) {
+      const runner = nodeBounds(boardJson, node);
+      expect(runner.max[2] - runner.min[2]).toBeCloseTo(mm(expectedDepth), 4);
+      expect(runner.min[2]).toBeCloseTo(rimBack.min[2], 4);
+      expect(runner.max[1]).toBeCloseTo(0, 4);
+      expect(runner.min[1]).toBeCloseTo(-mm(dimensions.bottomBoard.runnerHeight), 4);
+      expect(runner.max[0] - runner.min[0]).toBeCloseTo(mm(dimensions.bottomBoard.runnerWidth), 4);
+    }
   });
 
   it('gives each box the right number of castellation teeth and spacing', () => {
@@ -923,10 +943,12 @@ describe('entrance canopy', () => {
       expect(panel.max[0] - panel.min[0]).toBeCloseTo(thickness, 4);
       expect(panel.min[2]).toBeCloseTo(wall, 4);
       expect(panel.max[2]).toBeCloseTo(wall + depth, 4);
-      // From the box bottom up to the underside of the sheet at the wall.
-      expect(panel.min[1]).toBeCloseTo(0, 4);
+      // From the base of the bottom board up to the underside of the sheet
+      // at the wall, flush at the front with the landing board.
+      expect(panel.min[1]).toBeCloseTo(-mm(dimensions.bottomBoard.height), 4);
       expect(panel.max[1]).toBeCloseTo(mm(entranceCanopy.mountHeight), 4);
       expect(panel.max[1] - depth * Math.tan(slope)).toBeGreaterThan(0);
+      expect(depth).toBeCloseTo(mm(dimensions.landingBoard.depth), 6);
     }
   });
 

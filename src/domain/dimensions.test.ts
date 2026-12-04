@@ -203,6 +203,11 @@ describe('dimensions.json', () => {
     // The porch side panels sit under the canopy, inside the box width.
     expect(canopy.sidePanelDepth).toBeLessThanOrEqual(canopy.projection);
     expect(2 * canopy.sidePanelThickness).toBeLessThan(boxExternalSize(dimensions.broodBox).length);
+    // The landing board fits between the porch side panels, flush at the front.
+    expect(dimensions.landingBoard.length).toBeLessThanOrEqual(
+      boxExternalSize(dimensions.broodBox).length - 2 * canopy.sidePanelThickness,
+    );
+    expect(canopy.sidePanelDepth).toBe(dimensions.landingBoard.depth);
     expect(canopy.battenHeight).toBeGreaterThan(0);
     expect(canopy.battenDepth).toBeLessThan(canopy.projection);
     // Fixed high on the front wall: the flange stays below the corner clips

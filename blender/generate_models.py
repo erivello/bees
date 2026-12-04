@@ -29,7 +29,8 @@ Brood box — ``public/models/brood-box.glb``:
   - ``BroodBox_CornerClips``    metal migratory clips at the four corners
   - ``BroodBox_Canopy``         bent galvanised sheet high on the front wall
   - ``BroodBox_CanopyBatten``   wooden batten under the canopy, on the front wall
-  - ``BroodBox_PorchLeft``      wooden porch side panel under the canopy (-X)
+  - ``BroodBox_PorchLeft``      wooden porch side panel under the canopy (-X),
+                                down to the base of the bottom board
   - ``BroodBox_PorchRight``     wooden porch side panel under the canopy (+X)
 
 Brood frame — ``public/models/brood-frame.glb``:
@@ -47,6 +48,8 @@ Screened bottom board — ``public/models/bottom-board.glb``:
   - ``BottomBoard_RimRight``   right rim
   - ``BottomBoard_Screen``    varroa screen
   - ``BottomBoard_CornerClips`` metal migratory clips at the four corners
+  - ``BottomBoard_RunnerLeft``  wooden runner under the left side, raising the hive
+  - ``BottomBoard_RunnerRight`` wooden runner under the right side
 
 Removable tray — ``public/models/tray.glb``:
   - ``Tray``       root node of the tray
@@ -875,6 +878,7 @@ def build_box(
     handholds=False,
     corner_clips=False,
     canopy=None,
+    porch_bottom=0.0,
 ):
     """Build an open box with the cold-way top-bar rebates and castellations.
 
@@ -1180,15 +1184,15 @@ def build_box(
         )
 
         # Porch: the box side walls carry on past the front wall as two wooden
-        # panels, from the box bottom up to the underside of the canopy, which
-        # rests on them.
+        # panels, from the base of the bottom board (``porch_bottom``, below
+        # the box) up to the underside of the canopy, which rests on them.
         def under_sheet(y):
             return mount_height + (y - front_wall) * math.tan(slope)
 
         y_panel_front = front_wall - panel_depth
         panel_profile = [
-            (y_panel_front, 0.0),
-            (front_wall, 0.0),
+            (y_panel_front, porch_bottom),
+            (front_wall, porch_bottom),
             (front_wall, under_sheet(front_wall)),
             (y_panel_front, under_sheet(y_panel_front)),
         ]
@@ -1213,7 +1217,7 @@ def build_box(
     return root, parts
 
 
-def build_brood_box(box, frame, rest, hardware, canopy, materials):
+def build_brood_box(box, frame, rest, hardware, canopy, board, materials):
     return build_box(
         "BroodBox",
         box,
@@ -1224,6 +1228,7 @@ def build_brood_box(box, frame, rest, hardware, canopy, materials):
         handles=True,
         corner_clips=True,
         canopy=canopy,
+        porch_bottom=-board["height"] * MM_TO_M,
     )
 
 
@@ -1331,7 +1336,7 @@ def build_super_frame(frame, box, materials):
     return build_frame("SuperFrame", frame, box, materials)
 
 
-def build_bottom_board(board, reducer, hardware, materials):
+def build_bottom_board(board, reducer, landing, hardware, materials):
     wood = materials["wood"]
     edge = materials["edge"]
     metal = materials["metal"]
@@ -1346,7 +1351,12 @@ def build_bottom_board(board, reducer, hardware, materials):
     tray_height = board["trayHeight"] * MM_TO_M
     entrance_width = reducer["width"] * MM_TO_M
     entrance_height = reducer["height"] * MM_TO_M
+    runner_width = board["runnerWidth"] * MM_TO_M
+    runner_height = board["runnerHeight"] * MM_TO_M
+    landing_depth = landing["depth"] * MM_TO_M
 
+    if 2 * runner_width >= length:
+        raise ValueError("The bottom board runners must fit under the board.")
     if entrance_width >= length:
         raise ValueError("The entrance must be narrower than the bottom board.")
     if entrance_height >= height:
@@ -1447,6 +1457,22 @@ def build_bottom_board(board, reducer, hardware, materials):
             metal,
         ),
     ]
+
+    # Two runners along the sides raise the hive off the ground. They run
+    # from the back edge to the front of the landing board, under the porch.
+    runner_front = -half_width - landing_depth
+    parts.extend(
+        add_box(
+            f"BottomBoard_Runner{side}",
+            (x_min, runner_front, -runner_height),
+            (x_min + runner_width, half_width, 0.0),
+            wood,
+        )
+        for side, x_min in (
+            ("Left", -half_length),
+            ("Right", half_length - runner_width),
+        )
+    )
 
     root = make_root("BottomBoard")
     parent_parts(root, parts)
@@ -1877,6 +1903,7 @@ def main():
             rest,
             hardware,
             canopy,
+            board,
         )
         generate_model(
             BROOD_FRAME_FILE, build_brood_frame, texture_paths, brood_frame, box
@@ -1887,6 +1914,7 @@ def main():
             texture_paths,
             board,
             reducer,
+            dimensions["landingBoard"],
             hardware,
         )
         generate_model(TRAY_FILE, build_tray, texture_paths, board)

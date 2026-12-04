@@ -38,10 +38,12 @@
     "trayLength": 360,
     "trayWidth": 420,
     "trayHeight": 20,
-    "traySlideDistance": 470
+    "traySlideDistance": 470,
+    "runnerWidth": 40,
+    "runnerHeight": 30
   },
   "landingBoard": {
-    "length": 400,
+    "length": 395,
     "depth": 80,
     "thickness": 20
   },
@@ -62,7 +64,7 @@
     "frontLipHeight": 20,
     "sideFlangeHeight": 25,
     "sidePanelThickness": 20,
-    "sidePanelDepth": 90,
+    "sidePanelDepth": 80,
     "battenHeight": 40,
     "battenDepth": 20
   },

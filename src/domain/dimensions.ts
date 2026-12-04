@@ -64,6 +64,10 @@ export interface BottomBoardDimensions {
   trayHeight: number;
   /** How far the tray slides out of the bottom board, along the hive's width. */
   traySlideDistance: number;
+  /** Width of the two runners under the board's long sides. */
+  runnerWidth: number;
+  /** Height of the runners, which raise the hive off the ground. */
+  runnerHeight: number;
 }
 
 export interface LandingBoardDimensions {
@@ -292,6 +296,8 @@ function readBottomBoard(source: Record<string, unknown>): BottomBoardDimensions
     trayWidth: readPositiveNumber(source, 'trayWidth'),
     trayHeight: readPositiveNumber(source, 'trayHeight'),
     traySlideDistance: readPositiveNumber(source, 'traySlideDistance'),
+    runnerWidth: readPositiveNumber(source, 'runnerWidth'),
+    runnerHeight: readPositiveNumber(source, 'runnerHeight'),
   };
 }
 
