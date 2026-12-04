@@ -4,7 +4,14 @@ import tseslint from 'typescript-eslint';
 
 export default tseslint.config(
   {
-    ignores: ['dist/', 'coverage/', 'node_modules/', 'public/models/'],
+    ignores: [
+      'dist/',
+      'coverage/',
+      'node_modules/',
+      'public/models/',
+      'public/basis/',
+      '.auto-dev/',
+    ],
   },
   js.configs.recommended,
   ...tseslint.configs.recommended,

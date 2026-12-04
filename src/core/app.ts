@@ -1,6 +1,13 @@
-import { PerspectiveCamera, Scene } from 'three';
+import { PerspectiveCamera, Scene, type Group } from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { t } from './i18n';
+import {
+  applyHiveTextureSets,
+  createHiveTextureLoader,
+  disposeHiveTextureSets,
+  loadHiveTextureSets,
+  type HiveTextureSets,
+} from './hive-textures';
 import { startLoop } from './loop';
 import { applyQualityTier } from './quality';
 import { getBrowserStorage, loadQualityTier, saveQualityTier } from './quality-store';
@@ -8,7 +15,13 @@ import { createRenderScheduler } from './render-scheduler';
 import { backendLabel, createRenderer, type RendererBackend } from './renderer';
 import { applyMetalEnvironment, createDaylightEnvironment } from '../features/environment/daylight';
 import { hiveCentreMetres, hiveExternalSizeMetres } from '../domain/hive';
-import { chooseQualityTier, type QualityCapability, type QualityTier } from '../domain/quality';
+import {
+  chooseQualityTier,
+  qualitySettings,
+  type QualityCapability,
+  type QualityTier,
+} from '../domain/quality';
+import type { TextureResolution } from '../domain/texture-sets';
 import { loadHive } from '../features/hive/hive';
 import { createHiveInspection, type HiveInspection } from '../features/hive/inspection';
 import { createSlidingTray, type SlidingTray } from '../features/hive/sliding-tray';
@@ -101,10 +114,25 @@ export async function createApp(
 
   let inspection: HiveInspection | null = null;
   let slidingTray: SlidingTray | null = null;
+  let hiveRoot: Group | null = null;
+
+  // PBR texture sets (ADR 0009): one shared KTX2 loader, the set for the active
+  // tier, and a token so a slow load cannot overwrite a newer tier's textures.
+  const textureLoader = createHiveTextureLoader(renderer);
+  let textureResolution: TextureResolution = qualitySettings(qualityTier).textureResolution;
+  let textureRequest = 0;
+  let hiveTextures: HiveTextureSets | null = null;
 
   try {
     const hive = await loadHive();
+    hiveRoot = hive.root;
     applyMetalEnvironment(hive.root, metalEnvironment);
+    try {
+      hiveTextures = await loadHiveTextureSets(textureLoader, textureResolution);
+      applyHiveTextureSets(hive.root, hiveTextures);
+    } catch (error) {
+      console.error('[bees] Could not load the PBR textures.', error);
+    }
     scene.add(hive.root);
     inspection = createHiveInspection(hive, camera, renderer.domElement);
     slidingTray = createSlidingTray(hive.root, camera, renderer.domElement);
@@ -153,6 +181,31 @@ export async function createApp(
     debugOverlay?.frame(performance.now());
   });
 
+  async function switchHiveTextures(resolution: TextureResolution): Promise<void> {
+    const request = ++textureRequest;
+
+    try {
+      const next = await loadHiveTextureSets(textureLoader, resolution);
+
+      // A newer request finished first: discard this now-stale set.
+      if (request !== textureRequest) {
+        disposeHiveTextureSets(next);
+        return;
+      }
+
+      if (hiveRoot) {
+        applyHiveTextureSets(hiveRoot, next);
+      }
+      if (hiveTextures) {
+        disposeHiveTextureSets(hiveTextures);
+      }
+      hiveTextures = next;
+      scheduler.invalidate();
+    } catch (error) {
+      console.error('[bees] Could not switch the PBR textures.', error);
+    }
+  }
+
   return {
     inspection,
     slidingTray,
@@ -169,6 +222,15 @@ export async function createApp(
         applyQualityTier(renderer, sun, tier);
       }
       saveQualityTier(storage, tier);
+
+      // High and Medium share 1K, Low and Minimum share 512, so only a change
+      // of resolution needs the texture sets loaded again.
+      const nextResolution = qualitySettings(tier).textureResolution;
+      if (changed && nextResolution !== textureResolution) {
+        textureResolution = nextResolution;
+        void switchHiveTextures(nextResolution);
+      }
+
       // Settings changes have no ongoing state, so ask for one frame.
       scheduler.invalidate();
     },

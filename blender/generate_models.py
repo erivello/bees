@@ -8,11 +8,14 @@ The script reads ``shared/dimensions.json`` (millimetres) and writes GLBs to
 ``public/models/``. Units are converted to metres and the exporter keeps Y up,
 as required by ADR-0002.
 
-The script also generates the materials: procedural JPEG textures for wood,
-wax/propolis and galvanised metal are created with numpy, assigned through
-Principled BSDF and embedded in the GLBs. No GLB or texture is edited by hand.
-Grain, wear, wax and propolis are material parameters, not hive dimensions, so
-they live here rather than in ``shared/dimensions.json``.
+The script also generates the materials: full PBR texture sets for wood,
+wax/propolis and galvanised metal are baked from procedural numpy fields into
+base colour, normal, roughness, ambient-occlusion and (for metal) metalness
+maps. Every set is written at 1K for the High tier and 512 for the lower tiers,
+encoded to KTX2 with the external ``basisu`` encoder and loaded by the app with
+``KTX2Loader``. No GLB or texture is edited by hand. Grain, wear, wax and
+propolis are material parameters, not hive dimensions, so they live here rather
+than in ``shared/dimensions.json``.
 
 GLB node contract (the TypeScript code looks these names up):
 
@@ -112,7 +115,10 @@ import json
 import math
 import os
 import shutil
+import struct
+import subprocess
 import tempfile
+import zlib
 
 import bmesh
 import bpy
@@ -125,10 +131,20 @@ HARDWARE_INSET_METRES = 0.0002
 
 # Procedural texture settings. These are material parameters, not hive
 # dimensions, so they live here rather than in shared/dimensions.json.
-WOOD_TEXTURE_SIZE = 512
-EDGE_TEXTURE_SIZE = 256
-METAL_TEXTURE_SIZE = 256
-TEXTURE_JPEG_QUALITY = 82
+TEXTURE_BASE_RESOLUTION = 1024
+# Maps are baked at the base resolution and box-filtered down to each tier.
+TEXTURE_RESOLUTIONS = (1024, 512)
+TEXTURE_DIRECTORY = os.path.join("public", "models", "textures")
+TEXTURE_MANIFEST = os.path.join("shared", "textures.json")
+TEXTURE_SET_SEEDS = {
+    "hive-wood": 9,
+    "hive-wax-propolis": 21,
+    "hive-metal": 33,
+}
+# Basis Universal encoder used for the KTX2 step. Override with BASISU=/path.
+BASISU_ENCODER = os.environ.get("BASISU", "basisu")
+BASISU_QUALITY = "180"
+BASISU_EFFORT = "2"
 # Physical size of one wood-grain tile, in metres. Wood faces are mapped in
 # world space so the grain keeps a consistent scale across every component.
 UV_TILE_METRES = 0.35
@@ -306,49 +322,293 @@ def metal_color_array(size, seed):
     return np.clip(colour, 0.0, 1.0)
 
 
-def save_texture(directory, name, colour):
-    size = colour.shape[0]
-    rgba = np.ones((size, size, 4), dtype=np.float32)
-    rgba[..., :3] = colour
-    image = bpy.data.images.new(name, width=size, height=size, alpha=False)
-    image.pixels.foreach_set(rgba.ravel())
-    image.update()
-    image.file_format = "JPEG"
-
-    path = os.path.join(directory, f"{name}.jpg")
-    image.filepath_raw = path
-    # Do not touch image.colorspace_settings before saving: in Blender it
-    # resets a generated image buffer. The loaded texture is marked sRGB.
-    image.save()
-    bpy.data.images.remove(image)
-    return path
+def tileable_blur(field, sigma):
+    """Low-pass a tileable field with a Gaussian in frequency space."""
+    size = field.shape[0]
+    frequencies = np.fft.fftfreq(size)
+    freq_y, freq_x = np.meshgrid(frequencies, frequencies, indexing="ij")
+    response = np.exp(-2 * (np.pi**2) * (sigma**2) * (freq_x**2 + freq_y**2))
+    return np.real(np.fft.ifft2(np.fft.fft2(field) * response))
 
 
-def generate_textures(directory):
-    """Build the shared JPEG textures once and return their file paths."""
-    paths = {
-        "wood": save_texture(
-            directory, "hive-wood", wood_color_array(WOOD_TEXTURE_SIZE, seed=9)
-        ),
-        "edge": save_texture(
-            directory,
-            "hive-wax-propolis",
-            edge_color_array(EDGE_TEXTURE_SIZE, seed=21),
-        ),
-        "metal": save_texture(
-            directory, "hive-metal", metal_color_array(METAL_TEXTURE_SIZE, seed=33)
-        ),
+def normal_map_from_height(height, strength):
+    """Tangent-space normal map from a tileable height field, in 0..1."""
+    slope_u = (np.roll(height, -1, axis=1) - np.roll(height, 1, axis=1)) * 0.5
+    slope_v = (np.roll(height, -1, axis=0) - np.roll(height, 1, axis=0)) * 0.5
+    normal_u = -slope_u * strength
+    normal_v = -slope_v * strength
+    normal_w = np.ones_like(height)
+    length = np.sqrt(normal_u**2 + normal_v**2 + normal_w**2)
+    normal = np.stack(
+        (normal_u / length, normal_v / length, normal_w / length), axis=-1
+    )
+    return np.clip(normal * 0.5 + 0.5, 0.0, 1.0)
+
+
+def ambient_occlusion_from_height(height, strength=4.0, floor=0.35):
+    """Approximate ambient occlusion: shadow the cavities below the local mean."""
+    local = tileable_blur(height, 1.5)
+    cavity = np.clip(local - height, 0.0, None)
+    return np.clip(1.0 - cavity * strength, floor, 1.0)
+
+
+def wood_relief_arrays(size, seed):
+    """Height, roughness and ambient occlusion fields for sawn fir."""
+    columns = np.linspace(0.0, 1.0, size, endpoint=False)[None, :]
+
+    broad = fft_noise(size, 42, 42, seed + 1)
+    medium = fft_noise(size, 13, 13, seed + 2)
+    fine = fft_noise(size, 2.0, 2.0, seed + 3)
+    knots, knot_halo = knot_field(size, 2, seed + 5)
+
+    warp = (medium - 0.5) * 0.20 + (broad - 0.5) * 0.25 + knot_halo * 0.12
+    rings = 0.5 + 0.5 * np.sin(2 * np.pi * (columns * 13 + warp))
+    grain = 0.5 + 0.5 * np.sin(2 * np.pi * (columns * 90 + warp * 3.0))
+    tone = np.clip(0.5 + (rings - 0.5) * 0.34 + (grain - 0.5) * 0.05, 0.0, 1.0)
+    lines = (0.5 + 0.5 * np.sin(2 * np.pi * (columns * 13 + warp))) ** 10
+
+    height = (
+        0.52
+        + (grain - 0.5) * 0.16
+        + (fine - 0.5) * 0.10
+        - lines * 0.20
+        - knots * 0.28
+        + knot_halo * 0.05
+    )
+    height = np.clip(height, 0.0, 1.0)
+
+    roughness = 0.78 + (tone - 0.5) * 0.16 + (fine - 0.5) * 0.16 + knots * 0.10
+    roughness = np.clip(roughness, 0.45, 0.95)
+
+    return height, roughness, ambient_occlusion_from_height(height)
+
+
+def edge_deposit_masks(size, seed):
+    """Wax and propolis coverage along the long edges of a strip."""
+    columns = np.linspace(0.0, 1.0, size, endpoint=False)[None, :]
+    from_edge = np.minimum(columns, 1.0 - columns)
+
+    band = np.clip(1.0 - from_edge / 0.10, 0.0, 1.0)
+    rim = np.clip(1.0 - from_edge / 0.04, 0.0, 1.0)
+
+    wax_noise = fft_noise(size, 9, 4, seed + 10)
+    wax = band * np.clip((wax_noise - 0.45) * 2.0, 0.0, 1.0) * 0.55
+
+    propolis_noise = fft_noise(size, 14, 5, seed + 11)
+    propolis = np.clip(
+        rim * np.clip((propolis_noise - 0.35) * 2.2, 0.0, 1.0) * 0.85
+        + band * np.clip((propolis_noise - 0.62) * 3.0, 0.0, 1.0) * 0.6,
+        0.0,
+        1.0,
+    )
+    return wax, propolis
+
+
+def edge_relief_arrays(size, seed):
+    """Height, roughness and ambient occlusion for wood with wax and propolis."""
+    height, roughness, occlusion = wood_relief_arrays(size, seed)
+    wax, propolis = edge_deposit_masks(size, seed)
+
+    height = np.clip(height + wax * 0.06 + propolis * 0.10, 0.0, 1.0)
+    roughness = roughness * (1.0 - wax) + 0.45 * wax
+    roughness = roughness * (1.0 - propolis) + 0.32 * propolis
+    return height, np.clip(roughness, 0.30, 0.95), occlusion
+
+
+def metal_relief_arrays(size, seed):
+    """Height, roughness, ambient occlusion and metalness for galvanised metal."""
+    blotches = fft_noise(size, 16, 16, seed + 20)
+    brushed = fft_noise(size, 1.0, 18.0, seed + 21)
+    grain = fft_noise(size, 1.2, 1.2, seed + 22)
+
+    height = (
+        0.5
+        + (brushed - 0.5) * 0.16
+        + (blotches - 0.5) * 0.10
+        + (grain - 0.5) * 0.06
+    )
+    roughness = np.clip(
+        0.32 + (0.5 - brushed) * 0.12 + (blotches - 0.5) * 0.08, 0.16, 0.55
+    )
+    occlusion = np.clip(0.88 + blotches * 0.12, 0.70, 1.0)
+    metalness = np.clip(0.85 + (blotches - 0.5) * 0.06, 0.70, 1.0)
+    return np.clip(height, 0.0, 1.0), roughness, occlusion, metalness
+
+
+def wood_texture_maps(size, seed):
+    height, roughness, occlusion = wood_relief_arrays(size, seed)
+    return {
+        "basecolor": wood_color_array(size, seed),
+        "normal": normal_map_from_height(height, 4.0),
+        "roughness": roughness,
+        "ao": occlusion,
     }
-    return paths
 
 
-def load_texture(path):
-    image = bpy.data.images.load(path, check_existing=False)
-    image.colorspace_settings.name = "sRGB"
-    return image
+def edge_texture_maps(size, seed):
+    height, roughness, occlusion = edge_relief_arrays(size, seed)
+    return {
+        "basecolor": edge_color_array(size, seed),
+        "normal": normal_map_from_height(height, 3.5),
+        "roughness": roughness,
+        "ao": occlusion,
+    }
+
+
+def metal_texture_maps(size, seed):
+    height, roughness, occlusion, metalness = metal_relief_arrays(size, seed)
+    return {
+        "basecolor": metal_color_array(size, seed),
+        "normal": normal_map_from_height(height, 2.0),
+        "roughness": roughness,
+        "ao": occlusion,
+        "metalness": metalness,
+    }
+
+
+TEXTURE_SET_GENERATORS = {
+    "hive-wood": wood_texture_maps,
+    "hive-wax-propolis": edge_texture_maps,
+    "hive-metal": metal_texture_maps,
+}
+
+
+def box_downsample(image):
+    """Halve a tileable texture with a 2x2 box filter, keeping it seamless."""
+    if image.ndim == 2:
+        height, width = image.shape
+        return image.reshape(height // 2, 2, width // 2, 2).mean(axis=(1, 3))
+
+    height, width, channels = image.shape
+    return image.reshape(height // 2, 2, width // 2, 2, channels).mean(axis=(1, 3))
+
+
+def downsample_texture_map(name, image):
+    small = box_downsample(image)
+    if name == "normal":
+        centred = small * 2.0 - 1.0
+        length = np.linalg.norm(centred, axis=-1, keepdims=True)
+        small = centred / np.maximum(length, 1e-6) * 0.5 + 0.5
+    return np.clip(small, 0.0, 1.0)
+
+
+def write_png(path, image):
+    """Write an RGB 8-bit PNG without Blender's colour management in the way."""
+    if image.ndim == 2:
+        image = np.repeat(image[..., None], 3, axis=2)
+    data = np.clip(np.rint(image * 255.0), 0, 255).astype(np.uint8)
+    height, width, _ = data.shape
+
+    raw = bytearray()
+    for row in data:
+        raw.append(0)
+        raw.extend(row.tobytes())
+
+    def chunk(kind, payload):
+        return (
+            struct.pack(">I", len(payload))
+            + kind
+            + payload
+            + struct.pack(">I", zlib.crc32(kind + payload) & 0xFFFFFFFF)
+        )
+
+    header = struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0)
+    with open(path, "wb") as png:
+        png.write(b"\x89PNG\r\n\x1a\n")
+        png.write(chunk(b"IHDR", header))
+        png.write(chunk(b"IDAT", zlib.compress(bytes(raw), 9)))
+        png.write(chunk(b"IEND", b""))
+
+
+def encode_ktx2(encoder, png_path, output_path, *, srgb, normal_map):
+    """Encode a PNG to KTX2 (Basis Universal, ETC1S) with embedded mipmaps."""
+    command = [
+        encoder,
+        "-ktx2",
+        "-mipmap",
+        "-q",
+        BASISU_QUALITY,
+        "-effort",
+        BASISU_EFFORT,
+        "-srgb" if srgb else "-linear",
+    ]
+    if normal_map:
+        command.append("-normal_map")
+    command.extend(["-output_file", output_path, png_path])
+
+    result = subprocess.run(command, capture_output=True, text=True)
+    if result.returncode != 0:
+        raise RuntimeError(
+            f"basisu failed for {os.path.basename(png_path)}:\n"
+            f"{result.stdout}\n{result.stderr}"
+        )
+
+
+def load_texture_manifest():
+    path = os.path.join(repo_root(), TEXTURE_MANIFEST)
+    with open(path, encoding="utf-8") as manifest_file:
+        return json.load(manifest_file)
+
+
+def generate_texture_sets(temp_directory):
+    """Bake every PBR set and encode each map at every tier resolution as KTX2."""
+    encoder = shutil.which(BASISU_ENCODER)
+    if encoder is None:
+        raise SystemExit(
+            "Missing the Basis Universal encoder. Install it with "
+            "`brew install basis_universal` or set BASISU=/path/to/basisu."
+        )
+
+    manifest = load_texture_manifest()
+    supported = tuple(manifest["resolutions"])
+    if supported != TEXTURE_RESOLUTIONS:
+        raise ValueError(
+            f"shared/textures.json resolutions {supported} do not match the "
+            f"model script {TEXTURE_RESOLUTIONS}."
+        )
+
+    output_root = os.path.join(repo_root(), TEXTURE_DIRECTORY)
+    shutil.rmtree(output_root, ignore_errors=True)
+    for resolution in TEXTURE_RESOLUTIONS:
+        os.makedirs(os.path.join(output_root, str(resolution)), exist_ok=True)
+
+    for texture_set in manifest["sets"]:
+        name = texture_set["name"]
+        generator = TEXTURE_SET_GENERATORS.get(name)
+        if generator is None:
+            raise ValueError(f"shared/textures.json names no generator for {name}.")
+        seed = TEXTURE_SET_SEEDS[name]
+        baked = generator(TEXTURE_BASE_RESOLUTION, seed)
+
+        for resolution in TEXTURE_RESOLUTIONS:
+            maps = {
+                map_name: (
+                    baked[map_name]
+                    if resolution == TEXTURE_BASE_RESOLUTION
+                    else downsample_texture_map(map_name, baked[map_name])
+                )
+                for map_name in texture_set["maps"]
+            }
+
+            for map_name, image in maps.items():
+                png_path = os.path.join(
+                    temp_directory, f"{name}-{map_name}-{resolution}.png"
+                )
+                output_path = os.path.join(
+                    output_root, str(resolution), f"{name}-{map_name}.ktx2"
+                )
+                write_png(png_path, image)
+                encode_ktx2(
+                    encoder,
+                    png_path,
+                    output_path,
+                    srgb=map_name == "basecolor",
+                    normal_map=map_name == "normal",
+                )
 
 
 def face_uvs(points, edge_mode, edge_u_repeat=1.0):
+
     """Planar UVs with grain running along the face's longest in-plane axis."""
     edge_a = np.subtract(points[1], points[0])
     edge_b = np.subtract(points[2], points[0])
@@ -866,34 +1126,16 @@ def make_material(name, base_color, roughness, metallic=0.0):
     return material
 
 
-def make_textured_material(name, texture_path, roughness, metallic=0.0):
-    material = bpy.data.materials.new(name)
-    material.use_nodes = True
-    nodes = material.node_tree.nodes
-    links = material.node_tree.links
-    principled = nodes.get("Principled BSDF")
-    texture = nodes.new("ShaderNodeTexImage")
-    texture.image = load_texture(texture_path)
-    texture.interpolation = "Linear"
-    texture.extension = "REPEAT"
+def create_materials():
+    """Build the materials; the app layers the baked KTX2 maps on at runtime.
 
-    if principled is not None:
-        principled.inputs["Roughness"].default_value = roughness
-        principled.inputs["Metallic"].default_value = metallic
-        links.new(texture.outputs["Color"], principled.inputs["Base Color"])
-    return material
-
-
-def create_materials(texture_paths):
-    """Build the materials for the current scene from the generated textures."""
+    The base-colour, roughness and metalness values here are only the flat
+    fallback shown before the texture set for the active tier arrives.
+    """
     return {
-        "wood": make_textured_material("HiveWood", texture_paths["wood"], 0.80),
-        "edge": make_textured_material(
-            "HiveWaxPropolis", texture_paths["edge"], 0.70
-        ),
-        "metal": make_textured_material(
-            "HiveMetal", texture_paths["metal"], 0.32, metallic=0.85
-        ),
+        "wood": make_material("HiveWood", (0.85, 0.74, 0.55), 0.80),
+        "edge": make_material("HiveWaxPropolis", (0.84, 0.72, 0.53), 0.70),
+        "metal": make_material("HiveMetal", (0.64, 0.65, 0.67), 0.32, metallic=0.85),
         "screen": make_material(
             "HiveScreen", (0.30, 0.31, 0.32), 0.55, metallic=0.30
         ),
@@ -1950,16 +2192,15 @@ def export_glb(file_name, root, parts):
         export_yup=True,
         export_apply=True,
         export_animations=False,
-        export_image_format="JPEG",
-        export_image_quality=TEXTURE_JPEG_QUALITY,
+        export_image_format="NONE",
     )
     print(f"Wrote {output_path}")
     return output_path
 
 
-def generate_model(file_name, builder, texture_paths, *args):
+def generate_model(file_name, builder, *args):
     clear_scene()
-    root, parts = builder(*args, create_materials(texture_paths))
+    root, parts = builder(*args, create_materials())
     return export_glb(file_name, root, parts)
 
 
@@ -1970,7 +2211,7 @@ def main():
 
     texture_directory = tempfile.mkdtemp(prefix=".bees-textures-", dir=repo_root())
     try:
-        texture_paths = generate_textures(texture_directory)
+        generate_texture_sets(texture_directory)
         box = dimensions["broodBox"]
         brood_frame = dimensions["broodFrame"]
         board = dimensions["bottomBoard"]
@@ -1985,7 +2226,6 @@ def main():
         generate_model(
             BROOD_BOX_FILE,
             build_brood_box,
-            texture_paths,
             box,
             brood_frame,
             rest,
@@ -1993,41 +2233,34 @@ def main():
             canopy,
             board,
         )
-        generate_model(
-            BROOD_FRAME_FILE, build_brood_frame, texture_paths, brood_frame, box
-        )
+        generate_model(BROOD_FRAME_FILE, build_brood_frame, brood_frame, box)
         generate_model(
             BOTTOM_BOARD_FILE,
             build_bottom_board,
-            texture_paths,
             board,
             reducer,
             dimensions["landingBoard"],
             hardware,
         )
-        generate_model(TRAY_FILE, build_tray, texture_paths, board)
+        generate_model(TRAY_FILE, build_tray, board)
         generate_model(
             LANDING_BOARD_FILE,
             build_landing_board,
-            texture_paths,
             dimensions["landingBoard"],
         )
         generate_model(
             ENTRANCE_REDUCER_FILE,
             build_entrance_reducer,
-            texture_paths,
             reducer,
         )
         generate_model(
             QUEEN_EXCLUDER_FILE,
             build_queen_excluder,
-            texture_paths,
             dimensions["queenExcluder"],
         )
         generate_model(
             SUPER_BOX_FILE,
             build_super_box,
-            texture_paths,
             super_box,
             super_frame,
             rest,
@@ -2036,15 +2269,13 @@ def main():
         generate_model(
             SUPER_FRAME_FILE,
             build_super_frame,
-            texture_paths,
             super_frame,
             super_box,
         )
-        generate_model(INNER_COVER_FILE, build_inner_cover, texture_paths, inner_cover)
+        generate_model(INNER_COVER_FILE, build_inner_cover, inner_cover)
         generate_model(
             ROOF_FILE,
             build_roof,
-            texture_paths,
             dimensions["roof"],
             inner_cover,
         )

@@ -1,0 +1,20 @@
+{
+  "resolutions": [1024, 512],
+  "sets": [
+    {
+      "name": "hive-wood",
+      "materials": ["HiveWood"],
+      "maps": ["basecolor", "normal", "roughness", "ao"]
+    },
+    {
+      "name": "hive-wax-propolis",
+      "materials": ["HiveWaxPropolis"],
+      "maps": ["basecolor", "normal", "roughness", "ao"]
+    },
+    {
+      "name": "hive-metal",
+      "materials": ["HiveMetal"],
+      "maps": ["basecolor", "normal", "roughness", "ao", "metalness"]
+    }
+  ]
+}
