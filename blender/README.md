@@ -24,8 +24,8 @@ nido e melario e le misure dei distanziatori (SPEC §12).
 Sono ancora valori di partenza anche le misure del fondo antivarroa, del
 cassettino (compresa la corsa `traySlideDistance`), del predellino, del riduttore
 di porticina (larghezza, altezza, spessore e passo delle fessure a pettine),
-della tettoia sopra la porticina (larghezza, sporgenza, inclinazione, lamiera e
-sezione del listello), delle barre dell'escludiregina, del coprifavo a cassetta
+della tettoia sopra la porticina (larghezza, sporgenza, inclinazione, altezza di
+fissaggio, lamiera, risvolto, gocciolatoio e sezione del listello), delle barre dell'escludiregina, del coprifavo a cassetta
 (altezza, tavola di fondo, cornice e foro del nutritore), del tetto (orlo,
 pieghe d'angolo e telaio) e della ferramenta (maniglie, incavi e clip), tutte da
 confermare con l'utente (SPEC §12).
@@ -79,8 +79,8 @@ documentati qui; cambiarli richiede di aggiornare codice e test insieme.
 | `BroodBox_HandleLeft`         | maniglia metallica pieghevole sul lato lungo sinistro             |
 | `BroodBox_HandleRight`        | maniglia metallica pieghevole sul lato lungo destro               |
 | `BroodBox_CornerClips`        | clip metalliche da nomadismo ai quattro angoli                    |
-| `BroodBox_Canopy`             | tettoia in lamiera zincata inclinata sopra la porticina           |
-| `BroodBox_CanopyBatten`       | listello in legno che fissa la tettoia alla parete anteriore      |
+| `BroodBox_Canopy`             | tettoia in lamiera zincata piegata, in alto sul frontale          |
+| `BroodBox_CanopyBatten`       | listello in legno sotto la tettoia, contro la parete anteriore    |
 
 I telaini sono **a freddo**: il portafavo corre in profondità (Z) e le alette
 poggiano sulle battute ricavate nelle pareti anteriore e posteriore. Le battute

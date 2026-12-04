@@ -54,10 +54,13 @@
     "slotCount": 15
   },
   "entranceCanopy": {
-    "width": 400,
-    "projection": 150,
-    "slopeDegrees": 15,
+    "width": 435,
+    "projection": 120,
+    "slopeDegrees": 10,
+    "mountHeight": 280,
     "sheetThickness": 2,
+    "backFlangeHeight": 15,
+    "frontLipHeight": 15,
     "battenHeight": 40,
     "battenDepth": 20
   },

@@ -91,8 +91,14 @@ export interface EntranceCanopyDimensions {
   projection: number;
   /** Downward slope of the sheet, in degrees. */
   slopeDegrees: number;
+  /** Height above the brood box bottom where the sheet meets the front wall. */
+  mountHeight: number;
   /** Thickness of the galvanised sheet. */
   sheetThickness: number;
+  /** Height of the sheet folded up against the front wall. */
+  backFlangeHeight: number;
+  /** Height of the drip edge folded down at the front. */
+  frontLipHeight: number;
   /** Height of the wooden batten that fixes the sheet to the wall. */
   battenHeight: number;
   /** How far the wooden batten stands out from the front wall. */
@@ -309,7 +315,10 @@ function readEntranceCanopy(source: Record<string, unknown>): EntranceCanopyDime
     width: readPositiveNumber(source, 'width'),
     projection: readPositiveNumber(source, 'projection'),
     slopeDegrees: readPositiveNumber(source, 'slopeDegrees'),
+    mountHeight: readPositiveNumber(source, 'mountHeight'),
     sheetThickness: readPositiveNumber(source, 'sheetThickness'),
+    backFlangeHeight: readPositiveNumber(source, 'backFlangeHeight'),
+    frontLipHeight: readPositiveNumber(source, 'frontLipHeight'),
     battenHeight: readPositiveNumber(source, 'battenHeight'),
     battenDepth: readPositiveNumber(source, 'battenDepth'),
   };
@@ -548,6 +557,14 @@ export function queenExcluderBarCentres(excluder: QueenExcluderDimensions): numb
     { length: excluder.barCount },
     (_, index) => -usableWidth / 2 + spacing * (index + 0.5),
   );
+}
+
+/**
+ * How far the entrance canopy's sheet drops from the front wall to its front
+ * edge, from its projection and slope. In millimetres.
+ */
+export function entranceCanopyDrop(canopy: EntranceCanopyDimensions): number {
+  return canopy.projection * Math.tan((canopy.slopeDegrees * Math.PI) / 180);
 }
 
 /**

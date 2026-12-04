@@ -10,6 +10,7 @@ import {
   broodFramesSpan,
   broodFramesTopBarsFit,
   dimensions,
+  entranceCanopyDrop,
   frameBottomInBox,
   frameTopInBox,
   framesFit,
@@ -189,15 +190,23 @@ describe('dimensions.json', () => {
     const canopy = dimensions.entranceCanopy;
 
     expect(canopy.width).toBeGreaterThan(0);
-    expect(canopy.width).toBeLessThanOrEqual(
-      dimensions.broodBox.internalWidth + 2 * dimensions.broodBox.wallThickness,
-    );
+    expect(canopy.width).toBeLessThanOrEqual(boxExternalSize(dimensions.broodBox).length);
     expect(canopy.projection).toBeGreaterThan(0);
     expect(canopy.slopeDegrees).toBeGreaterThan(0);
     expect(canopy.slopeDegrees).toBeLessThan(90);
     expect(canopy.sheetThickness).toBeGreaterThan(0);
-    expect(canopy.battenHeight).toBeGreaterThanOrEqual(canopy.sheetThickness);
-    expect(canopy.battenDepth).toBeGreaterThan(0);
+    expect(canopy.backFlangeHeight).toBeGreaterThan(0);
+    expect(canopy.frontLipHeight).toBeGreaterThan(0);
+    expect(canopy.battenHeight).toBeGreaterThan(0);
+    expect(canopy.battenDepth).toBeLessThan(canopy.projection);
+    // Fixed high on the front wall: the flange stays below the corner clips
+    // and the drip edge stays above the box bottom.
+    expect(canopy.mountHeight + canopy.sheetThickness + canopy.backFlangeHeight).toBeLessThan(
+      dimensions.broodBox.wallHeight - dimensions.hardware.cornerClipHeight,
+    );
+    expect(canopy.mountHeight - entranceCanopyDrop(canopy) - canopy.frontLipHeight).toBeGreaterThan(
+      0,
+    );
   });
 
   it('loads the top-of-the-hive measurements from the shared file', () => {

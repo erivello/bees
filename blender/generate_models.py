@@ -27,8 +27,8 @@ Brood box — ``public/models/brood-box.glb``:
   - ``BroodBox_HandleLeft``     metal folding handle on the left long side
   - ``BroodBox_HandleRight``    metal folding handle on the right long side
   - ``BroodBox_CornerClips``    metal migratory clips at the four corners
-  - ``BroodBox_Canopy``         sloped galvanised sheet over the entrance
-  - ``BroodBox_CanopyBatten``   wooden batten fixing the canopy to the front wall
+  - ``BroodBox_Canopy``         bent galvanised sheet high on the front wall
+  - ``BroodBox_CanopyBatten``   wooden batten under the canopy, on the front wall
 
 Brood frame — ``public/models/brood-frame.glb``:
   - ``BroodFrame``              root node of one empty brood frame
@@ -506,51 +506,79 @@ def recalc_face_normals(obj):
     bm.free()
 
 
-def add_sloped_sheet(
+def box_hexahedron(minimum, maximum):
+    """Eight corners of an axis-aligned box, in the order ``add_boxes`` uses."""
+    min_x, min_y, min_z = minimum
+    max_x, max_y, max_z = maximum
+    return [
+        (min_x, min_y, min_z),
+        (max_x, min_y, min_z),
+        (max_x, max_y, min_z),
+        (min_x, max_y, min_z),
+        (min_x, min_y, max_z),
+        (max_x, min_y, max_z),
+        (max_x, max_y, max_z),
+        (min_x, max_y, max_z),
+    ]
+
+
+def add_bent_sheet(
     name,
+    *,
     width,
     projection,
     slope,
     thickness,
     y_wall,
-    z_front_bottom,
+    z_wall,
+    flange_height,
+    lip_height,
     material,
 ):
-    """Flat sheet of constant thickness projecting forward (toward -Y) and down.
+    """Galvanised sheet bent into an entrance canopy, as one mesh.
 
-    The back edge touches the front wall at ``y_wall``; the front edge sits
-    ``projection`` further forward at ``z_front_bottom``, so the sheet slopes by
-    ``slope`` radians. It is used for the galvanised entrance canopy.
+    The sheet is folded up against the front wall (``y_wall``) for
+    ``flange_height``, then runs forward (toward -Y) and down by ``slope``
+    radians for ``projection`` from ``z_wall``, the height of its underside at
+    the wall, and ends in a drip edge folded down by ``lip_height``.
     """
     half_width = width / 2
     y_front = y_wall - projection
-    drop = projection * math.tan(slope)
-    z_back_bottom = z_front_bottom + drop
-    z_back_top = z_back_bottom + thickness
-    z_front_top = z_front_bottom + thickness
+    z_front = z_wall - projection * math.tan(slope)
 
-    vertices = [
-        (-half_width, y_front, z_front_bottom),
-        (half_width, y_front, z_front_bottom),
-        (half_width, y_wall, z_back_bottom),
-        (-half_width, y_wall, z_back_bottom),
-        (-half_width, y_front, z_front_top),
-        (half_width, y_front, z_front_top),
-        (half_width, y_wall, z_back_top),
-        (-half_width, y_wall, z_back_top),
-    ]
-    faces = [
-        (0, 1, 2, 3),
-        (4, 5, 6, 7),
-        (0, 1, 5, 4),
-        (1, 2, 6, 5),
-        (2, 3, 7, 6),
-        (3, 0, 4, 7),
+    slabs = [
+        # Flange folded up against the front wall.
+        box_hexahedron(
+            (-half_width, y_wall - thickness, z_wall),
+            (half_width, y_wall, z_wall + thickness + flange_height),
+        ),
+        # Sloped sheet: bottom quad, then top quad.
+        [
+            (-half_width, y_front, z_front),
+            (half_width, y_front, z_front),
+            (half_width, y_wall, z_wall),
+            (-half_width, y_wall, z_wall),
+            (-half_width, y_front, z_front + thickness),
+            (half_width, y_front, z_front + thickness),
+            (half_width, y_wall, z_wall + thickness),
+            (-half_width, y_wall, z_wall + thickness),
+        ],
+        # Drip edge folded down at the front.
+        box_hexahedron(
+            (-half_width, y_front, z_front - lip_height),
+            (half_width, y_front + thickness, z_front + thickness),
+        ),
     ]
 
+    vertices = []
+    faces = []
     uvs = []
-    for face in faces:
-        uvs.extend(face_uvs([vertices[index] for index in face], False))
+    for slab in slabs:
+        offset = len(vertices)
+        vertices.extend(slab)
+        for face in LOCAL_FACES:
+            faces.append(tuple(offset + index for index in face))
+            uvs.extend(face_uvs([slab[index] for index in face], False))
 
     mesh = bpy.data.meshes.new(name)
     mesh.from_pydata(vertices, [], faces)
@@ -1055,7 +1083,10 @@ def build_box(
         canopy_width = canopy["width"] * MM_TO_M
         projection = canopy["projection"] * MM_TO_M
         slope = math.radians(canopy["slopeDegrees"])
+        mount_height = canopy["mountHeight"] * MM_TO_M
         sheet_thickness = canopy["sheetThickness"] * MM_TO_M
+        flange_height = canopy["backFlangeHeight"] * MM_TO_M
+        lip_height = canopy["frontLipHeight"] * MM_TO_M
         batten_height = canopy["battenHeight"] * MM_TO_M
         batten_depth = canopy["battenDepth"] * MM_TO_M
 
@@ -1063,34 +1094,46 @@ def build_box(
             raise ValueError("The entrance canopy is wider than the box.")
         if not 0.0 < slope < math.pi / 2:
             raise ValueError("The entrance canopy slope must be between 0 and 90 degrees.")
-        if batten_height < sheet_thickness:
-            raise ValueError("The canopy batten must cover the sheet.")
+        if batten_depth >= projection:
+            raise ValueError("The canopy batten must sit under the sheet.")
 
-        # The sheet's front bottom edge sits on the box bottom, so the canopy
-        # clears the entrance reducer and the landing board in front of it.
-        drop = projection * math.tan(slope)
-        z_back_bottom = drop
-        if z_back_bottom + batten_height > wall_height:
-            raise ValueError("The entrance canopy is taller than the box.")
+        # The sheet is fixed high on the front wall, as in the Pitarresi
+        # drawing, with its flange folded up below the corner clips.
+        flange_top = mount_height + sheet_thickness + flange_height
+        clip_bottom = wall_height
+        if corner_clips:
+            clip_bottom -= hardware["cornerClipHeight"] * MM_TO_M
+        if flange_top > clip_bottom:
+            raise ValueError("The entrance canopy flange reaches the corner clips.")
+
+        # The wooden batten sits under the sheet against the wall; its top
+        # follows the sheet down to its front face.
+        batten_top = mount_height - batten_depth * math.tan(slope)
+        batten_bottom = batten_top - batten_height
+        lip_bottom = mount_height - projection * math.tan(slope) - lip_height
+        if min(batten_bottom, lip_bottom) <= 0.0:
+            raise ValueError("The entrance canopy is too low on the front wall.")
 
         front_wall = -half_depth
         parts.append(
-            add_sloped_sheet(
+            add_bent_sheet(
                 f"{root_name}_Canopy",
-                canopy_width,
-                projection,
-                slope,
-                sheet_thickness,
-                front_wall,
-                0.0,
-                metal,
+                width=canopy_width,
+                projection=projection,
+                slope=slope,
+                thickness=sheet_thickness,
+                y_wall=front_wall,
+                z_wall=mount_height,
+                flange_height=flange_height,
+                lip_height=lip_height,
+                material=metal,
             )
         )
         parts.append(
             add_box(
                 f"{root_name}_CanopyBatten",
-                (-canopy_width / 2, front_wall - batten_depth, z_back_bottom),
-                (canopy_width / 2, front_wall, z_back_bottom + batten_height),
+                (-canopy_width / 2, front_wall - batten_depth, batten_bottom),
+                (canopy_width / 2, front_wall, batten_top),
                 wood,
             )
         )
