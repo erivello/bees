@@ -1344,9 +1344,9 @@ def build_tray(board, materials):
     """Galvanised sheet-metal tray: a base sheet with four folded-up rims.
 
     The tray is bent from one sheet, like the roof: a flat base at the bottom
-    and four rims folded up around its edges. It keeps the outer footprint of
-    the old wooden block, so it still slides out of the back of the bottom
-    board through the rear slot without clipping.
+    and four rims folded up around its edges. Its outer footprint is the tray
+    footprint, so it slides out of the back of the bottom board through the
+    rear slot without clipping.
     """
     material = materials["metal"]
 

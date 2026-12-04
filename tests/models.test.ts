@@ -895,7 +895,7 @@ describe('galvanised tray', () => {
     expect(heights.some((height) => Math.abs(height - baseTop) < 1e-6)).toBe(true);
 
     // The base is a full sheet, while the rims rise as thin walls around its
-    // edges instead of filling the whole tray like the old wooden block.
+    // edges and leave the tray hollow inside.
     const rimVertices = positions.filter(([, y]) => Math.abs(y - rimTop) < 1e-6);
     expect(rimVertices.length).toBeGreaterThan(0);
     expect(rimVertices.some(([x]) => Math.abs(Math.abs(x) - halfLength) < 1e-6)).toBe(true);

@@ -23,8 +23,8 @@ nido e melario e le misure dei distanziatori (SPEC §12).
 
 Sono ancora valori di partenza anche le misure del fondo antivarroa, del
 cassettino (spessore della lamiera `traySheetThickness`, altezza dei bordi
-ripiegati `trayRimHeight` e corsa `traySlideDistance`), del predellino, del riduttore
-di porticina (larghezza, altezza, spessore e passo delle fessure a pettine),
+ripiegati `trayRimHeight` e corsa `traySlideDistance`), del predellino, del
+riduttore di porticina (larghezza, altezza, spessore e passo delle fessure a pettine),
 della tettoia sopra la porticina (larghezza, sporgenza, inclinazione, lamiera e
 sezione del listello), delle barre dell'escludiregina, del coprifavo a cassetta
 (altezza, tavola di fondo, cornice e foro del nutritore), del tetto (orlo,
@@ -48,9 +48,9 @@ cornice dell'escludiregina usano `HiveWaxPropolis`, con cera e propoli solo
 in una fascia sottile e discontinua lungo i bordi lunghi, così le facce larghe
 (come il coprifavo) restano legno pulito. I portafavi dei telaini usano
 la stessa texture su tutto il listello, ripetuta anche attraverso la larghezza
-perché la cera resti visibile. La lamiera del tetto, il cassettino
-piegato, la tettoia sopra la porticina, il riduttore di porticina a pettine, le maniglie pieghevoli del nido,
-le clip da nomadismo di fondo, casse e melario, le barre dell'escludiregina e i
+perché la cera resti visibile. La lamiera del tetto, il cassettino piegato,
+la tettoia sopra la porticina, il riduttore di porticina a pettine, le
+maniglie pieghevoli del nido, le clip da nomadismo di fondo, casse e melario, le barre dell'escludiregina e i
 distanziatori dentellati sulle battute usano `HiveMetal`, con una piccola
 environment map applicata solo ai materiali
 metallici per avere riflessi da lamiera senza schiarire il resto della scena;
