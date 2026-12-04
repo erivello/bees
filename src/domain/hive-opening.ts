@@ -53,6 +53,31 @@ export function nextToReturn(state: HiveOpeningState): RemovableComponent | null
   return state.removed[state.removed.length - 1] ?? null;
 }
 
+/**
+ * The component the depth of field focuses on: the one lifted most recently,
+ * while it is held or resting. Null when nothing has been taken off, which
+ * switches the effect off (SPEC §12.1). For this phase it equals
+ * `nextToReturn`; phase 2 will point it at the frame in hand.
+ */
+export function focusComponent(state: HiveOpeningState): RemovableComponent | null {
+  return nextToReturn(state);
+}
+
+/** Where a removable component's centre is in hive space, in metres. */
+export function removableComponentCentre(
+  component: RemovableComponent,
+  installed: Point3,
+  offset: Point3 = { x: 0, y: 0, z: 0 },
+  dimensionsInUse: HiveDimensions = dimensions,
+): Point3 {
+  const { height } = removableComponentSizes(dimensionsInUse)[component];
+  return {
+    x: installed.x + offset.x,
+    y: installed.y + offset.y + millimetresToMetres(height) / 2,
+    z: installed.z + offset.z,
+  };
+}
+
 /** Whether the component may be taken off now: nothing is resting on top of it. */
 export function canRemove(state: HiveOpeningState, component: RemovableComponent): boolean {
   return nextToRemove(state) === component;

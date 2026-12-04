@@ -6,7 +6,13 @@ import { applyQualityTier } from './quality';
 import { getBrowserStorage, loadQualityTier, saveQualityTier } from './quality-store';
 import { createRenderScheduler } from './render-scheduler';
 import { backendLabel, createRenderer, type RendererBackend } from './renderer';
-import { applyMetalEnvironment, createDaylightEnvironment } from '../features/environment/daylight';
+import {
+  applyMetalEnvironment,
+  createDaylightEnvironment,
+  fitSunShadow,
+} from '../features/environment/daylight';
+import { shadowCastersBoundsMetres } from '../domain/shadow';
+import { createQualityEffects } from '../features/environment/quality-effects';
 import { hiveCentreMetres, hiveExternalSizeMetres } from '../domain/hive';
 import { chooseQualityTier, type QualityCapability, type QualityTier } from '../domain/quality';
 import { loadHive } from '../features/hive/hive';
@@ -61,6 +67,7 @@ export async function createApp(
 
   const scene = new Scene();
   const { environment: metalEnvironment, sun } = createDaylightEnvironment(scene, renderer);
+  fitSunShadow(sun, shadowCastersBoundsMetres());
   applyQualityTier(renderer, sun, qualityTier);
 
   const size = hiveExternalSizeMetres();
@@ -81,23 +88,34 @@ export async function createApp(
   controls.maxPolarAngle = Math.PI / 2 - 0.02;
   controls.update();
 
+  const effects = createQualityEffects(renderer, scene, camera);
+  effects.setTier(qualityTier);
+
   // Render on demand: the scheduler decides whether a frame is needed. Input
   // and damping both surface as control changes, which invalidate a frame; any
-  // GSAP animation keeps the scene moving until it ends.
+  // GSAP animation keeps the scene moving until it ends. Temporal effects ask
+  // for a bounded tail of settling frames, so the loop still comes to rest.
   const scheduler = createRenderScheduler();
   let interacting = false;
   let damping = false;
   let wasAnimating = false;
+
+  const requestRender = (): void => {
+    scheduler.invalidate(effects.settleFrames());
+  };
 
   controls.addEventListener('start', () => {
     interacting = true;
   });
   controls.addEventListener('end', () => {
     interacting = false;
+    requestRender();
   });
-  controls.addEventListener('change', () => {
-    scheduler.invalidate();
-  });
+  controls.addEventListener('change', requestRender);
+
+  // The first frame plus any settling frames the initial tier's temporal effect
+  // needs. It stays bounded, so a still scene comes to rest.
+  requestRender();
 
   let inspection: HiveInspection | null = null;
   let slidingTray: SlidingTray | null = null;
@@ -117,7 +135,7 @@ export async function createApp(
   // Warm up every pipeline before the first frame, hiding the shader compile
   // stutter that is most visible on the WebGL 2 fallback.
   try {
-    await renderer.compileAsync(scene, camera);
+    await effects.compileAsync();
   } catch (error) {
     console.error('[bees] Could not precompile the scene.', error);
   }
@@ -126,22 +144,20 @@ export async function createApp(
     camera.aspect = window.innerWidth / window.innerHeight;
     camera.updateProjectionMatrix();
     renderer.setSize(window.innerWidth, window.innerHeight);
-    scheduler.invalidate();
+    requestRender();
   };
   window.addEventListener('resize', resize);
 
   startLoop(() => {
     const animating = (inspection?.isAnimating ?? false) || (slidingTray?.isAnimating ?? false);
 
-    const render = scheduler.shouldRender({
-      input: interacting,
-      damping,
-      // Draw one more frame after a tween ends, so its final pose reaches the
-      // screen instead of being skipped on the tick that completes it.
-      animating: animating || wasAnimating,
-    });
+    // Draw the tween's final pose and let a temporal effect settle after it.
+    if (wasAnimating && !animating) {
+      requestRender();
+    }
     wasAnimating = animating;
 
+    const render = scheduler.shouldRender({ input: interacting, damping, animating });
     if (!render) {
       return;
     }
@@ -149,7 +165,9 @@ export async function createApp(
     // Advancing the controls only while drawing keeps their damping tail
     // running frame by frame, and stops the clock once it settles.
     damping = controls.update();
-    renderer.render(scene, camera);
+    // The focus follows the lifted component as it moves, so read it each frame.
+    effects.setFocusPoint(inspection?.focusPoint ?? null);
+    effects.render();
     debugOverlay?.frame(performance.now());
   });
 
@@ -159,18 +177,18 @@ export async function createApp(
     get qualityTier(): QualityTier {
       return qualityTier;
     },
-    requestRender(): void {
-      scheduler.invalidate();
-    },
+    requestRender,
     setQualityTier(tier: QualityTier): void {
       const changed = tier !== qualityTier;
       qualityTier = tier;
       if (changed) {
         applyQualityTier(renderer, sun, tier);
+        effects.setTier(tier);
       }
       saveQualityTier(storage, tier);
-      // Settings changes have no ongoing state, so ask for one frame.
-      scheduler.invalidate();
+      // Settings changes have no ongoing state, so ask for a frame and let a
+      // newly enabled temporal effect settle.
+      requestRender();
     },
   };
 }

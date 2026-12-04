@@ -3,6 +3,7 @@ import { BoxGeometry, Group, Mesh, MeshBasicMaterial, PerspectiveCamera } from '
 import { advanceAnimationTime, resetAnimationTime } from '../../../tests/support/gsap-clock';
 import { dimensions, millimetresToMetres } from '../../domain/dimensions';
 import { hiveLayout } from '../../domain/hive';
+import { removableComponentCentre, restingPositions } from '../../domain/hive-opening';
 import { createHiveInspection, type HiveInspection } from './inspection';
 import type { LoadedHive } from './hive';
 
@@ -86,6 +87,30 @@ function createHarness(): Harness {
 beforeEach(resetAnimationTime);
 
 describe('hive inspection input', () => {
+  it('has no depth-of-field focus while the hive is closed', () => {
+    const { inspection } = createHarness();
+    expect(inspection.focusPoint).toBeNull();
+  });
+
+  it('focuses the depth of field on the lifted component centre (SPEC §12.1)', () => {
+    const { inspection, roof, fire } = createHarness();
+    const layout = hiveLayout();
+    const resting = restingPositions();
+
+    fire('pointerdown', pointer({}));
+    fire('pointerup', pointer({}));
+    advanceAnimationTime(1);
+
+    const focus = inspection.focusPoint;
+    expect(focus).not.toBeNull();
+    expect(focus?.x).toBeCloseTo(resting.roof.x, 6);
+    expect(focus?.z).toBeCloseTo(resting.roof.z, 6);
+    // Above the ground, not at the removable group's origin under the hive.
+    expect(focus?.y).toBeGreaterThan(0);
+    expect(focus?.y).not.toBeCloseTo(roof.position.y, 3);
+    expect(focus?.y).toBeCloseTo(removableComponentCentre('roof', layout.roof, roof.position).y, 6);
+  });
+
   it('moves the roof after a primary left tap', () => {
     const { inspection, roof, fire } = createHarness();
 
