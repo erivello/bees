@@ -47,6 +47,47 @@ body {
   font-size: 0.9rem;
 }
 
+#ui .settings-panel {
+  position: fixed;
+  bottom: 0.75rem;
+  left: 0.75rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  min-width: 12rem;
+  padding: 0.6rem 0.75rem;
+  border-radius: 0.5rem;
+  background: rgb(255 255 255 / 82%);
+  color: #1f2a12;
+  pointer-events: auto;
+  text-shadow: none;
+  box-shadow: 0 2px 8px rgb(15 22 10 / 18%);
+}
+
+#ui .settings-panel h2 {
+  margin: 0;
+  font-size: 0.8rem;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+#ui .settings-panel__label {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  font-size: 0.8rem;
+}
+
+#ui .settings-panel__select {
+  padding: 0.3rem 0.4rem;
+  border: 1px solid rgb(31 42 18 / 25%);
+  border-radius: 0.3rem;
+  background: #fff;
+  color: inherit;
+  font: inherit;
+  font-size: 0.9rem;
+}
+
 #ui .debug-overlay {
   position: fixed;
   top: 0.75rem;

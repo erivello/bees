@@ -205,6 +205,7 @@ Ronzio spaziale che cresce con il nervosismo, suoni dell'ambiente (vento, uccell
 ### 8.2 Interfaccia
 - Testi **solo in italiano**, ma tutti in file di traduzione centralizzati, pronti per l'inglese *(tecnica: `src/core/i18n/it.json`)*.
 - Interfaccia minimale sopra la scena: pannello impostazioni (livello di qualità, ora, mese e meteo), attrezzo in uso, scheda di identificazione.
+- Il pannello impostazioni **ricorda le scelte nel browser** tra una visita e l'altra, compreso un livello di qualità forzato dall'utente (decisione dell'utente, 2026-12-03).
 
 ---
 
@@ -279,6 +280,7 @@ Decisioni dell'utente, 2026-12-03 (ADR 0010):
 
 - Verifica: misura sul telefono di riferimento prima di chiudere una fase; durante lo sviluppo, rallentamento di CPU e GPU in Chrome *(tecnica)*.
 - Da verificare sul telefono di riferimento: che Chrome abbia WebGPU attivo (`chrome://gpu`).
+- Il pannello impostazioni ricorda nel browser il livello scelto, compreso quello forzato dall'utente: alla visita successiva riparte da lì invece che dalla scelta automatica (decisione dell'utente, 2026-12-03).
 - Per i test, il parametro `?renderer=webgl` nell'URL forza la ricaduta WebGL 2; il backend attivo è scritto nella console *(tecnica)*.
 - Per le misure, il parametro `?debug=1` nell'URL mostra un overlay con FPS, tempo per frame e numero di frame disegnati; la procedura di misura è in `AGENTS.md` *(tecnica)*.
 

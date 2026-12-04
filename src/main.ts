@@ -3,6 +3,7 @@ import { createApp } from './core/app';
 import { applyDocumentTranslations, t } from './core/i18n';
 import { createDebugOverlay, isDebugEnabled } from './features/ui/debug-overlay';
 import { createOverlay } from './features/ui/overlay';
+import { createSettingsPanel } from './features/ui/settings-panel';
 
 applyDocumentTranslations();
 
@@ -16,7 +17,14 @@ if (!canvas || !uiRoot) {
 const overlay = createOverlay(uiRoot);
 const debugOverlay = isDebugEnabled(window.location.search) ? createDebugOverlay(uiRoot) : null;
 
-createApp(canvas, overlay, debugOverlay).catch((error: unknown) => {
-  console.error(error);
-  overlay.setStatus(t('scene.error'));
-});
+createApp(canvas, overlay, debugOverlay)
+  .then((app) => {
+    createSettingsPanel(uiRoot, {
+      tier: app.qualityTier,
+      onChange: (tier) => app.setQualityTier(tier),
+    });
+  })
+  .catch((error: unknown) => {
+    console.error(error);
+    overlay.setStatus(t('scene.error'));
+  });

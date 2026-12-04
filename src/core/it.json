@@ -12,5 +12,13 @@
     "frameTime": "Tempo frame",
     "frames": "Frame disegnati",
     "milliseconds": "ms"
+  },
+  "settings": {
+    "title": "Impostazioni",
+    "quality": "Qualità grafica",
+    "qualityHigh": "Alta",
+    "qualityMedium": "Media",
+    "qualityLow": "Bassa",
+    "qualityMinimum": "Minima"
   }
 }
