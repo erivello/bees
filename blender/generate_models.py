@@ -60,9 +60,9 @@ Entrance reducer — ``public/models/entrance-reducer.glb``:
   - ``EntranceReducer_Right``  right half of the comb, with its slots
 
 Queen excluder — ``public/models/queen-excluder.glb``:
-  - ``QueenExcluder``       root node of the queen excluder
-  - ``QueenExcluder_Rim``   wooden rim
-  - ``QueenExcluder_Bars``  metal bars
+  - ``QueenExcluder``         root node of the frameless bar queen excluder
+  - ``QueenExcluder_Straps``  flat cross straps across the box width
+  - ``QueenExcluder_Wires``   round wires running front to back on the straps
 
 Super box — ``public/models/super-box.glb``:
   - ``SuperBox``             root node of the open super
@@ -494,6 +494,57 @@ def add_box(
         edge_top_uvs=edge_top_uvs,
         edge_u_repeat=edge_u_repeat,
     )
+
+
+def add_wires(name, wires, material, segments=8):
+    """One mesh of round wires running along Y, each a low-poly cylinder.
+
+    ``wires`` items are ``(x, y_start, y_end, z_centre, radius)``. The wires
+    share one metal material and stay in a single mesh so the GLB stays light.
+    """
+    vertices = []
+    vertex_uvs = []
+    faces = []
+
+    for x, y_start, y_end, z_centre, radius in wires:
+        offset = len(vertices)
+        for y in (y_start, y_end):
+            for index in range(segments):
+                angle = 2 * math.pi * index / segments
+                vertices.append(
+                    (
+                        x + radius * math.cos(angle),
+                        y,
+                        z_centre + radius * math.sin(angle),
+                    )
+                )
+                vertex_uvs.append((index / segments, y / UV_TILE_METRES))
+
+        for index in range(segments):
+            next_index = (index + 1) % segments
+            bottom = offset + index
+            bottom_next = offset + next_index
+            top = offset + segments + index
+            top_next = offset + segments + next_index
+            faces.append((bottom, bottom_next, top_next, top))
+        faces.append(tuple(offset + index for index in range(segments)))
+        faces.append(tuple(offset + segments + index for index in range(segments)))
+
+    mesh = bpy.data.meshes.new(name)
+    mesh.from_pydata(vertices, [], faces)
+    mesh.update()
+
+    uv_layer = mesh.uv_layers.new(name="UVMap")
+    for polygon in mesh.polygons:
+        for loop_index in polygon.loop_indices:
+            vertex_index = mesh.loops[loop_index].vertex_index
+            uv_layer.data[loop_index].uv = vertex_uvs[vertex_index]
+
+    obj = bpy.data.objects.new(name, mesh)
+    obj.data.materials.append(material)
+    bpy.context.collection.objects.link(obj)
+    recalc_face_normals(obj)
+    return obj
 
 
 def recalc_face_normals(obj):
@@ -1476,66 +1527,65 @@ def build_entrance_reducer(reducer, materials):
 
 
 def build_queen_excluder(excluder, materials):
-    wood = materials["wood"]
-    edge = materials["edge"]
+    """Frameless galvanised bar grid: round wires welded to flat cross straps.
+
+    The wires run front to back (along the 500 mm side, parallel to the frame
+    top bars); the flat straps run across the box length (435 mm side), one on
+    each edge and evenly spaced.
+    """
     metal = materials["metal"]
 
     length = excluder["length"] * MM_TO_M
     width = excluder["width"] * MM_TO_M
     thickness = excluder["thickness"] * MM_TO_M
-    rim_width = excluder["rimWidth"] * MM_TO_M
-    bar_width = excluder["barWidth"] * MM_TO_M
-    bar_count = excluder["barCount"]
+    wire_diameter = excluder["wireDiameter"] * MM_TO_M
+    wire_pitch = excluder["wirePitch"] * MM_TO_M
+    strap_count = excluder["strapCount"]
+    strap_width = excluder["strapWidth"] * MM_TO_M
+    strap_thickness = excluder["strapThickness"] * MM_TO_M
 
-    usable_width = width - 2 * rim_width
-    if usable_width <= 0:
-        raise ValueError("The queen excluder rim must be narrower than the board.")
-    if bar_count <= 0:
-        raise ValueError("The queen excluder needs at least one bar.")
-
-    bar_spacing = usable_width / bar_count
-    if bar_width >= bar_spacing:
-        raise ValueError("The queen excluder bars must not touch each other.")
+    if abs(wire_diameter + strap_thickness - thickness) > 1e-9:
+        raise ValueError(
+            "queenExcluder.thickness must equal wireDiameter + strapThickness."
+        )
+    if wire_pitch <= wire_diameter:
+        raise ValueError("The queen excluder wires must not touch each other.")
+    if strap_count < 2:
+        raise ValueError("The queen excluder needs at least two straps.")
+    if strap_width >= width:
+        raise ValueError("The queen excluder straps must be narrower than the board.")
 
     half_length = length / 2
     half_width = width / 2
 
-    bars = []
-    for index in range(bar_count):
-        centre = -usable_width / 2 + bar_spacing * (index + 0.5)
-        bars.append(
+    strap_span = width - strap_width
+    strap_spacing = strap_span / (strap_count - 1)
+    straps = []
+    for index in range(strap_count):
+        centre = -strap_span / 2 + strap_spacing * index
+        straps.append(
             (
-                (-half_length + rim_width, centre - bar_width / 2, 0.0),
-                (half_length - rim_width, centre + bar_width / 2, thickness),
+                (-half_length, centre - strap_width / 2, 0.0),
+                (half_length, centre + strap_width / 2, strap_thickness),
             )
         )
 
+    wire_count = math.floor((length - wire_diameter) / wire_pitch) + 1
+    first_wire = -((wire_count - 1) * wire_pitch) / 2
+    wires = [
+        (
+            first_wire + index * wire_pitch,
+            -half_width,
+            half_width,
+            strap_thickness + wire_diameter / 2,
+            wire_diameter / 2,
+        )
+        for index in range(wire_count)
+    ]
+
     parts = [
-        add_boxes(
-            "QueenExcluder_Rim",
-            [
-                (
-                    (-half_length, -half_width, 0.0),
-                    (half_length, -half_width + rim_width, thickness),
-                ),
-                (
-                    (-half_length, half_width - rim_width, 0.0),
-                    (half_length, half_width, thickness),
-                ),
-                (
-                    (-half_length, -half_width + rim_width, 0.0),
-                    (-half_length + rim_width, half_width - rim_width, thickness),
-                ),
-                (
-                    (half_length - rim_width, -half_width + rim_width, 0.0),
-                    (half_length, half_width - rim_width, thickness),
-                ),
-            ],
-            wood,
-            top_material=edge,
-            edge_top_uvs=True,
-        ),
-        add_boxes("QueenExcluder_Bars", bars, metal),
+        add_boxes("QueenExcluder_Straps", straps, metal),
+        add_wires("QueenExcluder_Wires", wires, metal),
     ]
 
     root = make_root("QueenExcluder")

@@ -17,7 +17,8 @@ import {
   framesTopBarsFit,
   millimetresToMetres,
   parseDimensions,
-  queenExcluderBarCentres,
+  queenExcluderStrapCentres,
+  queenExcluderWireCentres,
   rebateShelfInBox,
   roofFrameHeight,
   roofFrameOffset,
@@ -211,7 +212,9 @@ describe('dimensions.json', () => {
 
   it('loads the top-of-the-hive measurements from the shared file', () => {
     expect(dimensions.queenExcluder.length).toBeGreaterThan(0);
-    expect(dimensions.queenExcluder.barCount).toBeGreaterThan(0);
+    expect(dimensions.queenExcluder.wireDiameter).toBeGreaterThan(0);
+    expect(dimensions.queenExcluder.wirePitch).toBeGreaterThan(0);
+    expect(dimensions.queenExcluder.strapCount).toBe(7);
     expect(dimensions.superBox.frameCount).toBe(9);
     expect(dimensions.superFrame.topBarThickness).toBeGreaterThan(0);
     expect(dimensions.innerCover.holeDiameter).toBeGreaterThan(0);
@@ -234,19 +237,49 @@ describe('dimensions.json', () => {
     }
   });
 
-  it('spaces the queen excluder bars evenly without touching', () => {
+  it('spaces the queen excluder wires on the pitch and keeps them on the board', () => {
     const excluder = dimensions.queenExcluder;
-    const centres = queenExcluderBarCentres(excluder);
-    const usableWidth = excluder.width - 2 * excluder.rimWidth;
-    const spacing = usableWidth / excluder.barCount;
+    const centres = queenExcluderWireCentres(excluder);
+    const expectedCount =
+      Math.floor((excluder.length - excluder.wireDiameter) / excluder.wirePitch) + 1;
 
-    expect(centres).toHaveLength(excluder.barCount);
-    expect(excluder.barWidth).toBeLessThan(spacing);
+    expect(centres).toHaveLength(expectedCount);
+    expect(excluder.wirePitch).toBeGreaterThan(excluder.wireDiameter);
+    for (let index = 1; index < centres.length; index += 1) {
+      const previous = centres[index - 1] ?? 0;
+      const current = centres[index] ?? 0;
+      expect(current - previous).toBeCloseTo(excluder.wirePitch);
+    }
+
+    const halfLength = excluder.length / 2;
+    expect(Math.min(...centres) - excluder.wireDiameter / 2).toBeGreaterThanOrEqual(-halfLength);
+    expect(Math.max(...centres) + excluder.wireDiameter / 2).toBeLessThanOrEqual(halfLength);
+  });
+
+  it('spaces the seven cross straps evenly, one on each edge of the width', () => {
+    const excluder = dimensions.queenExcluder;
+    const centres = queenExcluderStrapCentres(excluder);
+    const spacing = (excluder.width - excluder.strapWidth) / (excluder.strapCount - 1);
+
+    expect(centres).toHaveLength(excluder.strapCount);
+    expect(excluder.strapWidth).toBeLessThan(excluder.width);
     for (let index = 1; index < centres.length; index += 1) {
       const previous = centres[index - 1] ?? 0;
       const current = centres[index] ?? 0;
       expect(current - previous).toBeCloseTo(spacing);
     }
+
+    const halfWidth = excluder.width / 2;
+    expect(Math.abs(centres[0] ?? 0) + excluder.strapWidth / 2).toBeCloseTo(halfWidth);
+    expect(Math.abs(centres[centres.length - 1] ?? 0) + excluder.strapWidth / 2).toBeCloseTo(
+      halfWidth,
+    );
+  });
+
+  it('makes the excluder thickness the wire diameter plus the strap thickness', () => {
+    const excluder = dimensions.queenExcluder;
+
+    expect(excluder.thickness).toBeCloseTo(excluder.wireDiameter + excluder.strapThickness);
   });
 
   it('loads the inspection measurements from the shared file', () => {

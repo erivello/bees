@@ -6,6 +6,7 @@ import {
   broodBoxExternalSizeMetres,
   dimensions,
   millimetresToMetres,
+  queenExcluderWireCentres,
   rebateShelfInBox,
   type Size3,
 } from '../src/domain/dimensions';
@@ -48,7 +49,9 @@ interface GltfNode {
 
 interface GltfPrimitive {
   attributes: { POSITION?: number; TEXCOORD_0?: number };
+  indices?: number;
   material?: number;
+  mode?: number;
 }
 
 interface GltfMesh {
@@ -301,6 +304,23 @@ function nodeMaterialNames(json: GltfJson, nodeName: string): string[] {
     .filter((name): name is string => typeof name === 'string');
 }
 
+function triangleCount(json: GltfJson): number {
+  const accessors = json.accessors ?? [];
+
+  return (json.meshes ?? [])
+    .flatMap((mesh) => mesh.primitives)
+    .reduce((total, primitive) => {
+      if (primitive.mode !== undefined && primitive.mode !== 4) {
+        return total;
+      }
+      const count =
+        typeof primitive.indices === 'number'
+          ? (accessors[primitive.indices]?.count ?? 0)
+          : (accessors[primitive.attributes.POSITION ?? -1]?.count ?? 0);
+      return total + Math.floor(count / 3);
+    }, 0);
+}
+
 function modelSpecs(): ModelSpec[] {
   const {
     broodBox,
@@ -497,7 +517,8 @@ describe('materials', () => {
     expect(nodeMaterialNames(roof, ROOF_NODES.frame)).toContain('HiveWood');
 
     const excluder = readGlb(QUEEN_EXCLUDER_MODEL_FILE).json;
-    expect(nodeMaterialNames(excluder, QUEEN_EXCLUDER_NODES.bars)).toContain('HiveMetal');
+    expect(nodeMaterialNames(excluder, QUEEN_EXCLUDER_NODES.straps)).toContain('HiveMetal');
+    expect(nodeMaterialNames(excluder, QUEEN_EXCLUDER_NODES.wires)).toContain('HiveMetal');
 
     const broodBox = readGlb(BROOD_BOX_MODEL_FILE).json;
     expect(nodeMaterialNames(broodBox, BROOD_BOX_NODES.canopy)).toContain('HiveMetal');
@@ -567,9 +588,6 @@ describe('materials', () => {
 
     const innerCover = readGlb(INNER_COVER_MODEL_FILE).json;
     expect(nodeMaterialNames(innerCover, INNER_COVER_NODES.board)).toContain('HiveWaxPropolis');
-
-    const excluder = readGlb(QUEEN_EXCLUDER_MODEL_FILE).json;
-    expect(nodeMaterialNames(excluder, QUEEN_EXCLUDER_NODES.rim)).toContain('HiveWaxPropolis');
   });
 
   it('exports texture coordinates for every textured primitive', () => {
@@ -905,6 +923,60 @@ describe('galvanised tray', () => {
       const insideWidth = Math.abs(z) < halfWidth - sheetThickness - 1e-6;
       expect(insideLength && insideWidth).toBe(false);
     }
+  });
+});
+
+describe('frameless bar queen excluder', () => {
+  it('is a galvanised grid with no wooden rim or bars', () => {
+    const glb = readGlbJson(QUEEN_EXCLUDER_MODEL_FILE);
+    const materials = new Set(
+      (glb.meshes ?? []).flatMap((mesh) =>
+        mesh.primitives.map((primitive) => (glb.materials ?? [])[primitive.material ?? -1]?.name),
+      ),
+    );
+
+    expect(materials).toContain('HiveMetal');
+    expect(materials).not.toContain('HiveWood');
+    expect(materials).not.toContain('HiveWaxPropolis');
+  });
+
+  it('lays round wires front to back, on the pitch, over the flat straps', () => {
+    const glb = readGlb(QUEEN_EXCLUDER_MODEL_FILE);
+    const { queenExcluder } = dimensions;
+    const wires = nodeBounds(glb.json, QUEEN_EXCLUDER_NODES.wires);
+    const centres = queenExcluderWireCentres(queenExcluder);
+    const wireXs = nodePositions(glb, QUEEN_EXCLUDER_NODES.wires).map(([x]) => x);
+    const halfDiameter = mm(queenExcluder.wireDiameter) / 2;
+
+    // The wires span the full 500 mm depth, parallel to the frame top bars.
+    expect(wires.max[2] - wires.min[2]).toBeCloseTo(mm(queenExcluder.width), 4);
+    // Each wire sits on top of the straps, adding its diameter to the height.
+    expect(wires.min[1]).toBeCloseTo(mm(queenExcluder.strapThickness), 4);
+    expect(wires.max[1]).toBeCloseTo(mm(queenExcluder.thickness), 4);
+    expect(wires.max[1] - wires.min[1]).toBeCloseTo(mm(queenExcluder.wireDiameter), 4);
+
+    expect(wires.min[0]).toBeCloseTo(mm(centres[0] ?? 0) - halfDiameter, 4);
+    expect(wires.max[0]).toBeCloseTo(mm(centres[centres.length - 1] ?? 0) + halfDiameter, 4);
+    for (const centre of centres) {
+      expect(wireXs.some((x) => Math.abs(x - mm(centre)) < 1e-6)).toBe(true);
+    }
+  });
+
+  it('runs seven flat straps across the length, one on each edge', () => {
+    const glb = readGlb(QUEEN_EXCLUDER_MODEL_FILE);
+    const { queenExcluder } = dimensions;
+    const straps = nodeBounds(glb.json, QUEEN_EXCLUDER_NODES.straps);
+    const edges = uniqueSorted(nodePositions(glb, QUEEN_EXCLUDER_NODES.straps).map(([, , z]) => z));
+
+    expect(edges).toHaveLength(queenExcluder.strapCount * 2);
+    expect(straps.max[0] - straps.min[0]).toBeCloseTo(mm(queenExcluder.length), 4);
+    expect(straps.max[2] - straps.min[2]).toBeCloseTo(mm(queenExcluder.width), 4);
+    expect(straps.min[1]).toBeCloseTo(0, 4);
+    expect(straps.max[1] - straps.min[1]).toBeCloseTo(mm(queenExcluder.strapThickness), 4);
+  });
+
+  it('keeps the excluder low-poly for mobile', () => {
+    expect(triangleCount(readGlbJson(QUEEN_EXCLUDER_MODEL_FILE))).toBeLessThanOrEqual(2500);
   });
 });
 
