@@ -23,10 +23,12 @@ nido e melario e le misure dei distanziatori (SPEC §12).
 
 Sono ancora valori di partenza anche le misure del fondo antivarroa, del
 cassettino (spessore della lamiera `traySheetThickness`, altezza dei bordi
-ripiegati `trayRimHeight` e corsa `traySlideDistance`), del predellino, del
-riduttore di porticina (larghezza, altezza, spessore e passo delle fessure a pettine),
-della tettoia sopra la porticina (larghezza, sporgenza, inclinazione, lamiera e
-sezione del listello), delle barre dell'escludiregina, del coprifavo a cassetta
+ripiegati `trayRimHeight` e corsa `traySlideDistance`), dei traversi sotto il
+fondo, del predellino, del riduttore di porticina (larghezza, altezza, spessore
+e passo delle fessure a pettine), della tettoia sopra la porticina (sporgenza,
+inclinazione, altezza di fissaggio, lamiera, risvolto, gocciolatoio, ali
+laterali, paretine in legno e sezione del listello), delle barre
+dell'escludiregina, del coprifavo a cassetta
 (altezza, tavola di fondo, cornice e foro del nutritore), del tetto (orlo,
 pieghe d'angolo e telaio) e della ferramenta (maniglie, incavi e clip), tutte da
 confermare con l'utente (SPEC §12).
@@ -54,7 +56,7 @@ maniglie pieghevoli del nido, le clip da nomadismo di fondo, casse e melario, le
 distanziatori dentellati sulle battute usano `HiveMetal`, con una piccola
 environment map applicata solo ai materiali
 metallici per avere riflessi da lamiera senza schiarire il resto della scena;
-il telaio del tetto, il listello della tettoia, la cornice del coprifavo, il
+il telaio del tetto, il listello e le paretine della tettoia, la cornice del coprifavo, il
 fondo del coprifavo e gli incavi del melario restano `HiveWood`. La rete
 antivarroa resta un metallo scuro
 senza texture. Le venature
@@ -80,8 +82,10 @@ documentati qui; cambiarli richiede di aggiornare codice e test insieme.
 | `BroodBox_HandleLeft`         | maniglia metallica pieghevole sul lato lungo sinistro             |
 | `BroodBox_HandleRight`        | maniglia metallica pieghevole sul lato lungo destro               |
 | `BroodBox_CornerClips`        | clip metalliche da nomadismo ai quattro angoli                    |
-| `BroodBox_Canopy`             | tettoia in lamiera zincata inclinata sopra la porticina           |
-| `BroodBox_CanopyBatten`       | listello in legno che fissa la tettoia alla parete anteriore      |
+| `BroodBox_Canopy`             | tettoia in lamiera zincata piegata, sulle paretine in legno       |
+| `BroodBox_CanopyBatten`       | listello in legno sotto la tettoia, contro la parete anteriore    |
+| `BroodBox_PorchLeft`          | paretina laterale in legno sotto la tettoia, a sinistra           |
+| `BroodBox_PorchRight`         | paretina laterale in legno sotto la tettoia, a destra             |
 
 I telaini sono **a freddo**: il portafavo corre in profondità (Z) e le alette
 poggiano sulle battute ricavate nelle pareti anteriore e posteriore. Le battute
@@ -100,15 +104,17 @@ incavo per telaino alla spaziatura di `dimensions.json`, sono nodi separati.
 
 ### `public/models/bottom-board.glb`
 
-| Nodo                      | Descrizione                                    |
-| ------------------------- | ---------------------------------------------- |
-| `BottomBoard`             | radice del fondo antivarroa                    |
-| `BottomBoard_RimFront`    | bordo anteriore (+Z) con apertura porticina    |
-| `BottomBoard_RimBack`     | bordo posteriore (‑Z) con fessura cassettino   |
-| `BottomBoard_RimLeft`     | bordo sinistro (‑X)                            |
-| `BottomBoard_RimRight`    | bordo destro (+X)                              |
-| `BottomBoard_Screen`      | rete antivarroa                                |
-| `BottomBoard_CornerClips` | clip metalliche da nomadismo ai quattro angoli |
+| Nodo                      | Descrizione                                               |
+| ------------------------- | --------------------------------------------------------- |
+| `BottomBoard`             | radice del fondo antivarroa                               |
+| `BottomBoard_RimFront`    | bordo anteriore (+Z) con apertura porticina               |
+| `BottomBoard_RimBack`     | bordo posteriore (‑Z) con fessura cassettino              |
+| `BottomBoard_RimLeft`     | bordo sinistro (‑X)                                       |
+| `BottomBoard_RimRight`    | bordo destro (+X)                                         |
+| `BottomBoard_Screen`      | rete antivarroa                                           |
+| `BottomBoard_CornerClips` | clip metalliche da nomadismo ai quattro angoli            |
+| `BottomBoard_RunnerLeft`  | traverso in legno sotto il lato sinistro, solleva l'arnia |
+| `BottomBoard_RunnerRight` | traverso in legno sotto il lato destro                    |
 
 ### `public/models/tray.glb`
 

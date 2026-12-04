@@ -69,6 +69,10 @@ export interface BottomBoardDimensions {
   trayRimHeight: number;
   /** How far the tray slides out of the back of the bottom board. */
   traySlideDistance: number;
+  /** Width of the two runners under the board's long sides. */
+  runnerWidth: number;
+  /** Height of the runners, which raise the hive off the ground. */
+  runnerHeight: number;
 }
 
 export interface LandingBoardDimensions {
@@ -90,14 +94,24 @@ export interface EntranceReducerDimensions {
 }
 
 export interface EntranceCanopyDimensions {
-  /** Width of the sloped sheet across the front of the brood box. */
-  width: number;
   /** How far the sheet projects forward from the front wall. */
   projection: number;
   /** Downward slope of the sheet, in degrees. */
   slopeDegrees: number;
+  /** Height above the brood box bottom where the sheet meets the front wall. */
+  mountHeight: number;
   /** Thickness of the galvanised sheet. */
   sheetThickness: number;
+  /** Height of the sheet folded up against the front wall. */
+  backFlangeHeight: number;
+  /** Height of the drip edge folded down at the front. */
+  frontLipHeight: number;
+  /** Height of the sheet folded down over the outside of the porch side panels. */
+  sideFlangeHeight: number;
+  /** Thickness of the wooden porch side panels the canopy rests on. */
+  sidePanelThickness: number;
+  /** How far the porch side panels stand out from the front wall. */
+  sidePanelDepth: number;
   /** Height of the wooden batten that fixes the sheet to the wall. */
   battenHeight: number;
   /** How far the wooden batten stands out from the front wall. */
@@ -289,6 +303,8 @@ function readBottomBoard(source: Record<string, unknown>): BottomBoardDimensions
     traySheetThickness: readPositiveNumber(source, 'traySheetThickness'),
     trayRimHeight: readPositiveNumber(source, 'trayRimHeight'),
     traySlideDistance: readPositiveNumber(source, 'traySlideDistance'),
+    runnerWidth: readPositiveNumber(source, 'runnerWidth'),
+    runnerHeight: readPositiveNumber(source, 'runnerHeight'),
   };
 }
 
@@ -313,10 +329,15 @@ function readEntranceReducer(source: Record<string, unknown>): EntranceReducerDi
 
 function readEntranceCanopy(source: Record<string, unknown>): EntranceCanopyDimensions {
   return {
-    width: readPositiveNumber(source, 'width'),
     projection: readPositiveNumber(source, 'projection'),
     slopeDegrees: readPositiveNumber(source, 'slopeDegrees'),
+    mountHeight: readPositiveNumber(source, 'mountHeight'),
     sheetThickness: readPositiveNumber(source, 'sheetThickness'),
+    backFlangeHeight: readPositiveNumber(source, 'backFlangeHeight'),
+    frontLipHeight: readPositiveNumber(source, 'frontLipHeight'),
+    sideFlangeHeight: readPositiveNumber(source, 'sideFlangeHeight'),
+    sidePanelThickness: readPositiveNumber(source, 'sidePanelThickness'),
+    sidePanelDepth: readPositiveNumber(source, 'sidePanelDepth'),
     battenHeight: readPositiveNumber(source, 'battenHeight'),
     battenDepth: readPositiveNumber(source, 'battenDepth'),
   };
@@ -555,6 +576,25 @@ export function queenExcluderBarCentres(excluder: QueenExcluderDimensions): numb
     { length: excluder.barCount },
     (_, index) => -usableWidth / 2 + spacing * (index + 0.5),
   );
+}
+
+/**
+ * How far the entrance canopy's sheet drops from the front wall to its front
+ * edge, from its projection and slope. In millimetres.
+ */
+export function entranceCanopyDrop(canopy: EntranceCanopyDimensions): number {
+  return canopy.projection * Math.tan((canopy.slopeDegrees * Math.PI) / 180);
+}
+
+/**
+ * Width of the entrance canopy: the sheet spans the box and its sides fold
+ * down over the outside of the porch side panels. In millimetres.
+ */
+export function entranceCanopyWidth(
+  canopy: EntranceCanopyDimensions,
+  box: BroodBoxDimensions,
+): number {
+  return boxExternalSize(box).length + 2 * canopy.sheetThickness;
 }
 
 /**

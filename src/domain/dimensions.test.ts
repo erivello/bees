@@ -10,6 +10,8 @@ import {
   broodFramesSpan,
   broodFramesTopBarsFit,
   dimensions,
+  entranceCanopyDrop,
+  entranceCanopyWidth,
   frameBottomInBox,
   frameTopInBox,
   framesFit,
@@ -197,16 +199,34 @@ describe('dimensions.json', () => {
   it('loads the entrance canopy measurements from the shared file', () => {
     const canopy = dimensions.entranceCanopy;
 
-    expect(canopy.width).toBeGreaterThan(0);
-    expect(canopy.width).toBeLessThanOrEqual(
-      dimensions.broodBox.internalWidth + 2 * dimensions.broodBox.wallThickness,
+    expect(entranceCanopyWidth(canopy, dimensions.broodBox)).toBe(
+      boxExternalSize(dimensions.broodBox).length + 2 * canopy.sheetThickness,
     );
     expect(canopy.projection).toBeGreaterThan(0);
     expect(canopy.slopeDegrees).toBeGreaterThan(0);
     expect(canopy.slopeDegrees).toBeLessThan(90);
     expect(canopy.sheetThickness).toBeGreaterThan(0);
-    expect(canopy.battenHeight).toBeGreaterThanOrEqual(canopy.sheetThickness);
-    expect(canopy.battenDepth).toBeGreaterThan(0);
+    expect(canopy.backFlangeHeight).toBeGreaterThan(0);
+    expect(canopy.frontLipHeight).toBeGreaterThan(0);
+    expect(canopy.sideFlangeHeight).toBeGreaterThan(0);
+    // The porch side panels sit under the canopy, inside the box width.
+    expect(canopy.sidePanelDepth).toBeLessThanOrEqual(canopy.projection);
+    expect(2 * canopy.sidePanelThickness).toBeLessThan(boxExternalSize(dimensions.broodBox).length);
+    // The landing board fits between the porch side panels, flush at the front.
+    expect(dimensions.landingBoard.length).toBeLessThanOrEqual(
+      boxExternalSize(dimensions.broodBox).length - 2 * canopy.sidePanelThickness,
+    );
+    expect(canopy.sidePanelDepth).toBe(dimensions.landingBoard.depth);
+    expect(canopy.battenHeight).toBeGreaterThan(0);
+    expect(canopy.battenDepth).toBeLessThan(canopy.projection);
+    // Fixed high on the front wall: the flange stays below the corner clips
+    // and the drip edge stays above the box bottom.
+    expect(canopy.mountHeight + canopy.sheetThickness + canopy.backFlangeHeight).toBeLessThan(
+      dimensions.broodBox.wallHeight - dimensions.hardware.cornerClipHeight,
+    );
+    expect(canopy.mountHeight - entranceCanopyDrop(canopy) - canopy.frontLipHeight).toBeGreaterThan(
+      0,
+    );
   });
 
   it('loads the top-of-the-hive measurements from the shared file', () => {
