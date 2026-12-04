@@ -108,8 +108,23 @@ function formatBudget(statistics: FrameStatistics, targetFps: number): string {
 export function createBenchmark(root: HTMLElement): Benchmark {
   const element = document.createElement('div');
   element.className = 'benchmark-overlay';
-  element.setAttribute('aria-hidden', 'true');
+  // Nothing to show until the scene is loaded and the benchmark attaches.
+  element.hidden = true;
   root.append(element);
+
+  const closeButton = document.createElement('button');
+  closeButton.type = 'button';
+  closeButton.className = 'benchmark-overlay__close';
+  closeButton.textContent = '×';
+  closeButton.setAttribute('aria-label', t('benchmark.close'));
+  closeButton.title = t('benchmark.close');
+  closeButton.addEventListener('click', () => {
+    element.hidden = true;
+  });
+
+  function setContent(...children: Node[]): void {
+    element.replaceChildren(closeButton, ...children);
+  }
 
   const orbitOffset = new Vector3();
   const phaseResults = new Map<BenchmarkPhase, FrameStatistics>();
@@ -136,7 +151,7 @@ export function createBenchmark(root: HTMLElement): Benchmark {
     const line = document.createElement('p');
     line.textContent = `${t('benchmark.running')}: ${t(PHASE_LABEL_KEYS[phase])}`;
 
-    element.replaceChildren(heading, line);
+    setContent(heading, line);
   }
 
   function showResults(overall: FrameStatistics): void {
@@ -189,7 +204,7 @@ export function createBenchmark(root: HTMLElement): Benchmark {
     const done = document.createElement('p');
     done.textContent = t('benchmark.done');
 
-    element.replaceChildren(heading, meta, table, done);
+    setContent(heading, meta, table, done);
   }
 
   function beginPhase(next: BenchmarkPhase, timestampMs: number): void {
@@ -297,9 +312,12 @@ export function createBenchmark(root: HTMLElement): Benchmark {
 
     attach(next: BenchmarkContext): void {
       context = next;
+      element.hidden = false;
 
       if (next.inspection === null) {
-        element.textContent = t('scene.error');
+        const error = document.createElement('p');
+        error.textContent = t('scene.error');
+        setContent(error);
         return;
       }
 

@@ -295,7 +295,9 @@ Decisioni dell'utente, 2026-12-03 (ADR 0010):
 - Per le misure, il parametro `?debug=1` nell'URL mostra un overlay con FPS, tempo per frame e numero di frame disegnati; la procedura di misura è in `AGENTS.md` *(tecnica)*.
 - Scelta automatica del livello: su dispositivi touch (`navigator.maxTouchPoints > 0`) parte al massimo da Medio, e da Basso se ha meno di 4 core o meno di 4 GB; la ricaduta WebGL 2 parte sempre da Minimo. Soglie iniziali da tarare con le misure sul telefono di riferimento *(tecnica)*.
 - Di notte (intensità del sole a zero) il sole non proietta ombre, così la scena non esegue un passaggio d'ombra inutile *(tecnica)*.
-- Il parametro `?bench=1` nell'URL esegue una sequenza fissa (orbita, apertura e chiusura dell'arnia) e mostra FPS medi, 1% low, frame peggiore, backend, livello, draw call e superamento dei budget di 30 e 60 FPS; si combina con `?renderer=webgl` e `?quality=` *(tecnica)*.
+- Il parametro `?bench=1` nell'URL esegue una sequenza fissa (orbita, apertura e chiusura dell'arnia) e mostra FPS medi, 1% low, frame peggiore, backend, livello, draw call e superamento dei budget di 30 e 60 FPS; si combina con `?renderer=webgl` e `?quality=` *(tecnica)*. La tabella dei risultati entra nello schermo del telefono tenuto in verticale e la finestra si può chiudere *(tecnica)*.
+- Il giudizio sul budget tollera l'1% sotto la frequenza nominale (cioè passa da `target × 0,99` in su), per i display che aggiornano appena sotto (es. 59,94 Hz): con vsync, un'orbita a 59,94 FPS risulta comunque "sì" per i 60 FPS *(tecnica)*.
+- Prima del primo frame interattivo la scena viene scaldata con esattamente due disegni completi mentre è ancora visibile il messaggio di caricamento, poi si attende che la GPU abbia finito il lavoro accodato: così la compilazione degli effetti, l'upload delle texture e le pipeline rimandate al processo GPU non producono uno scatto al primo movimento *(tecnica)*.
 
 ### 12.2 Punti aperti da verificare
 - **Misure Dadant-Blatt** (3.2): le misure esterne sono decise (disegno Pitarresi "Nomadismo 10 T", 2026-12-03). Restano da confermare con l'utente:

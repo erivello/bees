@@ -15,6 +15,14 @@ export type BenchmarkPhase = (typeof BENCHMARK_PHASES)[number];
 export const PHONE_BUDGET_FPS = 30;
 export const DESKTOP_BUDGET_FPS = 60;
 
+/**
+ * A display that refreshes just below the nominal budget still counts as met:
+ * vsync at 59.94 Hz can never average the full 60 FPS. The 1% slack covers that
+ * refresh and the timing noise of `requestAnimationFrame` without accepting a
+ * genuinely slower run.
+ */
+export const BUDGET_TOLERANCE_RATIO = 0.01;
+
 /** Average FPS, 1% low FPS and worst frame time for a set of frame durations. */
 export interface FrameStatistics {
   /** Frames that contributed to the statistics. */
@@ -70,9 +78,13 @@ export function frameStatistics(frameTimesMs: readonly number[]): FrameStatistic
   };
 }
 
-/** Whether a measured phase meets a target FPS, judged on its average. */
+/**
+ * Whether a measured phase meets a target FPS, judged on its average. The
+ * target keeps a small tolerance so a display capped just under the budget by
+ * vsync (59.94 Hz, for example) is not reported as a failure.
+ */
 export function meetsBudget(statistics: FrameStatistics, targetFps: number): boolean {
-  return statistics.frames > 0 && statistics.averageFps >= targetFps;
+  return statistics.frames > 0 && statistics.averageFps >= targetFps * (1 - BUDGET_TOLERANCE_RATIO);
 }
 
 /** Whether the URL asks for the scripted benchmark with `?bench=1`. */

@@ -23,6 +23,30 @@ function detectBackend(renderer: WebGPURenderer): RendererBackend {
 }
 
 /**
+ * Waits until the GPU has finished the work submitted so far. A draw returns
+ * before the GPU is done on WebGPU, where pipelines and texture uploads are
+ * compiled in the GPU process, and partly on WebGL 2 too. Warm-up draws need
+ * this, otherwise the first interactive frame waits for that work and stalls.
+ */
+export async function waitForGpu(
+  renderer: WebGPURenderer,
+  backend: RendererBackend,
+): Promise<void> {
+  if (backend === 'webgpu') {
+    const device = (
+      renderer.backend as unknown as {
+        device?: { queue: { onSubmittedWorkDone(): Promise<void> } } | null;
+      }
+    ).device;
+    await device?.queue.onSubmittedWorkDone();
+    return;
+  }
+
+  const context = renderer.getContext() as { finish?: () => void } | null;
+  context?.finish?.();
+}
+
+/**
  * Creates the WebGPU renderer, which falls back to its WebGL 2 backend when
  * WebGPU is unavailable or the fallback is forced with `?renderer=webgl`.
  * The renderer initialises asynchronously, so callers must await this function
