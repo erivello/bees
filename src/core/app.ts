@@ -55,12 +55,21 @@ interface NavigatorWithDeviceMemory extends Navigator {
 }
 
 /**
- * How many warm-up frames the loading phase draws. The first compiles every
- * effect material and uploads the textures; the second fills the render
- * targets and mip chains those materials read, so the first interactive frame
- * only reuses cached resources.
+ * How many warm-up frames the loading phase draws, each in its own animation
+ * frame. Frames drawn back to back in one task are not enough: three.js builds
+ * the shadow and output-chain pipelines again on the first frame of a new
+ * animation frame, and on Metal a shadow pipeline alone can take over 200 ms.
+ * Three frames also cover the effect targets that alternate between frames,
+ * so the first interactive frame creates no pipeline at all.
  */
-const WARM_UP_FRAMES = 2;
+const WARM_UP_FRAMES = 3;
+
+/** Resolves on the browser's next animation frame. */
+function nextAnimationFrame(): Promise<void> {
+  return new Promise((resolve) => {
+    requestAnimationFrame(() => resolve());
+  });
+}
 
 function reportBackend(canvas: HTMLCanvasElement, backend: RendererBackend): void {
   canvas.dataset.rendererBackend = backend;
@@ -195,15 +204,17 @@ export async function createApp(
     console.error('[bees] Could not precompile the scene.', error);
   }
 
-  // Then draw the warm-up frames while the loading message is still up: the
-  // post-processing output chain still builds its shaders on the first draw,
-  // and the shadow map and the PBR textures are compiled or uploaded then too.
+  // Then draw the warm-up frames while the loading message is still up, each
+  // in its own animation frame like the real loop: the post-processing output
+  // chain still builds its shaders on the first draw, and the shadow map and
+  // the PBR textures are compiled or uploaded then too.
   // Wait for the GPU to finish that work as well, because on WebGPU a draw
   // returns while its pipelines and uploads are still pending in the GPU
   // process. Only then does the first interactive frame reuse warm resources
   // (SPEC 12.1, ADR 0007).
   try {
     for (let frame = 0; frame < WARM_UP_FRAMES; frame += 1) {
+      await nextAnimationFrame();
       effects.render();
     }
     await waitForGpu(renderer, backend);
