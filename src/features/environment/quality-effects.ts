@@ -1,4 +1,4 @@
-import { Vector3, type Object3D, type PerspectiveCamera, type Scene } from 'three';
+import { Vector3, type PerspectiveCamera, type Scene } from 'three';
 import { RenderPipeline, type Node, type WebGPURenderer } from 'three/webgpu';
 import {
   builtinAOContext,
@@ -26,11 +26,11 @@ const TRAA_SETTLE_FRAMES = 8;
 const GTAO_SAMPLE_COUNT = 16;
 const GTAO_RADIUS = 0.1;
 const GTAO_RESOLUTION_SCALE = 0.5;
-const DOF_FOCAL_LENGTH = 0.8;
-const DOF_BOKEH_SCALE = 3;
-const BLOOM_STRENGTH = 0.35;
-const BLOOM_RADIUS = 0.4;
-const BLOOM_THRESHOLD = 0.9;
+const DOF_FOCAL_LENGTH = 0.45;
+const DOF_BOKEH_SCALE = 2.5;
+const BLOOM_STRENGTH = 0.2;
+const BLOOM_RADIUS = 0.3;
+const BLOOM_THRESHOLD = 1;
 
 /** Anything a rebuilt effect chain must free before the next tier replaces it. */
 interface DisposableNode {
@@ -50,8 +50,8 @@ interface EffectChain {
 export interface QualityEffects {
   /** Rebuilds the effect chain for a tier without reloading the page. */
   setTier(tier: QualityTier): void;
-  /** The component the depth of field focuses on, or null to switch it off. */
-  setFocusTarget(target: Object3D | null): void;
+  /** The world-space point the depth of field focuses on, or null to switch it off. */
+  setFocusPoint(point: Vector3 | null): void;
   /** Precompiles the scene for the active tiers' passes, when there is one. */
   compileAsync(): Promise<void>;
   /** Extra frames the active effects need to settle after a change. */
@@ -78,12 +78,11 @@ export function createQualityEffects(
   const disabledOutput = vec4(0, 0, 1, 1);
   const focusDistance = uniform(1);
   const dofAmount = uniform(0);
-  const targetWorld = new Vector3();
   const viewDirection = new Vector3();
 
   let tier: QualityTier | null = null;
   let chain: EffectChain | null = null;
-  let focusTarget: Object3D | null = null;
+  let focusPoint: Vector3 | null = null;
 
   function disposeNode(node: DisposableNode): void {
     node.dispose?.();
@@ -168,19 +167,17 @@ export function createQualityEffects(
   }
 
   function updateFocus(): void {
-    if (focusTarget === null) {
+    if (focusPoint === null) {
       dofAmount.value = 0;
       return;
     }
 
     camera.updateMatrixWorld();
-    focusTarget.getWorldPosition(targetWorld);
     camera.getWorldDirection(viewDirection);
     focusDistance.value = Math.max(
       camera.near,
-      focusDistanceAlongView(camera.position, viewDirection, targetWorld),
+      focusDistanceAlongView(camera.position, viewDirection, focusPoint),
     );
-
     dofAmount.value = 1;
   }
 
@@ -202,8 +199,8 @@ export function createQualityEffects(
       updateFocus();
     },
 
-    setFocusTarget(target: Object3D | null): void {
-      focusTarget = target;
+    setFocusPoint(point: Vector3 | null): void {
+      focusPoint = point;
     },
 
     async compileAsync(): Promise<void> {

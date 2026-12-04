@@ -160,7 +160,7 @@ export async function createApp(
     // running frame by frame, and stops the clock once it settles.
     damping = controls.update();
     // The focus follows the lifted component as it moves, so read it each frame.
-    effects.setFocusTarget(inspection?.focusTarget ?? null);
+    effects.setFocusPoint(inspection?.focusPoint ?? null);
     effects.render();
     debugOverlay?.frame(performance.now());
   });

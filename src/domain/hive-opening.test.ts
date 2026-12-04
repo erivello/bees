@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { dimensions, millimetresToMetres } from './dimensions';
-import { hiveExternalSize } from './hive';
+import { hiveExternalSize, hiveLayout } from './hive';
 import {
   canRemove,
   canReturn,
@@ -11,6 +11,7 @@ import {
   nextToRemove,
   nextToReturn,
   REMOVAL_ORDER,
+  removableComponentCentre,
   removableComponentSizes,
   removeComponent,
   restingPositions,
@@ -100,6 +101,48 @@ describe('hive opening order', () => {
 
     state = returnComponent(state, 'roof');
     expect(focusComponent(state)).toBeNull();
+  });
+});
+
+describe('depth-of-field focus point', () => {
+  it('puts the focus at the component centre, not at the removable group origin', () => {
+    const layout = hiveLayout();
+    const sizes = removableComponentSizes();
+    const resting = restingPositions();
+    const installed = {
+      roof: layout.roof,
+      innerCover: layout.innerCover,
+      super: layout.superBox,
+      queenExcluder: layout.queenExcluder,
+    };
+
+    for (const component of REMOVAL_ORDER) {
+      const place = installed[component];
+      const offset = {
+        x: resting[component].x - place.x,
+        y: resting[component].y - place.y,
+        z: resting[component].z - place.z,
+      };
+      const centre = removableComponentCentre(component, place, offset);
+      const halfHeight = mm(sizes[component].height) / 2;
+
+      expect(centre.x).toBeCloseTo(resting[component].x, 9);
+      expect(centre.z).toBeCloseTo(resting[component].z, 9);
+      expect(centre.y).toBeCloseTo(resting[component].y + halfHeight, 9);
+      // The group origin only follows the offset, so it would sit this far off.
+      expect(Math.abs(centre.y - offset.y)).toBeGreaterThan(halfHeight / 2);
+    }
+  });
+
+  it('follows the lift offset while a component is held', () => {
+    const installed = hiveLayout().roof;
+    const liftHeight = mm(dimensions.inspection.liftHeight);
+    const base = removableComponentCentre('roof', installed);
+    const lifted = removableComponentCentre('roof', installed, { x: 0, y: liftHeight, z: 0 });
+
+    expect(lifted.y - base.y).toBeCloseTo(liftHeight, 9);
+    expect(lifted.x).toBeCloseTo(base.x, 9);
+    expect(lifted.z).toBeCloseTo(base.z, 9);
   });
 });
 

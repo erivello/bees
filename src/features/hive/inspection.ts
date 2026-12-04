@@ -7,6 +7,7 @@ import {
   createHiveOpeningState,
   focusComponent,
   isRemoved,
+  removableComponentCentre,
   removeComponent,
   restingPositions,
   returnComponent,
@@ -21,10 +22,11 @@ export interface HiveInspection {
   /** Whether a component is currently being lifted or returned. */
   readonly isAnimating: boolean;
   /**
-   * The component the renderer's depth of field focuses on: the one lifted most
-   * recently while it is held or resting, or null when nothing is off the hive.
+   * The centre in world space of the component the renderer's depth of field
+   * focuses on: the one lifted most recently while it is held or resting, or
+   * null when nothing is off the hive.
    */
-  readonly focusTarget: Object3D | null;
+  readonly focusPoint: Vector3 | null;
   /** Removes the pointer listeners. */
   dispose(): void;
 }
@@ -42,6 +44,7 @@ export function createHiveInspection(
 ): HiveInspection {
   const raycaster = new Raycaster();
   const pointer = new Vector2();
+  const focusPoint = new Vector3();
   const resting = restingPositions();
   const liftHeight = millimetresToMetres(dimensions.inspection.liftHeight);
 
@@ -203,8 +206,18 @@ export function createHiveInspection(
       return motion !== null;
     },
 
-    get focusTarget(): Object3D | null {
-      return focused ? hive.removable[focused] : null;
+    get focusPoint(): Vector3 | null {
+      if (focused === null) {
+        return null;
+      }
+      const centre = removableComponentCentre(
+        focused,
+        hive.installed[focused],
+        hive.removable[focused].position,
+      );
+      focusPoint.set(centre.x, centre.y, centre.z);
+      hive.root.updateWorldMatrix(true, false);
+      return hive.root.localToWorld(focusPoint);
     },
 
     dispose(): void {
