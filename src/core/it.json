@@ -19,6 +19,24 @@
     "qualityHigh": "Alta",
     "qualityMedium": "Media",
     "qualityLow": "Bassa",
-    "qualityMinimum": "Minima"
+    "qualityMinimum": "Minima",
+    "hour": "Ora",
+    "month": "Mese",
+    "weather": "Meteo",
+    "weatherSunny": "Sole",
+    "weatherCloudy": "Nuvoloso",
+    "weatherRain": "Pioggia",
+    "monthJanuary": "Gennaio",
+    "monthFebruary": "Febbraio",
+    "monthMarch": "Marzo",
+    "monthApril": "Aprile",
+    "monthMay": "Maggio",
+    "monthJune": "Giugno",
+    "monthJuly": "Luglio",
+    "monthAugust": "Agosto",
+    "monthSeptember": "Settembre",
+    "monthOctober": "Ottobre",
+    "monthNovember": "Novembre",
+    "monthDecember": "Dicembre"
   }
 }

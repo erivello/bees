@@ -21,7 +21,9 @@ createApp(canvas, overlay, debugOverlay)
   .then((app) => {
     createSettingsPanel(uiRoot, {
       tier: app.qualityTier,
+      sky: app.skySettings,
       onChange: (tier) => app.setQualityTier(tier),
+      onSkyChange: (sky) => app.setSkySettings(sky),
     });
   })
   .catch((error: unknown) => {
