@@ -2,18 +2,22 @@ import { PerspectiveCamera, Scene } from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { t } from './i18n';
 import { startLoop } from './loop';
+import { createRenderScheduler } from './render-scheduler';
 import { backendLabel, createRenderer, type RendererBackend } from './renderer';
 import { applyMetalEnvironment, createDaylightEnvironment } from '../features/environment/daylight';
 import { hiveCentreMetres, hiveExternalSizeMetres } from '../domain/hive';
 import { loadHive } from '../features/hive/hive';
 import { createHiveInspection, type HiveInspection } from '../features/hive/inspection';
 import { createSlidingTray, type SlidingTray } from '../features/hive/sliding-tray';
+import type { DebugOverlay } from '../features/ui/debug-overlay';
 import type { Overlay } from '../features/ui/overlay';
 
-/** The scene animations, exposed so render-on-demand can query them. */
-export interface AppAnimations {
+/** The scene handles the app exposes to the rest of the page. */
+export interface AppHandle {
   readonly inspection: HiveInspection | null;
   readonly slidingTray: SlidingTray | null;
+  /** Requests a frame after a change the loop cannot see, such as settings. */
+  requestRender(): void;
 }
 
 function reportBackend(canvas: HTMLCanvasElement, backend: RendererBackend): void {
@@ -24,7 +28,8 @@ function reportBackend(canvas: HTMLCanvasElement, backend: RendererBackend): voi
 export async function createApp(
   canvas: HTMLCanvasElement,
   overlay: Overlay,
-): Promise<AppAnimations> {
+  debugOverlay: DebugOverlay | null = null,
+): Promise<AppHandle> {
   const { renderer, backend } = await createRenderer(canvas);
   reportBackend(canvas, backend);
 
@@ -48,6 +53,24 @@ export async function createApp(
   controls.maxDistance = largestSide * 8;
   controls.maxPolarAngle = Math.PI / 2 - 0.02;
   controls.update();
+
+  // Render on demand: the scheduler decides whether a frame is needed. Input
+  // and damping both surface as control changes, which invalidate a frame; any
+  // GSAP animation keeps the scene moving until it ends.
+  const scheduler = createRenderScheduler();
+  let interacting = false;
+  let damping = false;
+  let wasAnimating = false;
+
+  controls.addEventListener('start', () => {
+    interacting = true;
+  });
+  controls.addEventListener('end', () => {
+    interacting = false;
+  });
+  controls.addEventListener('change', () => {
+    scheduler.invalidate();
+  });
 
   let inspection: HiveInspection | null = null;
   let slidingTray: SlidingTray | null = null;
@@ -76,13 +99,38 @@ export async function createApp(
     camera.aspect = window.innerWidth / window.innerHeight;
     camera.updateProjectionMatrix();
     renderer.setSize(window.innerWidth, window.innerHeight);
+    scheduler.invalidate();
   };
   window.addEventListener('resize', resize);
 
   startLoop(() => {
-    controls.update();
+    const animating = (inspection?.isAnimating ?? false) || (slidingTray?.isAnimating ?? false);
+
+    const render = scheduler.shouldRender({
+      input: interacting,
+      damping,
+      // Draw one more frame after a tween ends, so its final pose reaches the
+      // screen instead of being skipped on the tick that completes it.
+      animating: animating || wasAnimating,
+    });
+    wasAnimating = animating;
+
+    if (!render) {
+      return;
+    }
+
+    // Advancing the controls only while drawing keeps their damping tail
+    // running frame by frame, and stops the clock once it settles.
+    damping = controls.update();
     renderer.render(scene, camera);
+    debugOverlay?.frame(performance.now());
   });
 
-  return { inspection, slidingTray };
+  return {
+    inspection,
+    slidingTray,
+    requestRender(): void {
+      scheduler.invalidate();
+    },
+  };
 }

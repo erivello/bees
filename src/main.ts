@@ -1,6 +1,7 @@
 import './style.css';
 import { createApp } from './core/app';
 import { applyDocumentTranslations, t } from './core/i18n';
+import { createDebugOverlay, isDebugEnabled } from './features/ui/debug-overlay';
 import { createOverlay } from './features/ui/overlay';
 
 applyDocumentTranslations();
@@ -13,7 +14,9 @@ if (!canvas || !uiRoot) {
 }
 
 const overlay = createOverlay(uiRoot);
-createApp(canvas, overlay).catch((error: unknown) => {
+const debugOverlay = isDebugEnabled(window.location.search) ? createDebugOverlay(uiRoot) : null;
+
+createApp(canvas, overlay, debugOverlay).catch((error: unknown) => {
   console.error(error);
   overlay.setStatus(t('scene.error'));
 });
