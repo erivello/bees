@@ -525,7 +525,7 @@ def box_hexahedron(minimum, maximum):
 def add_bent_sheet(
     name,
     *,
-    width,
+    box_width,
     projection,
     slope,
     thickness,
@@ -533,6 +533,8 @@ def add_bent_sheet(
     z_wall,
     flange_height,
     lip_height,
+    side_height,
+    side_overlap,
     material,
 ):
     """Galvanised sheet bent into an entrance canopy, as one mesh.
@@ -540,11 +542,15 @@ def add_bent_sheet(
     The sheet is folded up against the front wall (``y_wall``) for
     ``flange_height``, then runs forward (toward -Y) and down by ``slope``
     radians for ``projection`` from ``z_wall``, the height of its underside at
-    the wall, and ends in a drip edge folded down by ``lip_height``. Its two
-    sides are folded down into trapezoidal cheeks, level with the drip edge at
-    the bottom, so the canopy is closed at the ends.
+    the wall, and ends in a drip edge folded down by ``lip_height``.
+
+    The sheet is as wide as the box (``box_width``) plus its own thickness on
+    each side, and both ends are folded down by ``side_height`` outside the box
+    side walls. These side walls run from the front edge back along the box
+    sides for ``side_overlap``, where they are screwed to the box.
     """
-    half_width = width / 2
+    half_box = box_width / 2
+    half_width = half_box + thickness
     y_front = y_wall - projection
     z_front = z_wall - projection * math.tan(slope)
 
@@ -572,18 +578,19 @@ def add_bent_sheet(
         ),
     ]
 
-    # Side cheeks: the sheet profile in Y/Z, extruded inward from each side.
-    z_bottom = z_front - lip_height
+    # Side walls: their top edge follows the top of the sloped sheet, from
+    # the front edge back past the front wall along the box sides.
+    def top_at(y):
+        return z_wall + thickness + (y - y_wall) * math.tan(slope)
+
+    y_back = y_wall + side_overlap
     profile = [
-        (y_front, z_bottom),
-        (y_wall, z_bottom),
-        (y_wall, z_wall + thickness),
-        (y_front, z_front + thickness),
+        (y_front, top_at(y_front) - side_height),
+        (y_back, top_at(y_back) - side_height),
+        (y_back, top_at(y_back)),
+        (y_front, top_at(y_front)),
     ]
-    for outer, inner in (
-        (-half_width, -half_width + thickness),
-        (half_width, half_width - thickness),
-    ):
+    for outer, inner in ((-half_width, -half_box), (half_width, half_box)):
         slabs.append(
             [(outer, y, z) for y, z in profile] + [(inner, y, z) for y, z in profile]
         )
@@ -1098,18 +1105,17 @@ def build_box(
     parts.append(add_boxes(f"{root_name}_CastellationsBack", back_teeth, metal))
 
     if canopy is not None:
-        canopy_width = canopy["width"] * MM_TO_M
         projection = canopy["projection"] * MM_TO_M
         slope = math.radians(canopy["slopeDegrees"])
         mount_height = canopy["mountHeight"] * MM_TO_M
         sheet_thickness = canopy["sheetThickness"] * MM_TO_M
         flange_height = canopy["backFlangeHeight"] * MM_TO_M
         lip_height = canopy["frontLipHeight"] * MM_TO_M
+        side_height = canopy["sideWallHeight"] * MM_TO_M
+        side_overlap = canopy["sideWallOverlap"] * MM_TO_M
         batten_height = canopy["battenHeight"] * MM_TO_M
         batten_depth = canopy["battenDepth"] * MM_TO_M
 
-        if canopy_width > external_width:
-            raise ValueError("The entrance canopy is wider than the box.")
         if not 0.0 < slope < math.pi / 2:
             raise ValueError("The entrance canopy slope must be between 0 and 90 degrees.")
         if batten_depth >= projection:
@@ -1121,22 +1127,27 @@ def build_box(
         clip_bottom = wall_height
         if corner_clips:
             clip_bottom -= hardware["cornerClipHeight"] * MM_TO_M
-        if flange_top > clip_bottom:
-            raise ValueError("The entrance canopy flange reaches the corner clips.")
+        side_top = mount_height + sheet_thickness + side_overlap * math.tan(slope)
+        if max(flange_top, side_top) > clip_bottom:
+            raise ValueError("The entrance canopy reaches the corner clips.")
+        if side_overlap >= external_depth:
+            raise ValueError("The canopy side walls are longer than the box.")
 
         # The wooden batten sits under the sheet against the wall; its top
         # follows the sheet down to its front face.
         batten_top = mount_height - batten_depth * math.tan(slope)
         batten_bottom = batten_top - batten_height
-        lip_bottom = mount_height - projection * math.tan(slope) - lip_height
-        if min(batten_bottom, lip_bottom) <= 0.0:
+        z_front = mount_height - projection * math.tan(slope)
+        lip_bottom = z_front - lip_height
+        side_bottom = z_front + sheet_thickness - side_height
+        if min(batten_bottom, lip_bottom, side_bottom) <= 0.0:
             raise ValueError("The entrance canopy is too low on the front wall.")
 
         front_wall = -half_depth
         parts.append(
             add_bent_sheet(
                 f"{root_name}_Canopy",
-                width=canopy_width,
+                box_width=external_width,
                 projection=projection,
                 slope=slope,
                 thickness=sheet_thickness,
@@ -1144,11 +1155,13 @@ def build_box(
                 z_wall=mount_height,
                 flange_height=flange_height,
                 lip_height=lip_height,
+                side_height=side_height,
+                side_overlap=side_overlap,
                 material=metal,
             )
         )
-        # The batten fits between the two side cheeks.
-        half_batten = canopy_width / 2 - sheet_thickness
+        # The batten runs across the whole front wall, between the side walls.
+        half_batten = external_width / 2
         parts.append(
             add_box(
                 f"{root_name}_CanopyBatten",

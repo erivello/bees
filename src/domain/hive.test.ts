@@ -249,12 +249,14 @@ describe('hive layout', () => {
           entranceCanopy.sheetThickness +
           entranceCanopy.backFlangeHeight,
       );
+    const sheetFront = entranceCanopy.mountHeight - entranceCanopyDrop(entranceCanopy);
     const canopyBottom =
       layout.broodBox.y +
       mm(
-        entranceCanopy.mountHeight -
-          entranceCanopyDrop(entranceCanopy) -
-          entranceCanopy.frontLipHeight,
+        Math.min(
+          sheetFront - entranceCanopy.frontLipHeight,
+          sheetFront + entranceCanopy.sheetThickness - entranceCanopy.sideWallHeight,
+        ),
       );
     const broodBoxTop = layout.broodBox.y + mm(broodBox.wallHeight);
     const reducerTop = layout.entranceReducer.y + mm(entranceReducer.height);
@@ -265,7 +267,7 @@ describe('hive layout', () => {
     expect(canopyTop).toBeLessThan(broodBoxTop);
     expect(canopyTop).toBeLessThan(layout.roof.y);
 
-    // Its lowest edge, the drip edge, stays above the entrance, so the
+    // Its lowest edges, the drip edge and the side walls, stay above the entrance, so the
     // reducer and the landing board are free to be placed and removed.
     expect(canopyBottom).toBeGreaterThan(reducerTop);
     expect(canopyBottom).toBeGreaterThan(landingTop);

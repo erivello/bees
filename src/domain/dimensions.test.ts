@@ -11,6 +11,7 @@ import {
   broodFramesTopBarsFit,
   dimensions,
   entranceCanopyDrop,
+  entranceCanopyWidth,
   frameBottomInBox,
   frameTopInBox,
   framesFit,
@@ -189,14 +190,17 @@ describe('dimensions.json', () => {
   it('loads the entrance canopy measurements from the shared file', () => {
     const canopy = dimensions.entranceCanopy;
 
-    expect(canopy.width).toBeGreaterThan(0);
-    expect(canopy.width).toBeLessThanOrEqual(boxExternalSize(dimensions.broodBox).length);
+    expect(entranceCanopyWidth(canopy, dimensions.broodBox)).toBe(
+      boxExternalSize(dimensions.broodBox).length + 2 * canopy.sheetThickness,
+    );
     expect(canopy.projection).toBeGreaterThan(0);
     expect(canopy.slopeDegrees).toBeGreaterThan(0);
     expect(canopy.slopeDegrees).toBeLessThan(90);
     expect(canopy.sheetThickness).toBeGreaterThan(0);
     expect(canopy.backFlangeHeight).toBeGreaterThan(0);
     expect(canopy.frontLipHeight).toBeGreaterThan(0);
+    expect(canopy.sideWallHeight).toBeGreaterThan(0);
+    expect(canopy.sideWallOverlap).toBeLessThan(boxExternalSize(dimensions.broodBox).width);
     expect(canopy.battenHeight).toBeGreaterThan(0);
     expect(canopy.battenDepth).toBeLessThan(canopy.projection);
     // Fixed high on the front wall: the flange stays below the corner clips

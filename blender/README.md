@@ -24,8 +24,8 @@ nido e melario e le misure dei distanziatori (SPEC §12).
 Sono ancora valori di partenza anche le misure del fondo antivarroa, del
 cassettino (compresa la corsa `traySlideDistance`), del predellino, del riduttore
 di porticina (larghezza, altezza, spessore e passo delle fessure a pettine),
-della tettoia sopra la porticina (larghezza, sporgenza, inclinazione, altezza di
-fissaggio, lamiera, risvolto, gocciolatoio e sezione del listello), delle barre dell'escludiregina, del coprifavo a cassetta
+della tettoia sopra la porticina (sporgenza, inclinazione, altezza di fissaggio,
+lamiera, risvolto, gocciolatoio, paretine laterali e sezione del listello), delle barre dell'escludiregina, del coprifavo a cassetta
 (altezza, tavola di fondo, cornice e foro del nutritore), del tetto (orlo,
 pieghe d'angolo e telaio) e della ferramenta (maniglie, incavi e clip), tutte da
 confermare con l'utente (SPEC §12).
@@ -67,20 +67,20 @@ documentati qui; cambiarli richiede di aggiornare codice e test insieme.
 
 ### `public/models/brood-box.glb`
 
-| Nodo                          | Descrizione                                                          |
-| ----------------------------- | -------------------------------------------------------------------- |
-| `BroodBox`                    | radice del nido Dadant-Blatt aperto                                  |
-| `BroodBox_WallFront`          | parete anteriore (+Z), con la battuta per le alette del portafavo    |
-| `BroodBox_WallBack`           | parete posteriore (‑Z), con la battuta per le alette                 |
-| `BroodBox_WallLeft`           | parete sinistra (‑X)                                                 |
-| `BroodBox_WallRight`          | parete destra (+X)                                                   |
-| `BroodBox_CastellationsFront` | distanziatore metallico dentellato sulla battuta anteriore           |
-| `BroodBox_CastellationsBack`  | distanziatore metallico dentellato sulla battuta posteriore          |
-| `BroodBox_HandleLeft`         | maniglia metallica pieghevole sul lato lungo sinistro                |
-| `BroodBox_HandleRight`        | maniglia metallica pieghevole sul lato lungo destro                  |
-| `BroodBox_CornerClips`        | clip metalliche da nomadismo ai quattro angoli                       |
-| `BroodBox_Canopy`             | tettoia in lamiera zincata piegata con fianchi, in alto sul frontale |
-| `BroodBox_CanopyBatten`       | listello in legno sotto la tettoia, contro la parete anteriore       |
+| Nodo                          | Descrizione                                                              |
+| ----------------------------- | ------------------------------------------------------------------------ |
+| `BroodBox`                    | radice del nido Dadant-Blatt aperto                                      |
+| `BroodBox_WallFront`          | parete anteriore (+Z), con la battuta per le alette del portafavo        |
+| `BroodBox_WallBack`           | parete posteriore (‑Z), con la battuta per le alette                     |
+| `BroodBox_WallLeft`           | parete sinistra (‑X)                                                     |
+| `BroodBox_WallRight`          | parete destra (+X)                                                       |
+| `BroodBox_CastellationsFront` | distanziatore metallico dentellato sulla battuta anteriore               |
+| `BroodBox_CastellationsBack`  | distanziatore metallico dentellato sulla battuta posteriore              |
+| `BroodBox_HandleLeft`         | maniglia metallica pieghevole sul lato lungo sinistro                    |
+| `BroodBox_HandleRight`        | maniglia metallica pieghevole sul lato lungo destro                      |
+| `BroodBox_CornerClips`        | clip metalliche da nomadismo ai quattro angoli                           |
+| `BroodBox_Canopy`             | tettoia in lamiera zincata piegata, con paretine sui fianchi della cassa |
+| `BroodBox_CanopyBatten`       | listello in legno sotto la tettoia, contro la parete anteriore           |
 
 I telaini sono **a freddo**: il portafavo corre in profondità (Z) e le alette
 poggiano sulle battute ricavate nelle pareti anteriore e posteriore. Le battute

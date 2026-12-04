@@ -85,8 +85,6 @@ export interface EntranceReducerDimensions {
 }
 
 export interface EntranceCanopyDimensions {
-  /** Width of the sloped sheet across the front of the brood box. */
-  width: number;
   /** How far the sheet projects forward from the front wall. */
   projection: number;
   /** Downward slope of the sheet, in degrees. */
@@ -99,6 +97,10 @@ export interface EntranceCanopyDimensions {
   backFlangeHeight: number;
   /** Height of the drip edge folded down at the front. */
   frontLipHeight: number;
+  /** Height of the side walls folded down outside the box side walls. */
+  sideWallHeight: number;
+  /** How far the side walls run back along the box sides, where they are screwed. */
+  sideWallOverlap: number;
   /** Height of the wooden batten that fixes the sheet to the wall. */
   battenHeight: number;
   /** How far the wooden batten stands out from the front wall. */
@@ -312,13 +314,14 @@ function readEntranceReducer(source: Record<string, unknown>): EntranceReducerDi
 
 function readEntranceCanopy(source: Record<string, unknown>): EntranceCanopyDimensions {
   return {
-    width: readPositiveNumber(source, 'width'),
     projection: readPositiveNumber(source, 'projection'),
     slopeDegrees: readPositiveNumber(source, 'slopeDegrees'),
     mountHeight: readPositiveNumber(source, 'mountHeight'),
     sheetThickness: readPositiveNumber(source, 'sheetThickness'),
     backFlangeHeight: readPositiveNumber(source, 'backFlangeHeight'),
     frontLipHeight: readPositiveNumber(source, 'frontLipHeight'),
+    sideWallHeight: readPositiveNumber(source, 'sideWallHeight'),
+    sideWallOverlap: readPositiveNumber(source, 'sideWallOverlap'),
     battenHeight: readPositiveNumber(source, 'battenHeight'),
     battenDepth: readPositiveNumber(source, 'battenDepth'),
   };
@@ -565,6 +568,17 @@ export function queenExcluderBarCentres(excluder: QueenExcluderDimensions): numb
  */
 export function entranceCanopyDrop(canopy: EntranceCanopyDimensions): number {
   return canopy.projection * Math.tan((canopy.slopeDegrees * Math.PI) / 180);
+}
+
+/**
+ * Width of the entrance canopy: the sheet spans the box and its side walls
+ * fold down outside the box side walls. In millimetres.
+ */
+export function entranceCanopyWidth(
+  canopy: EntranceCanopyDimensions,
+  box: BroodBoxDimensions,
+): number {
+  return boxExternalSize(box).length + 2 * canopy.sheetThickness;
 }
 
 /**
