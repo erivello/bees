@@ -24,6 +24,8 @@ export const BROOD_BOX_NODES = {
   cornerClips: 'BroodBox_CornerClips',
   canopy: 'BroodBox_Canopy',
   canopyBatten: 'BroodBox_CanopyBatten',
+  porchLeft: 'BroodBox_PorchLeft',
+  porchRight: 'BroodBox_PorchRight',
 } as const;
 
 export const BROOD_FRAME_NODES = {
@@ -42,6 +44,8 @@ export const BOTTOM_BOARD_NODES = {
   rimRight: 'BottomBoard_RimRight',
   screen: 'BottomBoard_Screen',
   cornerClips: 'BottomBoard_CornerClips',
+  runnerLeft: 'BottomBoard_RunnerLeft',
+  runnerRight: 'BottomBoard_RunnerRight',
 } as const;
 
 export const TRAY_NODES = {

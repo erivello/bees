@@ -62,6 +62,7 @@ export function hiveExternalSize(dimensionsInUse: HiveDimensions = dimensions): 
       roof.width,
     ),
     height:
+      bottomBoard.runnerHeight +
       bottomBoard.height +
       broodBox.wallHeight +
       queenExcluder.thickness +
@@ -100,7 +101,8 @@ export function hiveCentreMetres(dimensionsInUse: HiveDimensions = dimensions): 
  * Places every modelled component relative to the bottom board.
  *
  * Each model is centred on X/Z with its own base at Y = 0. The bottom board
- * rests on the ground, the tray slides inside it, and the brood box sits on
+ * stands on its two runners, which raise it off the ground by their height
+ * (they hang below its base in its model), the tray slides inside it, and the brood box sits on
  * top of the bottom board. Frames hang cold-way: their top bars run front to
  * back and they line up side by side across the width, with their lugs resting
  * on rebates in the front and back walls. Above the brood box stack the queen
@@ -122,7 +124,9 @@ export function hiveLayout(dimensionsInUse: HiveDimensions = dimensions): HiveLa
     roof,
     frameRest,
   } = dimensionsInUse;
-  const bottomBoardHeight = bottomBoard.height;
+  // Everything stands on the bottom board runners.
+  const base = bottomBoard.runnerHeight;
+  const bottomBoardHeight = base + bottomBoard.height;
   const halfBottomBoardWidth = bottomBoard.width / 2;
 
   const broodBoxTop = bottomBoardHeight + broodBox.wallHeight;
@@ -132,8 +136,8 @@ export function hiveLayout(dimensionsInUse: HiveDimensions = dimensions): HiveLa
   const roofBottom = innerCoverTop - roofFrameOffset(roof, innerCover);
 
   return {
-    bottomBoard: { x: 0, y: 0, z: 0 },
-    tray: { x: 0, y: 0, z: 0 },
+    bottomBoard: { x: 0, y: millimetresToMetres(base), z: 0 },
+    tray: { x: 0, y: millimetresToMetres(base), z: 0 },
     broodBox: { x: 0, y: millimetresToMetres(bottomBoardHeight), z: 0 },
     landingBoard: {
       x: 0,

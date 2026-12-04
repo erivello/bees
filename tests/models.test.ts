@@ -5,6 +5,8 @@ import {
   boxExternalSizeMetres,
   broodBoxExternalSizeMetres,
   dimensions,
+  entranceCanopyDrop,
+  entranceCanopyWidth,
   millimetresToMetres,
   queenExcluderWireCentres,
   rebateShelfInBox,
@@ -115,6 +117,8 @@ interface ModelSpec {
   fileName: string;
   nodes: readonly string[];
   size: Size3;
+  /** Lowest point of the model, when parts hang below its base (default 0). */
+  minY?: number;
 }
 
 const mm = millimetresToMetres;
@@ -342,12 +346,15 @@ function modelSpecs(): ModelSpec[] {
       fileName: BROOD_BOX_MODEL_FILE,
       nodes: Object.values(BROOD_BOX_NODES),
       size: {
-        length: broodBoxModel.length,
-        // The canopy projects in front of the box, so the model is deeper
-        // than the stacking footprint from dimensions.json.
+        // The canopy projects in front of the box and its sides fold down
+        // just outside the box sides, so the model is wider and deeper than
+        // the stacking footprint from dimensions.json.
+        length: mm(entranceCanopyWidth(entranceCanopy, broodBox)),
         width: broodBoxModel.width + mm(entranceCanopy.projection),
-        height: broodBoxModel.height,
+        // The porch side panels reach down to the base of the bottom board.
+        height: broodBoxModel.height + mm(bottomBoard.height),
       },
+      minY: -mm(bottomBoard.height),
     },
     {
       fileName: BROOD_FRAME_MODEL_FILE,
@@ -363,11 +370,14 @@ function modelSpecs(): ModelSpec[] {
     {
       fileName: BOTTOM_BOARD_MODEL_FILE,
       nodes: Object.values(BOTTOM_BOARD_NODES),
+      // The runners hang below the board's base and run forward under the
+      // landing board.
       size: {
         length: mm(bottomBoard.length),
-        width: mm(bottomBoard.width),
-        height: mm(bottomBoard.height),
+        width: mm(bottomBoard.width + landingBoard.depth),
+        height: mm(bottomBoard.height + bottomBoard.runnerHeight),
       },
+      minY: -mm(bottomBoard.runnerHeight),
     },
     {
       fileName: TRAY_MODEL_FILE,
@@ -442,7 +452,7 @@ function modelSpecs(): ModelSpec[] {
   ];
 }
 
-describe.each(modelSpecs())('public/models/$fileName', ({ fileName, nodes, size }) => {
+describe.each(modelSpecs())('public/models/$fileName', ({ fileName, nodes, size, minY }) => {
   const model = readGlb(fileName);
   const glb = model.json;
 
@@ -495,7 +505,7 @@ describe.each(modelSpecs())('public/models/$fileName', ({ fileName, nodes, size 
     expect(bounds.max[0] - bounds.min[0]).toBeCloseTo(size.length, 3);
     expect(bounds.max[1] - bounds.min[1]).toBeCloseTo(size.height, 3);
     expect(bounds.max[2] - bounds.min[2]).toBeCloseTo(size.width, 3);
-    expect(bounds.min[1]).toBeCloseTo(0, 3);
+    expect(bounds.min[1]).toBeCloseTo(minY ?? 0, 3);
     expect(bounds.max[0]).toBeLessThan(2);
   });
 });
@@ -672,9 +682,12 @@ describe('cold-way frames and rebates', () => {
   });
 
   it('keeps the bottom board plus landing board footprint as deep as the table', () => {
-    const board = boundsOf(readGlbJson(BOTTOM_BOARD_MODEL_FILE));
+    const boardJson = readGlbJson(BOTTOM_BOARD_MODEL_FILE);
+    const board = boundsOf(boardJson);
+    const rimFront = nodeBounds(boardJson, BOTTOM_BOARD_NODES.rimFront);
+    const rimBack = nodeBounds(boardJson, BOTTOM_BOARD_NODES.rimBack);
     const landing = boundsOf(readGlbJson(LANDING_BOARD_MODEL_FILE));
-    const boardDepth = board.max[2] - board.min[2];
+    const boardDepth = rimFront.max[2] - rimBack.min[2];
     const landingDepth = landing.max[2] - landing.min[2];
     const clipProud = mm(dimensions.hardware.cornerClipProud);
     const expectedDepth = dimensions.bottomBoard.width + dimensions.landingBoard.depth;
@@ -683,7 +696,17 @@ describe('cold-way frames and rebates', () => {
       mm(dimensions.bottomBoard.length) + 2 * clipProud,
       4,
     );
-    expect(boardDepth + landingDepth).toBeCloseTo(mm(expectedDepth) + 2 * clipProud, 4);
+    expect(boardDepth + landingDepth).toBeCloseTo(mm(expectedDepth), 4);
+
+    // The runners under the board span the same depth, landing board included.
+    for (const node of [BOTTOM_BOARD_NODES.runnerLeft, BOTTOM_BOARD_NODES.runnerRight]) {
+      const runner = nodeBounds(boardJson, node);
+      expect(runner.max[2] - runner.min[2]).toBeCloseTo(mm(expectedDepth), 4);
+      expect(runner.min[2]).toBeCloseTo(rimBack.min[2], 4);
+      expect(runner.max[1]).toBeCloseTo(0, 4);
+      expect(runner.min[1]).toBeCloseTo(-mm(dimensions.bottomBoard.runnerHeight), 4);
+      expect(runner.max[0] - runner.min[0]).toBeCloseTo(mm(dimensions.bottomBoard.runnerWidth), 4);
+    }
   });
 
   it('gives each box the right number of castellation teeth and spacing', () => {
@@ -872,27 +895,96 @@ describe('box hardware', () => {
 });
 
 describe('entrance canopy', () => {
-  it('slopes a galvanised sheet forward from the brood box front wall', () => {
+  it('bends a galvanised sheet high on the brood box front wall', () => {
     const glb = readGlb(BROOD_BOX_MODEL_FILE);
     const canopy = nodeBounds(glb.json, BROOD_BOX_NODES.canopy);
     const batten = nodeBounds(glb.json, BROOD_BOX_NODES.canopyBatten);
+    const { entranceCanopy, broodBox, hardware } = dimensions;
+    const external = boxExternalSizeMetres(broodBox);
+    const wall = external.width / 2;
+    const mount = mm(entranceCanopy.mountHeight);
+    const drop = mm(entranceCanopyDrop(entranceCanopy));
+    const slope = (entranceCanopy.slopeDegrees * Math.PI) / 180;
+
+    // The sheet's sides fold down outside the porch side panels.
+    expect(canopy.max[0] - canopy.min[0]).toBeCloseTo(
+      mm(entranceCanopyWidth(entranceCanopy, broodBox)),
+      4,
+    );
+    expect(canopy.min[2]).toBeCloseTo(wall, 4);
+    expect(canopy.max[2]).toBeCloseTo(wall + mm(entranceCanopy.projection), 4);
+    // From the top of the flange folded up the wall down to the lowest folded
+    // edge at the front.
+    expect(canopy.max[1]).toBeCloseTo(
+      mount + mm(entranceCanopy.sheetThickness + entranceCanopy.backFlangeHeight),
+      4,
+    );
+    expect(canopy.min[1]).toBeCloseTo(
+      Math.min(
+        mount - drop - mm(entranceCanopy.frontLipHeight),
+        mount - drop + mm(entranceCanopy.sheetThickness - entranceCanopy.sideFlangeHeight),
+      ),
+      4,
+    );
+    // The flange stays below the corner clips at the top of the box.
+    expect(canopy.max[1]).toBeLessThan(external.height - mm(hardware.cornerClipHeight));
+
+    // The wooden batten sits under the sheet, against the front wall, between
+    // the porch side panels.
+    const battenTop = mount - mm(entranceCanopy.battenDepth) * Math.tan(slope);
+    expect(batten.max[0] - batten.min[0]).toBeCloseTo(
+      external.length - 2 * mm(entranceCanopy.sidePanelThickness),
+      4,
+    );
+    expect(batten.min[2]).toBeCloseTo(wall, 4);
+    expect(batten.max[2]).toBeCloseTo(wall + mm(entranceCanopy.battenDepth), 4);
+    expect(batten.max[1]).toBeCloseTo(battenTop, 4);
+    expect(batten.min[1]).toBeCloseTo(battenTop - mm(entranceCanopy.battenHeight), 4);
+  });
+
+  it('rests the canopy on wooden porch side panels flush with the box sides', () => {
+    const glb = readGlb(BROOD_BOX_MODEL_FILE);
     const { entranceCanopy, broodBox } = dimensions;
     const external = boxExternalSizeMetres(broodBox);
-    const drop =
-      mm(entranceCanopy.projection) * Math.tan((entranceCanopy.slopeDegrees * Math.PI) / 180);
+    const wall = external.width / 2;
+    const slope = (entranceCanopy.slopeDegrees * Math.PI) / 180;
+    const thickness = mm(entranceCanopy.sidePanelThickness);
+    const depth = mm(entranceCanopy.sidePanelDepth);
 
-    expect(canopy.max[0] - canopy.min[0]).toBeCloseTo(mm(entranceCanopy.width), 4);
-    expect(canopy.min[2]).toBeCloseTo(external.width / 2, 4);
-    expect(canopy.max[2]).toBeCloseTo(external.width / 2 + mm(entranceCanopy.projection), 4);
-    expect(canopy.min[1]).toBeCloseTo(0, 4);
-    expect(canopy.max[1]).toBeCloseTo(drop + mm(entranceCanopy.sheetThickness), 4);
+    for (const [node, outer] of [
+      [BROOD_BOX_NODES.porchLeft, -external.length / 2],
+      [BROOD_BOX_NODES.porchRight, external.length / 2],
+    ] as const) {
+      expect(nodeMaterialNames(glb.json, node)).toContain('HiveWood');
+      const panel = nodeBounds(glb.json, node);
+      expect(Math.min(Math.abs(panel.min[0] - outer), Math.abs(panel.max[0] - outer))).toBeCloseTo(
+        0,
+        4,
+      );
+      expect(panel.max[0] - panel.min[0]).toBeCloseTo(thickness, 4);
+      expect(panel.min[2]).toBeCloseTo(wall, 4);
+      expect(panel.max[2]).toBeCloseTo(wall + depth, 4);
+      // From the base of the bottom board up to the underside of the sheet
+      // at the wall, flush at the front with the landing board.
+      expect(panel.min[1]).toBeCloseTo(-mm(dimensions.bottomBoard.height), 4);
+      expect(panel.max[1]).toBeCloseTo(mm(entranceCanopy.mountHeight), 4);
+      expect(panel.max[1] - depth * Math.tan(slope)).toBeGreaterThan(0);
+      expect(depth).toBeCloseTo(mm(dimensions.landingBoard.depth), 6);
+    }
+  });
 
-    // The wooden batten clamps the sheet against the front wall.
-    expect(batten.max[0] - batten.min[0]).toBeCloseTo(mm(entranceCanopy.width), 4);
-    expect(batten.min[2]).toBeCloseTo(external.width / 2, 4);
-    expect(batten.max[2]).toBeCloseTo(external.width / 2 + mm(entranceCanopy.battenDepth), 4);
-    expect(batten.min[1]).toBeCloseTo(drop, 4);
-    expect(batten.max[1]).toBeCloseTo(drop + mm(entranceCanopy.battenHeight), 4);
+  it('leaves the walls on the stacking footprint', () => {
+    const glb = readGlb(BROOD_BOX_MODEL_FILE);
+    const external = boxExternalSizeMetres(dimensions.broodBox);
+    const front = nodeBounds(glb.json, BROOD_BOX_NODES.wallFront);
+    const back = nodeBounds(glb.json, BROOD_BOX_NODES.wallBack);
+    const left = nodeBounds(glb.json, BROOD_BOX_NODES.wallLeft);
+    const right = nodeBounds(glb.json, BROOD_BOX_NODES.wallRight);
+
+    expect(front.max[2]).toBeCloseTo(external.width / 2, 4);
+    expect(back.min[2]).toBeCloseTo(-external.width / 2, 4);
+    expect(left.min[0]).toBeCloseTo(-external.length / 2, 4);
+    expect(right.max[0]).toBeCloseTo(external.length / 2, 4);
   });
 });
 

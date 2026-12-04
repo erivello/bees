@@ -40,10 +40,12 @@
     "trayHeight": 20,
     "traySheetThickness": 2,
     "trayRimHeight": 18,
-    "traySlideDistance": 470
+    "traySlideDistance": 470,
+    "runnerWidth": 40,
+    "runnerHeight": 30
   },
   "landingBoard": {
-    "length": 400,
+    "length": 395,
     "depth": 80,
     "thickness": 20
   },
@@ -56,10 +58,15 @@
     "slotCount": 15
   },
   "entranceCanopy": {
-    "width": 400,
-    "projection": 150,
-    "slopeDegrees": 15,
+    "projection": 100,
+    "slopeDegrees": 10,
+    "mountHeight": 265,
     "sheetThickness": 2,
+    "backFlangeHeight": 35,
+    "frontLipHeight": 20,
+    "sideFlangeHeight": 25,
+    "sidePanelThickness": 20,
+    "sidePanelDepth": 80,
     "battenHeight": 40,
     "battenDepth": 20
   },
