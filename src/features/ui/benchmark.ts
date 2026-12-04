@@ -12,6 +12,7 @@ import {
   type BenchmarkPhase,
   type FrameStatistics,
 } from '../../domain/benchmark';
+import { REMOVAL_ORDER } from '../../domain/hive-opening';
 import type { QualityTier } from '../../domain/quality';
 import type { HiveInspection } from '../hive/inspection';
 import { qualityLabel } from './quality-label';
@@ -21,7 +22,7 @@ const ORBIT_DURATION_MS = 4000;
 /** A slow but steady orbit, roughly a third of a turn per second. */
 const ORBIT_RADIANS_PER_SECOND = Math.PI / 3;
 /** The removable components the benchmark takes off and puts back. */
-const COMPONENT_STEPS = 4;
+const COMPONENT_STEPS = REMOVAL_ORDER.length;
 /** A component's lift animation lasts 0.6 s; this leaves a little slack. */
 const STEP_INTERVAL_MS = 700;
 const STEP_RETRY_MS = 100;
