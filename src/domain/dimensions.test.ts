@@ -10,6 +10,8 @@ import {
   broodFramesSpan,
   broodFramesTopBarsFit,
   dimensions,
+  entranceCanopyDrop,
+  entranceCanopyWidth,
   frameBottomInBox,
   frameTopInBox,
   framesFit,
@@ -38,7 +40,9 @@ describe('dimensions.json', () => {
     expect(dimensions.bottomBoard.length).toBeGreaterThan(0);
     expect(dimensions.bottomBoard.trayLength).toBeGreaterThan(0);
     expect(dimensions.landingBoard.depth).toBeGreaterThan(0);
-    expect(dimensions.entranceReducer.openingWidth).toBeGreaterThan(0);
+    expect(dimensions.entranceReducer.slotWidth).toBeGreaterThan(0);
+    expect(dimensions.entranceReducer.slotCount).toBeGreaterThan(0);
+    expect(dimensions.entranceCanopy.projection).toBeGreaterThan(0);
   });
 
   it('matches the 10-frame Pitarresi external sizes', () => {
@@ -174,9 +178,46 @@ describe('dimensions.json', () => {
     expect(board.traySlideDistance).toBeGreaterThanOrEqual(board.width / 2 + board.trayWidth / 2);
   });
 
-  it('keeps the entrance opening inside the reducer and the reducer inside the box', () => {
-    expect(dimensions.entranceReducer.openingWidth).toBeLessThan(dimensions.entranceReducer.width);
-    expect(dimensions.entranceReducer.width).toBeLessThanOrEqual(dimensions.bottomBoard.length);
+  it('keeps the comb slots inside the reducer and the reducer inside the box', () => {
+    const reducer = dimensions.entranceReducer;
+    const slotsWidth = reducer.slotCount * reducer.slotWidth;
+
+    expect(slotsWidth).toBeLessThan(reducer.width);
+    expect(reducer.slotHeight).toBeLessThan(reducer.height);
+    expect(reducer.width).toBeLessThanOrEqual(dimensions.bottomBoard.length);
+  });
+
+  it('loads the entrance canopy measurements from the shared file', () => {
+    const canopy = dimensions.entranceCanopy;
+
+    expect(entranceCanopyWidth(canopy, dimensions.broodBox)).toBe(
+      boxExternalSize(dimensions.broodBox).length + 2 * canopy.sheetThickness,
+    );
+    expect(canopy.projection).toBeGreaterThan(0);
+    expect(canopy.slopeDegrees).toBeGreaterThan(0);
+    expect(canopy.slopeDegrees).toBeLessThan(90);
+    expect(canopy.sheetThickness).toBeGreaterThan(0);
+    expect(canopy.backFlangeHeight).toBeGreaterThan(0);
+    expect(canopy.frontLipHeight).toBeGreaterThan(0);
+    expect(canopy.sideFlangeHeight).toBeGreaterThan(0);
+    // The porch side panels sit under the canopy, inside the box width.
+    expect(canopy.sidePanelDepth).toBeLessThanOrEqual(canopy.projection);
+    expect(2 * canopy.sidePanelThickness).toBeLessThan(boxExternalSize(dimensions.broodBox).length);
+    // The landing board fits between the porch side panels, flush at the front.
+    expect(dimensions.landingBoard.length).toBeLessThanOrEqual(
+      boxExternalSize(dimensions.broodBox).length - 2 * canopy.sidePanelThickness,
+    );
+    expect(canopy.sidePanelDepth).toBe(dimensions.landingBoard.depth);
+    expect(canopy.battenHeight).toBeGreaterThan(0);
+    expect(canopy.battenDepth).toBeLessThan(canopy.projection);
+    // Fixed high on the front wall: the flange stays below the corner clips
+    // and the drip edge stays above the box bottom.
+    expect(canopy.mountHeight + canopy.sheetThickness + canopy.backFlangeHeight).toBeLessThan(
+      dimensions.broodBox.wallHeight - dimensions.hardware.cornerClipHeight,
+    );
+    expect(canopy.mountHeight - entranceCanopyDrop(canopy) - canopy.frontLipHeight).toBeGreaterThan(
+      0,
+    );
   });
 
   it('loads the top-of-the-hive measurements from the shared file', () => {
@@ -336,9 +377,20 @@ describe('dimensions.json', () => {
     }).toThrow();
     expect(() => {
       const missing = { ...rawDimensions } as Record<string, unknown>;
+      delete missing.entranceCanopy;
+      return parseDimensions(missing);
+    }).toThrow();
+    expect(() => {
+      const missing = { ...rawDimensions } as Record<string, unknown>;
       delete missing.roof;
       return parseDimensions(missing);
     }).toThrow();
+    expect(() =>
+      parseDimensions({
+        ...rawDimensions,
+        entranceReducer: { ...rawDimensions.entranceReducer, slotCount: 1.5 },
+      }),
+    ).toThrow();
     expect(() => {
       const missing = { ...rawDimensions } as Record<string, unknown>;
       delete missing.hardware;

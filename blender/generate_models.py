@@ -27,6 +27,11 @@ Brood box — ``public/models/brood-box.glb``:
   - ``BroodBox_HandleLeft``     metal folding handle on the left long side
   - ``BroodBox_HandleRight``    metal folding handle on the right long side
   - ``BroodBox_CornerClips``    metal migratory clips at the four corners
+  - ``BroodBox_Canopy``         bent galvanised sheet high on the front wall
+  - ``BroodBox_CanopyBatten``   wooden batten under the canopy, on the front wall
+  - ``BroodBox_PorchLeft``      wooden porch side panel under the canopy (-X),
+                                down to the base of the bottom board
+  - ``BroodBox_PorchRight``     wooden porch side panel under the canopy (+X)
 
 Brood frame — ``public/models/brood-frame.glb``:
   - ``BroodFrame``              root node of one empty brood frame
@@ -43,6 +48,8 @@ Screened bottom board — ``public/models/bottom-board.glb``:
   - ``BottomBoard_RimRight``   right rim
   - ``BottomBoard_Screen``    varroa screen
   - ``BottomBoard_CornerClips`` metal migratory clips at the four corners
+  - ``BottomBoard_RunnerLeft``  wooden runner under the left side, raising the hive
+  - ``BottomBoard_RunnerRight`` wooden runner under the right side
 
 Removable tray — ``public/models/tray.glb``:
   - ``Tray``       root node of the tray
@@ -53,9 +60,9 @@ Landing board — ``public/models/landing-board.glb``:
   - ``LandingBoard_Board`` board mesh
 
 Entrance reducer — ``public/models/entrance-reducer.glb``:
-  - ``EntranceReducer``        root node of the entrance reducer
-  - ``EntranceReducer_Left``   left half, leaving the entrance opening
-  - ``EntranceReducer_Right``  right half, leaving the entrance opening
+  - ``EntranceReducer``        root node of the galvanised comb strip
+  - ``EntranceReducer_Left``   left half of the comb, with its slots
+  - ``EntranceReducer_Right``  right half of the comb, with its slots
 
 Queen excluder — ``public/models/queen-excluder.glb``:
   - ``QueenExcluder``       root node of the queen excluder
@@ -102,6 +109,7 @@ node by name.
 """
 
 import json
+import math
 import os
 import shutil
 import tempfile
@@ -493,6 +501,152 @@ def add_box(
     )
 
 
+def recalc_face_normals(obj):
+    """Make every face point outward, so single-sided glTF materials show."""
+    mesh = obj.data
+    bm = bmesh.new()
+    bm.from_mesh(mesh)
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    bm.to_mesh(mesh)
+    bm.free()
+
+
+def box_hexahedron(minimum, maximum):
+    """Eight corners of an axis-aligned box, in the order ``add_boxes`` uses."""
+    min_x, min_y, min_z = minimum
+    max_x, max_y, max_z = maximum
+    return [
+        (min_x, min_y, min_z),
+        (max_x, min_y, min_z),
+        (max_x, max_y, min_z),
+        (min_x, max_y, min_z),
+        (min_x, min_y, max_z),
+        (max_x, min_y, max_z),
+        (max_x, max_y, max_z),
+        (min_x, max_y, max_z),
+    ]
+
+
+def add_slabs(name, slabs, material):
+    """One mesh from six-faced slabs, each given by eight corners.
+
+    The corners follow ``LOCAL_FACES``: one quad, then the matching quad on the
+    opposite side. Faces are made to point outward afterwards.
+    """
+    vertices = []
+    faces = []
+    uvs = []
+    for slab in slabs:
+        offset = len(vertices)
+        vertices.extend(slab)
+        for face in LOCAL_FACES:
+            faces.append(tuple(offset + index for index in face))
+            uvs.extend(face_uvs([slab[index] for index in face], False))
+
+    mesh = bpy.data.meshes.new(name)
+    mesh.from_pydata(vertices, [], faces)
+    mesh.update()
+
+    uv_layer = mesh.uv_layers.new(name="UVMap")
+    for loop, uv in zip(uv_layer.data, uvs):
+        loop.uv = uv
+
+    obj = bpy.data.objects.new(name, mesh)
+    obj.data.materials.append(material)
+    bpy.context.collection.objects.link(obj)
+    recalc_face_normals(obj)
+    return obj
+
+
+def add_bent_sheet(
+    name,
+    *,
+    box_width,
+    projection,
+    slope,
+    thickness,
+    y_wall,
+    z_wall,
+    flange_height,
+    lip_height,
+    side_height,
+    material,
+):
+    """Galvanised sheet bent into an entrance canopy, as one mesh.
+
+    The sheet is folded up against the front wall (``y_wall``) for
+    ``flange_height``, then runs forward (toward -Y) and down by ``slope``
+    radians for ``projection`` from ``z_wall``, the height of its underside at
+    the wall, and ends in a drip edge folded down by ``lip_height``.
+
+    The sheet is as wide as the box (``box_width``) plus its own thickness on
+    each side, and both ends are folded down by ``side_height``, over the
+    outside of the wooden porch side panels it rests on.
+    """
+    half_box = box_width / 2
+    half_width = half_box + thickness
+    y_front = y_wall - projection
+    z_front = z_wall - projection * math.tan(slope)
+
+    slabs = [
+        # Flange folded up against the front wall.
+        box_hexahedron(
+            (-half_width, y_wall - thickness, z_wall),
+            (half_width, y_wall, z_wall + thickness + flange_height),
+        ),
+        # Sloped sheet: bottom quad, then top quad.
+        [
+            (-half_width, y_front, z_front),
+            (half_width, y_front, z_front),
+            (half_width, y_wall, z_wall),
+            (-half_width, y_wall, z_wall),
+            (-half_width, y_front, z_front + thickness),
+            (half_width, y_front, z_front + thickness),
+            (half_width, y_wall, z_wall + thickness),
+            (-half_width, y_wall, z_wall + thickness),
+        ],
+        # Drip edge folded down at the front.
+        box_hexahedron(
+            (-half_width, y_front, z_front - lip_height),
+            (half_width, y_front + thickness, z_front + thickness),
+        ),
+    ]
+
+    # Side flanges: their top edge follows the top of the sloped sheet.
+    def top_at(y):
+        return z_wall + thickness + (y - y_wall) * math.tan(slope)
+
+    profile = [
+        (y_front, top_at(y_front) - side_height),
+        (y_wall, top_at(y_wall) - side_height),
+        (y_wall, top_at(y_wall)),
+        (y_front, top_at(y_front)),
+    ]
+    for outer, inner in ((-half_width, -half_box), (half_width, half_box)):
+        slabs.append(
+            [(outer, y, z) for y, z in profile] + [(inner, y, z) for y, z in profile]
+        )
+
+    return add_slabs(name, slabs, material)
+
+
+def split_boxes_at_x(boxes, split=0.0):
+    """Split axis-aligned boxes into left and right halves along X."""
+    left = []
+    right = []
+
+    for minimum, maximum in boxes:
+        if maximum[0] <= split:
+            left.append((minimum, maximum))
+        elif minimum[0] >= split:
+            right.append((minimum, maximum))
+        else:
+            left.append((minimum, (split, maximum[1], maximum[2])))
+            right.append(((split, minimum[1], minimum[2]), maximum))
+
+    return left, right
+
+
 def subtract_recess_along_x(minimum, maximum, outer_side, depth, y_range, z_range):
     """Split a box to leave a rectangular recess in its outer X face.
 
@@ -723,6 +877,8 @@ def build_box(
     handles=False,
     handholds=False,
     corner_clips=False,
+    canopy=None,
+    porch_bottom=0.0,
 ):
     """Build an open box with the cold-way top-bar rebates and castellations.
 
@@ -959,14 +1115,120 @@ def build_box(
     parts.append(add_boxes(f"{root_name}_CastellationsFront", front_teeth, metal))
     parts.append(add_boxes(f"{root_name}_CastellationsBack", back_teeth, metal))
 
+    if canopy is not None:
+        projection = canopy["projection"] * MM_TO_M
+        slope = math.radians(canopy["slopeDegrees"])
+        mount_height = canopy["mountHeight"] * MM_TO_M
+        sheet_thickness = canopy["sheetThickness"] * MM_TO_M
+        flange_height = canopy["backFlangeHeight"] * MM_TO_M
+        lip_height = canopy["frontLipHeight"] * MM_TO_M
+        side_height = canopy["sideFlangeHeight"] * MM_TO_M
+        panel_thickness = canopy["sidePanelThickness"] * MM_TO_M
+        panel_depth = canopy["sidePanelDepth"] * MM_TO_M
+        batten_height = canopy["battenHeight"] * MM_TO_M
+        batten_depth = canopy["battenDepth"] * MM_TO_M
+
+        if not 0.0 < slope < math.pi / 2:
+            raise ValueError("The entrance canopy slope must be between 0 and 90 degrees.")
+        if batten_depth >= projection:
+            raise ValueError("The canopy batten must sit under the sheet.")
+        if panel_depth > projection:
+            raise ValueError("The porch side panels must sit under the canopy.")
+        if 2 * panel_thickness >= external_width:
+            raise ValueError("The porch side panels are thicker than the box.")
+
+        # The sheet is fixed high on the front wall, as in the Pitarresi
+        # drawing, with its flange folded up below the corner clips.
+        flange_top = mount_height + sheet_thickness + flange_height
+        clip_bottom = wall_height
+        if corner_clips:
+            clip_bottom -= hardware["cornerClipHeight"] * MM_TO_M
+        if flange_top > clip_bottom:
+            raise ValueError("The entrance canopy flange reaches the corner clips.")
+
+        # The wooden batten sits under the sheet against the wall; its top
+        # follows the sheet down to its front face.
+        batten_top = mount_height - batten_depth * math.tan(slope)
+        batten_bottom = batten_top - batten_height
+        z_front = mount_height - projection * math.tan(slope)
+        lip_bottom = z_front - lip_height
+        side_bottom = z_front + sheet_thickness - side_height
+        if min(batten_bottom, lip_bottom, side_bottom) <= 0.0:
+            raise ValueError("The entrance canopy is too low on the front wall.")
+
+        front_wall = -half_depth
+        parts.append(
+            add_bent_sheet(
+                f"{root_name}_Canopy",
+                box_width=external_width,
+                projection=projection,
+                slope=slope,
+                thickness=sheet_thickness,
+                y_wall=front_wall,
+                z_wall=mount_height,
+                flange_height=flange_height,
+                lip_height=lip_height,
+                side_height=side_height,
+                material=metal,
+            )
+        )
+        # The batten runs across the front wall, between the porch side panels.
+        half_batten = external_width / 2 - panel_thickness
+        parts.append(
+            add_box(
+                f"{root_name}_CanopyBatten",
+                (-half_batten, front_wall - batten_depth, batten_bottom),
+                (half_batten, front_wall, batten_top),
+                wood,
+            )
+        )
+
+        # Porch: the box side walls carry on past the front wall as two wooden
+        # panels, from the base of the bottom board (``porch_bottom``, below
+        # the box) up to the underside of the canopy, which rests on them.
+        def under_sheet(y):
+            return mount_height + (y - front_wall) * math.tan(slope)
+
+        y_panel_front = front_wall - panel_depth
+        panel_profile = [
+            (y_panel_front, porch_bottom),
+            (front_wall, porch_bottom),
+            (front_wall, under_sheet(front_wall)),
+            (y_panel_front, under_sheet(y_panel_front)),
+        ]
+        half_box = external_width / 2
+        for side, outer, inner in (
+            ("Left", -half_box, -half_box + panel_thickness),
+            ("Right", half_box, half_box - panel_thickness),
+        ):
+            parts.append(
+                add_slabs(
+                    f"{root_name}_Porch{side}",
+                    [
+                        [(outer, y, z) for y, z in panel_profile]
+                        + [(inner, y, z) for y, z in panel_profile]
+                    ],
+                    wood,
+                )
+            )
+
     root = make_root(root_name)
     parent_parts(root, parts)
     return root, parts
 
 
-def build_brood_box(box, frame, rest, hardware, materials):
+def build_brood_box(box, frame, rest, hardware, canopy, board, materials):
     return build_box(
-        "BroodBox", box, frame, rest, materials, hardware=hardware, handles=True, corner_clips=True
+        "BroodBox",
+        box,
+        frame,
+        rest,
+        materials,
+        hardware=hardware,
+        handles=True,
+        corner_clips=True,
+        canopy=canopy,
+        porch_bottom=-board["height"] * MM_TO_M,
     )
 
 
@@ -1074,7 +1336,7 @@ def build_super_frame(frame, box, materials):
     return build_frame("SuperFrame", frame, box, materials)
 
 
-def build_bottom_board(board, reducer, hardware, materials):
+def build_bottom_board(board, reducer, landing, hardware, materials):
     wood = materials["wood"]
     edge = materials["edge"]
     metal = materials["metal"]
@@ -1089,7 +1351,12 @@ def build_bottom_board(board, reducer, hardware, materials):
     tray_height = board["trayHeight"] * MM_TO_M
     entrance_width = reducer["width"] * MM_TO_M
     entrance_height = reducer["height"] * MM_TO_M
+    runner_width = board["runnerWidth"] * MM_TO_M
+    runner_height = board["runnerHeight"] * MM_TO_M
+    landing_depth = landing["depth"] * MM_TO_M
 
+    if 2 * runner_width >= length:
+        raise ValueError("The bottom board runners must fit under the board.")
     if entrance_width >= length:
         raise ValueError("The entrance must be narrower than the bottom board.")
     if entrance_height >= height:
@@ -1191,6 +1458,22 @@ def build_bottom_board(board, reducer, hardware, materials):
         ),
     ]
 
+    # Two runners along the sides raise the hive off the ground. They run
+    # from the back edge to the front of the landing board, under the porch.
+    runner_front = -half_width - landing_depth
+    parts.extend(
+        add_box(
+            f"BottomBoard_Runner{side}",
+            (x_min, runner_front, -runner_height),
+            (x_min + runner_width, half_width, 0.0),
+            wood,
+        )
+        for side, x_min in (
+            ("Left", -half_length),
+            ("Right", half_length - runner_width),
+        )
+    )
+
     root = make_root("BottomBoard")
     parent_parts(root, parts)
     return root, parts
@@ -1239,30 +1522,53 @@ def build_landing_board(landing, materials):
 
 
 def build_entrance_reducer(reducer, materials):
-    material = materials["wood"]
+    """Galvanised comb strip: a top rail with evenly spaced slots beneath it."""
+    material = materials["metal"]
 
     width = reducer["width"] * MM_TO_M
     height = reducer["height"] * MM_TO_M
     thickness = reducer["thickness"] * MM_TO_M
-    opening_width = reducer["openingWidth"] * MM_TO_M
+    slot_width = reducer["slotWidth"] * MM_TO_M
+    slot_height = reducer["slotHeight"] * MM_TO_M
+    slot_count = reducer["slotCount"]
+
+    if slot_count < 1:
+        raise ValueError("The entrance reducer needs at least one comb slot.")
+    if slot_height <= 0 or slot_height >= height:
+        raise ValueError("The comb slots must stay inside the reducer height.")
+
+    tooth_count = slot_count + 1
+    tooth_width = (width - slot_count * slot_width) / tooth_count
+    if tooth_width <= 0:
+        raise ValueError("The comb slots do not fit across the reducer width.")
 
     half_width = width / 2
-    half_opening = opening_width / 2
     half_thickness = thickness / 2
 
-    parts = [
-        add_box(
-            "EntranceReducer_Left",
-            (-half_width, -half_thickness, 0.0),
-            (-half_opening, half_thickness, height),
-            material,
-        ),
-        add_box(
-            "EntranceReducer_Right",
-            (half_opening, -half_thickness, 0.0),
+    boxes = [
+        (
+            (-half_width, -half_thickness, slot_height),
             (half_width, half_thickness, height),
-            material,
-        ),
+        )
+    ]
+
+    cursor = -half_width
+    for index in range(tooth_count):
+        boxes.append(
+            (
+                (cursor, -half_thickness, 0.0),
+                (cursor + tooth_width, half_thickness, slot_height),
+            )
+        )
+        cursor += tooth_width
+        if index < slot_count:
+            cursor += slot_width
+
+    left_boxes, right_boxes = split_boxes_at_x(boxes)
+
+    parts = [
+        add_boxes("EntranceReducer_Left", left_boxes, material),
+        add_boxes("EntranceReducer_Right", right_boxes, material),
     ]
 
     root = make_root("EntranceReducer")
@@ -1581,6 +1887,7 @@ def main():
         brood_frame = dimensions["broodFrame"]
         board = dimensions["bottomBoard"]
         reducer = dimensions["entranceReducer"]
+        canopy = dimensions["entranceCanopy"]
         rest = dimensions["frameRest"]
         super_box = dimensions["superBox"]
         super_frame = dimensions["superFrame"]
@@ -1595,6 +1902,8 @@ def main():
             brood_frame,
             rest,
             hardware,
+            canopy,
+            board,
         )
         generate_model(
             BROOD_FRAME_FILE, build_brood_frame, texture_paths, brood_frame, box
@@ -1605,6 +1914,7 @@ def main():
             texture_paths,
             board,
             reducer,
+            dimensions["landingBoard"],
             hardware,
         )
         generate_model(TRAY_FILE, build_tray, texture_paths, board)

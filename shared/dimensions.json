@@ -38,18 +38,35 @@
     "trayLength": 360,
     "trayWidth": 420,
     "trayHeight": 20,
-    "traySlideDistance": 470
+    "traySlideDistance": 470,
+    "runnerWidth": 40,
+    "runnerHeight": 30
   },
   "landingBoard": {
-    "length": 400,
+    "length": 395,
     "depth": 80,
     "thickness": 20
   },
   "entranceReducer": {
     "width": 400,
     "height": 20,
-    "thickness": 15,
-    "openingWidth": 120
+    "thickness": 2,
+    "slotWidth": 8,
+    "slotHeight": 10,
+    "slotCount": 15
+  },
+  "entranceCanopy": {
+    "projection": 100,
+    "slopeDegrees": 10,
+    "mountHeight": 265,
+    "sheetThickness": 2,
+    "backFlangeHeight": 35,
+    "frontLipHeight": 20,
+    "sideFlangeHeight": 25,
+    "sidePanelThickness": 20,
+    "sidePanelDepth": 80,
+    "battenHeight": 40,
+    "battenDepth": 20
   },
   "queenExcluder": {
     "length": 435,
