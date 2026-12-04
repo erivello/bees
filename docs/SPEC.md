@@ -198,6 +198,8 @@ Prato in campagna, alberi, fiori, alcune arnie. **Una sola** è apribile; le alt
 ### 7.2 Stagioni e meteo
 - **Selettore manuale** di mese e meteo (es. sole, nuvoloso, pioggia) e di **ora del giorno**, in un pannello impostazioni insieme al livello di qualità (12.1). Il pannello arriva nella fase 1b (11.4), prima della colonia (decisione dell'utente, 2026-12-03).
 - Il **cielo è procedurale** (nessuna foto panoramica): sole, nuvole, colore e intensità della luce e ombre seguono ora, mese e meteo.
+- Il sole è calcolato per una latitudine di **45° N** (nord Italia): altezza e direzione seguono l'ora e il mese, con luce e ombre coerenti; il colore della luce si scalda quando il sole è basso *(decisione dell'utente, 2026-12-03)*.
+- Alla **prima visita** la scena apre a **maggio, sole, 10:00**; ora, mese e meteo si ricordano nel browser tra una visita e l'altra, come il livello di qualità *(decisione dell'utente, 2026-12-03)*.
 - Nella fase 1b la scelta cambia **solo cielo e luce**. Pioggia visibile, vegetazione e fioriture arrivano nella fase 6; l'effetto su **stato della colonia** (4.1) arriva con la colonia, e l'effetto dell'ora sulle api si decide in quella fase.
 
 ---

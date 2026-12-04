@@ -11,13 +11,10 @@ import {
 import { startLoop } from './loop';
 import { applyQualityTier } from './quality';
 import { getBrowserStorage, loadQualityTier, saveQualityTier } from './quality-store';
+import { loadSkySettings, saveSkySettings } from './environment-store';
 import { createRenderScheduler } from './render-scheduler';
 import { backendLabel, createRenderer, type RendererBackend } from './renderer';
-import {
-  applyMetalEnvironment,
-  createDaylightEnvironment,
-  fitSunShadow,
-} from '../features/environment/daylight';
+import { applyMetalEnvironment, createDaylightEnvironment } from '../features/environment/daylight';
 import { shadowCastersBoundsMetres } from '../domain/shadow';
 import { createQualityEffects } from '../features/environment/quality-effects';
 import { hiveCentreMetres, hiveExternalSizeMetres } from '../domain/hive';
@@ -27,6 +24,7 @@ import {
   type QualityCapability,
   type QualityTier,
 } from '../domain/quality';
+import { DEFAULT_SKY_SETTINGS, type SkySettings } from '../domain/sky';
 import type { TextureResolution } from '../domain/texture-sets';
 import { loadHive } from '../features/hive/hive';
 import { createHiveInspection, type HiveInspection } from '../features/hive/inspection';
@@ -40,10 +38,14 @@ export interface AppHandle {
   readonly slidingTray: SlidingTray | null;
   /** The active quality tier, remembered between visits. */
   readonly qualityTier: QualityTier;
+  /** The active hour, month and weather, remembered between visits. */
+  readonly skySettings: SkySettings;
   /** Requests a frame after a change the loop cannot see, such as settings. */
   requestRender(): void;
   /** Switches quality without reloading and remembers the choice. */
   setQualityTier(tier: QualityTier): void;
+  /** Changes the sky and sun without reloading and remembers the choice. */
+  setSkySettings(settings: SkySettings): void;
 }
 
 interface NavigatorWithDeviceMemory extends Navigator {
@@ -77,10 +79,12 @@ export async function createApp(
   // The WebGL 2 fallback thus starts at Minimum on a first visit (R1.b).
   const storage = getBrowserStorage();
   let qualityTier = loadQualityTier(storage) ?? chooseQualityTier(readCapability(backend));
+  let skySettings = loadSkySettings(storage) ?? DEFAULT_SKY_SETTINGS;
 
   const scene = new Scene();
-  const { environment: metalEnvironment, sun } = createDaylightEnvironment(scene, renderer);
-  fitSunShadow(sun, shadowCastersBoundsMetres());
+  const shadowBounds = shadowCastersBoundsMetres();
+  const daylight = createDaylightEnvironment(scene, renderer, skySettings, shadowBounds);
+  const { environment: metalEnvironment, sun } = daylight;
   applyQualityTier(renderer, sun, qualityTier);
 
   const size = hiveExternalSizeMetres();
@@ -230,6 +234,9 @@ export async function createApp(
     get qualityTier(): QualityTier {
       return qualityTier;
     },
+    get skySettings(): SkySettings {
+      return skySettings;
+    },
     requestRender,
     setQualityTier(tier: QualityTier): void {
       const changed = tier !== qualityTier;
@@ -250,6 +257,21 @@ export async function createApp(
 
       // Settings changes have no ongoing state, so ask for a frame and let a
       // newly enabled temporal effect settle.
+      requestRender();
+    },
+    setSkySettings(settings: SkySettings): void {
+      const changed =
+        settings.hour !== skySettings.hour ||
+        settings.month !== skySettings.month ||
+        settings.weather !== skySettings.weather;
+      skySettings = settings;
+
+      if (changed) {
+        daylight.setSky(settings, shadowBounds);
+      }
+      saveSkySettings(storage, settings);
+
+      // The sky has no ongoing state either, so one frame is enough.
       requestRender();
     },
   };
