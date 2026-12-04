@@ -22,11 +22,13 @@ profondità orizzontale della battuta, lo spazio ape, il passo dei telaini di
 nido e melario e le misure dei distanziatori (SPEC §12).
 
 Sono ancora valori di partenza anche le misure del fondo antivarroa, del
-cassettino (compresa la corsa `traySlideDistance`), dei traversi sotto il fondo, del predellino, del riduttore
-di porticina (larghezza, altezza, spessore e passo delle fessure a pettine),
-della tettoia sopra la porticina (sporgenza, inclinazione, altezza di fissaggio,
-lamiera, risvolto, gocciolatoio, ali laterali, paretine in legno e sezione del
-listello), delle barre dell'escludiregina, del coprifavo a cassetta
+cassettino (spessore della lamiera `traySheetThickness`, altezza dei bordi
+ripiegati `trayRimHeight` e corsa `traySlideDistance`), dei traversi sotto il
+fondo, del predellino, del riduttore di porticina (larghezza, altezza, spessore
+e passo delle fessure a pettine), della tettoia sopra la porticina (sporgenza,
+inclinazione, altezza di fissaggio, lamiera, risvolto, gocciolatoio, ali
+laterali, paretine in legno e sezione del listello), delle barre
+dell'escludiregina, del coprifavo a cassetta
 (altezza, tavola di fondo, cornice e foro del nutritore), del tetto (orlo,
 pieghe d'angolo e telaio) e della ferramenta (maniglie, incavi e clip), tutte da
 confermare con l'utente (SPEC §12).
@@ -37,20 +39,20 @@ Anche i materiali e le texture nascono dallo script, mai modificati a mano. Lo
 script genera in Python (numpy) tre immagini procedurali e le salva come JPEG,
 poi le assegna a materiali PBR Principled BSDF che finiscono dentro i GLB:
 
-| Texture                 | Dimensione | Usata per                                                                                       |
-| ----------------------- | ---------- | ----------------------------------------------------------------------------------------------- |
-| `hive-wood.jpg`         | 512×512    | abete chiaro con venature dritte, pochi nodi e usura lieve                                      |
-| `hive-wax-propolis.jpg` | 256×256    | cera e propoli in una fascia sottile lungo i bordi                                              |
-| `hive-metal.jpg`        | 256×256    | lamiera zincata del tetto, tettoia d'ingresso, riduttore a pettine e metallo dell'escludiregina |
+| Texture                 | Dimensione | Usata per                                                                                                   |
+| ----------------------- | ---------- | ----------------------------------------------------------------------------------------------------------- |
+| `hive-wood.jpg`         | 512×512    | abete chiaro con venature dritte, pochi nodi e usura lieve                                                  |
+| `hive-wax-propolis.jpg` | 256×256    | cera e propoli in una fascia sottile lungo i bordi                                                          |
+| `hive-metal.jpg`        | 256×256    | lamiera zincata del tetto, cassettino, tettoia d'ingresso, riduttore a pettine e metallo dell'escludiregina |
 
 Le facce superiori delle casse, dei bordi del fondo, del coprifavo e della
 cornice dell'escludiregina usano `HiveWaxPropolis`, con cera e propoli solo
 in una fascia sottile e discontinua lungo i bordi lunghi, così le facce larghe
 (come il coprifavo) restano legno pulito. I portafavi dei telaini usano
 la stessa texture su tutto il listello, ripetuta anche attraverso la larghezza
-perché la cera resti visibile. La lamiera del tetto, la tettoia sopra la
-porticina, il riduttore di porticina a pettine, le maniglie pieghevoli del nido,
-le clip da nomadismo di fondo, casse e melario, le barre dell'escludiregina e i
+perché la cera resti visibile. La lamiera del tetto, il cassettino piegato,
+la tettoia sopra la porticina, il riduttore di porticina a pettine, le
+maniglie pieghevoli del nido, le clip da nomadismo di fondo, casse e melario, le barre dell'escludiregina e i
 distanziatori dentellati sulle battute usano `HiveMetal`, con una piccola
 environment map applicata solo ai materiali
 metallici per avere riflessi da lamiera senza schiarire il resto della scena;
@@ -116,10 +118,10 @@ incavo per telaino alla spaziatura di `dimensions.json`, sono nodi separati.
 
 ### `public/models/tray.glb`
 
-| Nodo        | Descrizione                      |
-| ----------- | -------------------------------- |
-| `Tray`      | radice del cassettino estraibile |
-| `Tray_Base` | corpo del cassettino             |
+| Nodo        | Descrizione                                           |
+| ----------- | ----------------------------------------------------- |
+| `Tray`      | radice del cassettino estraibile in lamiera zincata   |
+| `Tray_Base` | lamiera piegata con i bordi ripiegati su tutti i lati |
 
 ### `public/models/landing-board.glb`
 

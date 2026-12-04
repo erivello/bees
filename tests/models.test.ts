@@ -516,6 +516,9 @@ describe('materials', () => {
     const reducer = readGlb(ENTRANCE_REDUCER_MODEL_FILE).json;
     expect(nodeMaterialNames(reducer, ENTRANCE_REDUCER_NODES.left)).toContain('HiveMetal');
     expect(nodeMaterialNames(reducer, ENTRANCE_REDUCER_NODES.right)).toContain('HiveMetal');
+
+    const tray = readGlb(TRAY_MODEL_FILE).json;
+    expect(nodeMaterialNames(tray, TRAY_NODES.base)).toContain('HiveMetal');
   });
 
   it('builds the entrance reducer as a galvanised comb strip', () => {
@@ -964,6 +967,36 @@ describe('entrance canopy', () => {
     expect(back.min[2]).toBeCloseTo(-external.width / 2, 4);
     expect(left.min[0]).toBeCloseTo(-external.length / 2, 4);
     expect(right.max[0]).toBeCloseTo(external.length / 2, 4);
+  });
+});
+
+describe('galvanised tray', () => {
+  it('bends the tray from a sheet with folded rims around its edges', () => {
+    const glb = readGlb(TRAY_MODEL_FILE);
+    const { bottomBoard } = dimensions;
+    const positions = nodePositions(glb, TRAY_NODES.base);
+    const heights = uniqueSorted(positions.map(([, y]) => y));
+    const sheetThickness = mm(bottomBoard.traySheetThickness);
+    const baseTop = sheetThickness;
+    const rimTop = mm(bottomBoard.trayHeight);
+    const halfLength = mm(bottomBoard.trayLength) / 2;
+    const halfWidth = mm(bottomBoard.trayWidth) / 2;
+
+    expect(heights[0]).toBeCloseTo(0, 6);
+    expect(heights[heights.length - 1]).toBeCloseTo(rimTop, 6);
+    expect(heights.some((height) => Math.abs(height - baseTop) < 1e-6)).toBe(true);
+
+    // The base is a full sheet, while the rims rise as thin walls around its
+    // edges and leave the tray hollow inside.
+    const rimVertices = positions.filter(([, y]) => Math.abs(y - rimTop) < 1e-6);
+    expect(rimVertices.length).toBeGreaterThan(0);
+    expect(rimVertices.some(([x]) => Math.abs(Math.abs(x) - halfLength) < 1e-6)).toBe(true);
+    expect(rimVertices.some(([, , z]) => Math.abs(Math.abs(z) - halfWidth) < 1e-6)).toBe(true);
+    for (const [x, , z] of rimVertices) {
+      const insideLength = Math.abs(x) < halfLength - sheetThickness - 1e-6;
+      const insideWidth = Math.abs(z) < halfWidth - sheetThickness - 1e-6;
+      expect(insideLength && insideWidth).toBe(false);
+    }
   });
 });
 

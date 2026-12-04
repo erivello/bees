@@ -61,8 +61,13 @@ export interface BottomBoardDimensions {
   screenThickness: number;
   trayLength: number;
   trayWidth: number;
+  /** Overall height of the tray, rims included. */
   trayHeight: number;
-  /** How far the tray slides out of the bottom board, along the hive's width. */
+  /** Thickness of the galvanised sheet the tray is folded from. */
+  traySheetThickness: number;
+  /** Height of the folded rims above the tray base. */
+  trayRimHeight: number;
+  /** How far the tray slides out of the back of the bottom board. */
   traySlideDistance: number;
   /** Width of the two runners under the board's long sides. */
   runnerWidth: number;
@@ -295,6 +300,8 @@ function readBottomBoard(source: Record<string, unknown>): BottomBoardDimensions
     trayLength: readPositiveNumber(source, 'trayLength'),
     trayWidth: readPositiveNumber(source, 'trayWidth'),
     trayHeight: readPositiveNumber(source, 'trayHeight'),
+    traySheetThickness: readPositiveNumber(source, 'traySheetThickness'),
+    trayRimHeight: readPositiveNumber(source, 'trayRimHeight'),
     traySlideDistance: readPositiveNumber(source, 'traySlideDistance'),
     runnerWidth: readPositiveNumber(source, 'runnerWidth'),
     runnerHeight: readPositiveNumber(source, 'runnerHeight'),

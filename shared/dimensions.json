@@ -38,6 +38,8 @@
     "trayLength": 360,
     "trayWidth": 420,
     "trayHeight": 20,
+    "traySheetThickness": 2,
+    "trayRimHeight": 18,
     "traySlideDistance": 470,
     "runnerWidth": 40,
     "runnerHeight": 30
