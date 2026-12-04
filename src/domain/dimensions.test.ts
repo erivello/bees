@@ -199,8 +199,10 @@ describe('dimensions.json', () => {
     expect(canopy.sheetThickness).toBeGreaterThan(0);
     expect(canopy.backFlangeHeight).toBeGreaterThan(0);
     expect(canopy.frontLipHeight).toBeGreaterThan(0);
-    expect(canopy.sideWallHeight).toBeGreaterThan(0);
-    expect(canopy.sideWallOverlap).toBeLessThan(boxExternalSize(dimensions.broodBox).width);
+    expect(canopy.sideFlangeHeight).toBeGreaterThan(0);
+    // The porch side panels sit under the canopy, inside the box width.
+    expect(canopy.sidePanelDepth).toBeLessThanOrEqual(canopy.projection);
+    expect(2 * canopy.sidePanelThickness).toBeLessThan(boxExternalSize(dimensions.broodBox).length);
     expect(canopy.battenHeight).toBeGreaterThan(0);
     expect(canopy.battenDepth).toBeLessThan(canopy.projection);
     // Fixed high on the front wall: the flange stays below the corner clips

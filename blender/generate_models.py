@@ -29,6 +29,8 @@ Brood box — ``public/models/brood-box.glb``:
   - ``BroodBox_CornerClips``    metal migratory clips at the four corners
   - ``BroodBox_Canopy``         bent galvanised sheet high on the front wall
   - ``BroodBox_CanopyBatten``   wooden batten under the canopy, on the front wall
+  - ``BroodBox_PorchLeft``      wooden porch side panel under the canopy (-X)
+  - ``BroodBox_PorchRight``     wooden porch side panel under the canopy (+X)
 
 Brood frame — ``public/models/brood-frame.glb``:
   - ``BroodFrame``              root node of one empty brood frame
@@ -522,6 +524,37 @@ def box_hexahedron(minimum, maximum):
     ]
 
 
+def add_slabs(name, slabs, material):
+    """One mesh from six-faced slabs, each given by eight corners.
+
+    The corners follow ``LOCAL_FACES``: one quad, then the matching quad on the
+    opposite side. Faces are made to point outward afterwards.
+    """
+    vertices = []
+    faces = []
+    uvs = []
+    for slab in slabs:
+        offset = len(vertices)
+        vertices.extend(slab)
+        for face in LOCAL_FACES:
+            faces.append(tuple(offset + index for index in face))
+            uvs.extend(face_uvs([slab[index] for index in face], False))
+
+    mesh = bpy.data.meshes.new(name)
+    mesh.from_pydata(vertices, [], faces)
+    mesh.update()
+
+    uv_layer = mesh.uv_layers.new(name="UVMap")
+    for loop, uv in zip(uv_layer.data, uvs):
+        loop.uv = uv
+
+    obj = bpy.data.objects.new(name, mesh)
+    obj.data.materials.append(material)
+    bpy.context.collection.objects.link(obj)
+    recalc_face_normals(obj)
+    return obj
+
+
 def add_bent_sheet(
     name,
     *,
@@ -534,7 +567,6 @@ def add_bent_sheet(
     flange_height,
     lip_height,
     side_height,
-    side_overlap,
     material,
 ):
     """Galvanised sheet bent into an entrance canopy, as one mesh.
@@ -545,9 +577,8 @@ def add_bent_sheet(
     the wall, and ends in a drip edge folded down by ``lip_height``.
 
     The sheet is as wide as the box (``box_width``) plus its own thickness on
-    each side, and both ends are folded down by ``side_height`` outside the box
-    side walls. These side walls run from the front edge back along the box
-    sides for ``side_overlap``, where they are screwed to the box.
+    each side, and both ends are folded down by ``side_height``, over the
+    outside of the wooden porch side panels it rests on.
     """
     half_box = box_width / 2
     half_width = half_box + thickness
@@ -578,16 +609,14 @@ def add_bent_sheet(
         ),
     ]
 
-    # Side walls: their top edge follows the top of the sloped sheet, from
-    # the front edge back past the front wall along the box sides.
+    # Side flanges: their top edge follows the top of the sloped sheet.
     def top_at(y):
         return z_wall + thickness + (y - y_wall) * math.tan(slope)
 
-    y_back = y_wall + side_overlap
     profile = [
         (y_front, top_at(y_front) - side_height),
-        (y_back, top_at(y_back) - side_height),
-        (y_back, top_at(y_back)),
+        (y_wall, top_at(y_wall) - side_height),
+        (y_wall, top_at(y_wall)),
         (y_front, top_at(y_front)),
     ]
     for outer, inner in ((-half_width, -half_box), (half_width, half_box)):
@@ -595,29 +624,7 @@ def add_bent_sheet(
             [(outer, y, z) for y, z in profile] + [(inner, y, z) for y, z in profile]
         )
 
-    vertices = []
-    faces = []
-    uvs = []
-    for slab in slabs:
-        offset = len(vertices)
-        vertices.extend(slab)
-        for face in LOCAL_FACES:
-            faces.append(tuple(offset + index for index in face))
-            uvs.extend(face_uvs([slab[index] for index in face], False))
-
-    mesh = bpy.data.meshes.new(name)
-    mesh.from_pydata(vertices, [], faces)
-    mesh.update()
-
-    uv_layer = mesh.uv_layers.new(name="UVMap")
-    for loop, uv in zip(uv_layer.data, uvs):
-        loop.uv = uv
-
-    obj = bpy.data.objects.new(name, mesh)
-    obj.data.materials.append(material)
-    bpy.context.collection.objects.link(obj)
-    recalc_face_normals(obj)
-    return obj
+    return add_slabs(name, slabs, material)
 
 
 def split_boxes_at_x(boxes, split=0.0):
@@ -1111,8 +1118,9 @@ def build_box(
         sheet_thickness = canopy["sheetThickness"] * MM_TO_M
         flange_height = canopy["backFlangeHeight"] * MM_TO_M
         lip_height = canopy["frontLipHeight"] * MM_TO_M
-        side_height = canopy["sideWallHeight"] * MM_TO_M
-        side_overlap = canopy["sideWallOverlap"] * MM_TO_M
+        side_height = canopy["sideFlangeHeight"] * MM_TO_M
+        panel_thickness = canopy["sidePanelThickness"] * MM_TO_M
+        panel_depth = canopy["sidePanelDepth"] * MM_TO_M
         batten_height = canopy["battenHeight"] * MM_TO_M
         batten_depth = canopy["battenDepth"] * MM_TO_M
 
@@ -1120,6 +1128,10 @@ def build_box(
             raise ValueError("The entrance canopy slope must be between 0 and 90 degrees.")
         if batten_depth >= projection:
             raise ValueError("The canopy batten must sit under the sheet.")
+        if panel_depth > projection:
+            raise ValueError("The porch side panels must sit under the canopy.")
+        if 2 * panel_thickness >= external_width:
+            raise ValueError("The porch side panels are thicker than the box.")
 
         # The sheet is fixed high on the front wall, as in the Pitarresi
         # drawing, with its flange folded up below the corner clips.
@@ -1127,11 +1139,8 @@ def build_box(
         clip_bottom = wall_height
         if corner_clips:
             clip_bottom -= hardware["cornerClipHeight"] * MM_TO_M
-        side_top = mount_height + sheet_thickness + side_overlap * math.tan(slope)
-        if max(flange_top, side_top) > clip_bottom:
-            raise ValueError("The entrance canopy reaches the corner clips.")
-        if side_overlap >= external_depth:
-            raise ValueError("The canopy side walls are longer than the box.")
+        if flange_top > clip_bottom:
+            raise ValueError("The entrance canopy flange reaches the corner clips.")
 
         # The wooden batten sits under the sheet against the wall; its top
         # follows the sheet down to its front face.
@@ -1156,12 +1165,11 @@ def build_box(
                 flange_height=flange_height,
                 lip_height=lip_height,
                 side_height=side_height,
-                side_overlap=side_overlap,
                 material=metal,
             )
         )
-        # The batten runs across the whole front wall, between the side walls.
-        half_batten = external_width / 2
+        # The batten runs across the front wall, between the porch side panels.
+        half_batten = external_width / 2 - panel_thickness
         parts.append(
             add_box(
                 f"{root_name}_CanopyBatten",
@@ -1170,6 +1178,35 @@ def build_box(
                 wood,
             )
         )
+
+        # Porch: the box side walls carry on past the front wall as two wooden
+        # panels, from the box bottom up to the underside of the canopy, which
+        # rests on them.
+        def under_sheet(y):
+            return mount_height + (y - front_wall) * math.tan(slope)
+
+        y_panel_front = front_wall - panel_depth
+        panel_profile = [
+            (y_panel_front, 0.0),
+            (front_wall, 0.0),
+            (front_wall, under_sheet(front_wall)),
+            (y_panel_front, under_sheet(y_panel_front)),
+        ]
+        half_box = external_width / 2
+        for side, outer, inner in (
+            ("Left", -half_box, -half_box + panel_thickness),
+            ("Right", half_box, half_box - panel_thickness),
+        ):
+            parts.append(
+                add_slabs(
+                    f"{root_name}_Porch{side}",
+                    [
+                        [(outer, y, z) for y, z in panel_profile]
+                        + [(inner, y, z) for y, z in panel_profile]
+                    ],
+                    wood,
+                )
+            )
 
     root = make_root(root_name)
     parent_parts(root, parts)

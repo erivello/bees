@@ -255,7 +255,7 @@ describe('hive layout', () => {
       mm(
         Math.min(
           sheetFront - entranceCanopy.frontLipHeight,
-          sheetFront + entranceCanopy.sheetThickness - entranceCanopy.sideWallHeight,
+          sheetFront + entranceCanopy.sheetThickness - entranceCanopy.sideFlangeHeight,
         ),
       );
     const broodBoxTop = layout.broodBox.y + mm(broodBox.wallHeight);
@@ -267,10 +267,13 @@ describe('hive layout', () => {
     expect(canopyTop).toBeLessThan(broodBoxTop);
     expect(canopyTop).toBeLessThan(layout.roof.y);
 
-    // Its lowest edges, the drip edge and the side walls, stay above the entrance, so the
-    // reducer and the landing board are free to be placed and removed.
+    // Its lowest metal edges stay above the entrance, and the wooden porch
+    // side panels start at the brood box bottom, so the reducer and the
+    // landing board below are free to be placed and removed.
     expect(canopyBottom).toBeGreaterThan(reducerTop);
     expect(canopyBottom).toBeGreaterThan(landingTop);
+    expect(layout.broodBox.y).toBeGreaterThanOrEqual(reducerTop - EPSILON);
+    expect(layout.broodBox.y).toBeGreaterThanOrEqual(landingTop - EPSILON);
   });
 
   it('reports the full assembled footprint and centre in metres', () => {

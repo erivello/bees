@@ -97,10 +97,12 @@ export interface EntranceCanopyDimensions {
   backFlangeHeight: number;
   /** Height of the drip edge folded down at the front. */
   frontLipHeight: number;
-  /** Height of the side walls folded down outside the box side walls. */
-  sideWallHeight: number;
-  /** How far the side walls run back along the box sides, where they are screwed. */
-  sideWallOverlap: number;
+  /** Height of the sheet folded down over the outside of the porch side panels. */
+  sideFlangeHeight: number;
+  /** Thickness of the wooden porch side panels the canopy rests on. */
+  sidePanelThickness: number;
+  /** How far the porch side panels stand out from the front wall. */
+  sidePanelDepth: number;
   /** Height of the wooden batten that fixes the sheet to the wall. */
   battenHeight: number;
   /** How far the wooden batten stands out from the front wall. */
@@ -320,8 +322,9 @@ function readEntranceCanopy(source: Record<string, unknown>): EntranceCanopyDime
     sheetThickness: readPositiveNumber(source, 'sheetThickness'),
     backFlangeHeight: readPositiveNumber(source, 'backFlangeHeight'),
     frontLipHeight: readPositiveNumber(source, 'frontLipHeight'),
-    sideWallHeight: readPositiveNumber(source, 'sideWallHeight'),
-    sideWallOverlap: readPositiveNumber(source, 'sideWallOverlap'),
+    sideFlangeHeight: readPositiveNumber(source, 'sideFlangeHeight'),
+    sidePanelThickness: readPositiveNumber(source, 'sidePanelThickness'),
+    sidePanelDepth: readPositiveNumber(source, 'sidePanelDepth'),
     battenHeight: readPositiveNumber(source, 'battenHeight'),
     battenDepth: readPositiveNumber(source, 'battenDepth'),
   };
@@ -571,8 +574,8 @@ export function entranceCanopyDrop(canopy: EntranceCanopyDimensions): number {
 }
 
 /**
- * Width of the entrance canopy: the sheet spans the box and its side walls
- * fold down outside the box side walls. In millimetres.
+ * Width of the entrance canopy: the sheet spans the box and its sides fold
+ * down over the outside of the porch side panels. In millimetres.
  */
 export function entranceCanopyWidth(
   canopy: EntranceCanopyDimensions,

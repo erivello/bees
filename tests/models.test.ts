@@ -324,8 +324,8 @@ function modelSpecs(): ModelSpec[] {
       fileName: BROOD_BOX_MODEL_FILE,
       nodes: Object.values(BROOD_BOX_NODES),
       size: {
-        // The canopy projects in front of the box and its side walls fold
-        // down outside the box sides, so the model is wider and deeper than
+        // The canopy projects in front of the box and its sides fold down
+        // just outside the box sides, so the model is wider and deeper than
         // the stacking footprint from dimensions.json.
         length: mm(entranceCanopyWidth(entranceCanopy, broodBox)),
         width: broodBoxModel.width + mm(entranceCanopy.projection),
@@ -865,16 +865,15 @@ describe('entrance canopy', () => {
     const drop = mm(entranceCanopyDrop(entranceCanopy));
     const slope = (entranceCanopy.slopeDegrees * Math.PI) / 180;
 
-    // The side walls fold down outside the box side walls and run back along
-    // them past the front wall.
+    // The sheet's sides fold down outside the porch side panels.
     expect(canopy.max[0] - canopy.min[0]).toBeCloseTo(
       mm(entranceCanopyWidth(entranceCanopy, broodBox)),
       4,
     );
-    expect(canopy.min[2]).toBeCloseTo(wall - mm(entranceCanopy.sideWallOverlap), 4);
+    expect(canopy.min[2]).toBeCloseTo(wall, 4);
     expect(canopy.max[2]).toBeCloseTo(wall + mm(entranceCanopy.projection), 4);
-    // From the top of the flange folded up the wall down to the bottom of the
-    // side walls at the front edge.
+    // From the top of the flange folded up the wall down to the lowest folded
+    // edge at the front.
     expect(canopy.max[1]).toBeCloseTo(
       mount + mm(entranceCanopy.sheetThickness + entranceCanopy.backFlangeHeight),
       4,
@@ -882,21 +881,53 @@ describe('entrance canopy', () => {
     expect(canopy.min[1]).toBeCloseTo(
       Math.min(
         mount - drop - mm(entranceCanopy.frontLipHeight),
-        mount - drop + mm(entranceCanopy.sheetThickness - entranceCanopy.sideWallHeight),
+        mount - drop + mm(entranceCanopy.sheetThickness - entranceCanopy.sideFlangeHeight),
       ),
       4,
     );
     // The flange stays below the corner clips at the top of the box.
     expect(canopy.max[1]).toBeLessThan(external.height - mm(hardware.cornerClipHeight));
 
-    // The wooden batten sits under the sheet, against the front wall.
+    // The wooden batten sits under the sheet, against the front wall, between
+    // the porch side panels.
     const battenTop = mount - mm(entranceCanopy.battenDepth) * Math.tan(slope);
-    // It runs across the whole front wall, between the side walls.
-    expect(batten.max[0] - batten.min[0]).toBeCloseTo(external.length, 4);
+    expect(batten.max[0] - batten.min[0]).toBeCloseTo(
+      external.length - 2 * mm(entranceCanopy.sidePanelThickness),
+      4,
+    );
     expect(batten.min[2]).toBeCloseTo(wall, 4);
     expect(batten.max[2]).toBeCloseTo(wall + mm(entranceCanopy.battenDepth), 4);
     expect(batten.max[1]).toBeCloseTo(battenTop, 4);
     expect(batten.min[1]).toBeCloseTo(battenTop - mm(entranceCanopy.battenHeight), 4);
+  });
+
+  it('rests the canopy on wooden porch side panels flush with the box sides', () => {
+    const glb = readGlb(BROOD_BOX_MODEL_FILE);
+    const { entranceCanopy, broodBox } = dimensions;
+    const external = boxExternalSizeMetres(broodBox);
+    const wall = external.width / 2;
+    const slope = (entranceCanopy.slopeDegrees * Math.PI) / 180;
+    const thickness = mm(entranceCanopy.sidePanelThickness);
+    const depth = mm(entranceCanopy.sidePanelDepth);
+
+    for (const [node, outer] of [
+      [BROOD_BOX_NODES.porchLeft, -external.length / 2],
+      [BROOD_BOX_NODES.porchRight, external.length / 2],
+    ] as const) {
+      expect(nodeMaterialNames(glb.json, node)).toContain('HiveWood');
+      const panel = nodeBounds(glb.json, node);
+      expect(Math.min(Math.abs(panel.min[0] - outer), Math.abs(panel.max[0] - outer))).toBeCloseTo(
+        0,
+        4,
+      );
+      expect(panel.max[0] - panel.min[0]).toBeCloseTo(thickness, 4);
+      expect(panel.min[2]).toBeCloseTo(wall, 4);
+      expect(panel.max[2]).toBeCloseTo(wall + depth, 4);
+      // From the box bottom up to the underside of the sheet at the wall.
+      expect(panel.min[1]).toBeCloseTo(0, 4);
+      expect(panel.max[1]).toBeCloseTo(mm(entranceCanopy.mountHeight), 4);
+      expect(panel.max[1] - depth * Math.tan(slope)).toBeGreaterThan(0);
+    }
   });
 
   it('leaves the walls on the stacking footprint', () => {
