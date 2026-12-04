@@ -108,6 +108,8 @@ function formatBudget(statistics: FrameStatistics, targetFps: number): string {
 export function createBenchmark(root: HTMLElement): Benchmark {
   const element = document.createElement('div');
   element.className = 'benchmark-overlay';
+  // Nothing to show until the scene is loaded and the benchmark attaches.
+  element.hidden = true;
   root.append(element);
 
   const closeButton = document.createElement('button');
@@ -310,6 +312,7 @@ export function createBenchmark(root: HTMLElement): Benchmark {
 
     attach(next: BenchmarkContext): void {
       context = next;
+      element.hidden = false;
 
       if (next.inspection === null) {
         const error = document.createElement('p');

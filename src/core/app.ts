@@ -13,7 +13,7 @@ import { applyQualityTier } from './quality';
 import { getBrowserStorage, loadQualityTier, saveQualityTier } from './quality-store';
 import { loadSkySettings, saveSkySettings } from './environment-store';
 import { createRenderScheduler } from './render-scheduler';
-import { backendLabel, createRenderer, type RendererBackend } from './renderer';
+import { backendLabel, createRenderer, waitForGpu, type RendererBackend } from './renderer';
 import { applyMetalEnvironment, createDaylightEnvironment } from '../features/environment/daylight';
 import { shadowCastersBoundsMetres } from '../domain/shadow';
 import { createQualityEffects } from '../features/environment/quality-effects';
@@ -53,6 +53,14 @@ export interface AppHandle {
 interface NavigatorWithDeviceMemory extends Navigator {
   readonly deviceMemory?: number;
 }
+
+/**
+ * How many warm-up frames the loading phase draws. The first compiles every
+ * effect material and uploads the textures; the second fills the render
+ * targets and mip chains those materials read, so the first interactive frame
+ * only reuses cached resources.
+ */
+const WARM_UP_FRAMES = 2;
 
 function reportBackend(canvas: HTMLCanvasElement, backend: RendererBackend): void {
   canvas.dataset.rendererBackend = backend;
@@ -179,18 +187,28 @@ export async function createApp(
     overlay.setStatus(t('scene.error'));
   }
 
-  // Precompile the scene materials asynchronously, then draw a few warm-up
-  // frames while the loading message is still up. `compileAsync` only covers
-  // the scene passes; the post-processing output chain still builds its shader
-  // on the first draw, and the shadow map and the PBR textures are compiled or
-  // uploaded then too. Doing that first draw here moves the stall out of the
-  // first frame the visitor can interact with (SPEC 12.1, ADR 0007).
+  // Precompile the scene materials asynchronously. `compileAsync` only covers
+  // the scene passes, so this is not enough on its own.
   try {
     await effects.compileAsync();
-    effects.render();
-    effects.render();
   } catch (error) {
     console.error('[bees] Could not precompile the scene.', error);
+  }
+
+  // Then draw the warm-up frames while the loading message is still up: the
+  // post-processing output chain still builds its shaders on the first draw,
+  // and the shadow map and the PBR textures are compiled or uploaded then too.
+  // Wait for the GPU to finish that work as well, because on WebGPU a draw
+  // returns while its pipelines and uploads are still pending in the GPU
+  // process. Only then does the first interactive frame reuse warm resources
+  // (SPEC 12.1, ADR 0007).
+  try {
+    for (let frame = 0; frame < WARM_UP_FRAMES; frame += 1) {
+      effects.render();
+    }
+    await waitForGpu(renderer, backend);
+  } catch (error) {
+    console.error('[bees] Could not warm up the scene.', error);
   }
 
   if (loaded) {

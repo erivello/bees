@@ -174,11 +174,12 @@ body {
   text-align: left;
 }
 
-/* On a phone in portrait the six columns only fit if the headers wrap and the
-   phase column gets a little more room than the numeric ones. */
+/* On a phone in portrait the six columns only fit because the headers wrap
+   while the numeric cells stay on one line. */
 @media (max-width: 480px) {
   #ui .benchmark-overlay {
     width: calc(100vw - 0.5rem);
+    max-width: calc(100vw - 0.5rem);
     padding: 0.45rem 0.4rem;
     font-size: 0.68rem;
   }
@@ -191,19 +192,18 @@ body {
     font-size: 0.68rem;
   }
 
-  #ui .benchmark-overlay table {
-    table-layout: fixed;
-  }
-
   #ui .benchmark-overlay th,
   #ui .benchmark-overlay td {
     padding: 0.08rem 0.12rem;
+  }
+
+  #ui .benchmark-overlay th {
     white-space: normal;
     overflow-wrap: anywhere;
   }
 
-  #ui .benchmark-overlay th:first-child,
-  #ui .benchmark-overlay td:first-child {
-    width: 24%;
+  /* Numbers must not break mid-value; the auto table layout sizes to them. */
+  #ui .benchmark-overlay td {
+    white-space: nowrap;
   }
 }

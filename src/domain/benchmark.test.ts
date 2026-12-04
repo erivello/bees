@@ -2,9 +2,11 @@ import { describe, expect, it } from 'vitest';
 import {
   BENCHMARK_PHASES,
   BUDGET_TOLERANCE_RATIO,
+  DESKTOP_BUDGET_FPS,
   frameStatistics,
   isBenchmarkEnabled,
   meetsBudget,
+  type FrameStatistics,
 } from './benchmark';
 
 const FRAME_AT_60_FPS = 1000 / 60;
@@ -74,6 +76,31 @@ describe('budget check', () => {
     expect(meetsBudget(vsync5994, 60)).toBe(true);
     expect(vsync2997.averageFps).toBeLessThan(30);
     expect(meetsBudget(vsync2997, 30)).toBe(true);
+  });
+
+  it('pins the tolerance boundary', () => {
+    const atLimit: FrameStatistics = {
+      frames: 120,
+      averageFps: DESKTOP_BUDGET_FPS * (1 - BUDGET_TOLERANCE_RATIO),
+      onePercentLowFps: DESKTOP_BUDGET_FPS,
+      worstFrameMs: FRAME_AT_60_FPS,
+    };
+    const justBelow: FrameStatistics = { ...atLimit, averageFps: atLimit.averageFps - 0.01 };
+
+    expect(meetsBudget(atLimit, DESKTOP_BUDGET_FPS)).toBe(true);
+    expect(meetsBudget(justBelow, DESKTOP_BUDGET_FPS)).toBe(false);
+  });
+
+  it('tolerates a 60 Hz run with a few dropped frames', () => {
+    // 238 steady frames and two that took twice as long: just under 60 FPS.
+    const samples = Array.from({ length: 238 }, () => FRAME_AT_60_FPS).concat([
+      FRAME_AT_60_FPS * 2,
+      FRAME_AT_60_FPS * 2,
+    ]);
+    const stats = frameStatistics(samples);
+
+    expect(stats.averageFps).toBeLessThan(DESKTOP_BUDGET_FPS);
+    expect(meetsBudget(stats, DESKTOP_BUDGET_FPS)).toBe(true);
   });
 
   it('still fails a run below the tolerance', () => {
