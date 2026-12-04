@@ -67,20 +67,20 @@ documentati qui; cambiarli richiede di aggiornare codice e test insieme.
 
 ### `public/models/brood-box.glb`
 
-| Nodo                          | Descrizione                                                       |
-| ----------------------------- | ----------------------------------------------------------------- |
-| `BroodBox`                    | radice del nido Dadant-Blatt aperto                               |
-| `BroodBox_WallFront`          | parete anteriore (+Z), con la battuta per le alette del portafavo |
-| `BroodBox_WallBack`           | parete posteriore (‑Z), con la battuta per le alette              |
-| `BroodBox_WallLeft`           | parete sinistra (‑X)                                              |
-| `BroodBox_WallRight`          | parete destra (+X)                                                |
-| `BroodBox_CastellationsFront` | distanziatore metallico dentellato sulla battuta anteriore        |
-| `BroodBox_CastellationsBack`  | distanziatore metallico dentellato sulla battuta posteriore       |
-| `BroodBox_HandleLeft`         | maniglia metallica pieghevole sul lato lungo sinistro             |
-| `BroodBox_HandleRight`        | maniglia metallica pieghevole sul lato lungo destro               |
-| `BroodBox_CornerClips`        | clip metalliche da nomadismo ai quattro angoli                    |
-| `BroodBox_Canopy`             | tettoia in lamiera zincata piegata, in alto sul frontale          |
-| `BroodBox_CanopyBatten`       | listello in legno sotto la tettoia, contro la parete anteriore    |
+| Nodo                          | Descrizione                                                          |
+| ----------------------------- | -------------------------------------------------------------------- |
+| `BroodBox`                    | radice del nido Dadant-Blatt aperto                                  |
+| `BroodBox_WallFront`          | parete anteriore (+Z), con la battuta per le alette del portafavo    |
+| `BroodBox_WallBack`           | parete posteriore (‑Z), con la battuta per le alette                 |
+| `BroodBox_WallLeft`           | parete sinistra (‑X)                                                 |
+| `BroodBox_WallRight`          | parete destra (+X)                                                   |
+| `BroodBox_CastellationsFront` | distanziatore metallico dentellato sulla battuta anteriore           |
+| `BroodBox_CastellationsBack`  | distanziatore metallico dentellato sulla battuta posteriore          |
+| `BroodBox_HandleLeft`         | maniglia metallica pieghevole sul lato lungo sinistro                |
+| `BroodBox_HandleRight`        | maniglia metallica pieghevole sul lato lungo destro                  |
+| `BroodBox_CornerClips`        | clip metalliche da nomadismo ai quattro angoli                       |
+| `BroodBox_Canopy`             | tettoia in lamiera zincata piegata con fianchi, in alto sul frontale |
+| `BroodBox_CanopyBatten`       | listello in legno sotto la tettoia, contro la parete anteriore       |
 
 I telaini sono **a freddo**: il portafavo corre in profondità (Z) e le alette
 poggiano sulle battute ricavate nelle pareti anteriore e posteriore. Le battute

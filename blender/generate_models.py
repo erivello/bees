@@ -540,7 +540,9 @@ def add_bent_sheet(
     The sheet is folded up against the front wall (``y_wall``) for
     ``flange_height``, then runs forward (toward -Y) and down by ``slope``
     radians for ``projection`` from ``z_wall``, the height of its underside at
-    the wall, and ends in a drip edge folded down by ``lip_height``.
+    the wall, and ends in a drip edge folded down by ``lip_height``. Its two
+    sides are folded down into trapezoidal cheeks, level with the drip edge at
+    the bottom, so the canopy is closed at the ends.
     """
     half_width = width / 2
     y_front = y_wall - projection
@@ -569,6 +571,22 @@ def add_bent_sheet(
             (half_width, y_front + thickness, z_front + thickness),
         ),
     ]
+
+    # Side cheeks: the sheet profile in Y/Z, extruded inward from each side.
+    z_bottom = z_front - lip_height
+    profile = [
+        (y_front, z_bottom),
+        (y_wall, z_bottom),
+        (y_wall, z_wall + thickness),
+        (y_front, z_front + thickness),
+    ]
+    for outer, inner in (
+        (-half_width, -half_width + thickness),
+        (half_width, half_width - thickness),
+    ):
+        slabs.append(
+            [(outer, y, z) for y, z in profile] + [(inner, y, z) for y, z in profile]
+        )
 
     vertices = []
     faces = []
@@ -1129,11 +1147,13 @@ def build_box(
                 material=metal,
             )
         )
+        # The batten fits between the two side cheeks.
+        half_batten = canopy_width / 2 - sheet_thickness
         parts.append(
             add_box(
                 f"{root_name}_CanopyBatten",
-                (-canopy_width / 2, front_wall - batten_depth, batten_bottom),
-                (canopy_width / 2, front_wall, batten_top),
+                (-half_batten, front_wall - batten_depth, batten_bottom),
+                (half_batten, front_wall, batten_top),
                 wood,
             )
         )

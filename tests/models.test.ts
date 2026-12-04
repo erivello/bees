@@ -877,7 +877,11 @@ describe('entrance canopy', () => {
 
     // The wooden batten sits under the sheet, against the front wall.
     const battenTop = mount - mm(entranceCanopy.battenDepth) * Math.tan(slope);
-    expect(batten.max[0] - batten.min[0]).toBeCloseTo(mm(entranceCanopy.width), 4);
+    // It fits between the two side cheeks of the sheet.
+    expect(batten.max[0] - batten.min[0]).toBeCloseTo(
+      mm(entranceCanopy.width - 2 * entranceCanopy.sheetThickness),
+      4,
+    );
     expect(batten.min[2]).toBeCloseTo(wall, 4);
     expect(batten.max[2]).toBeCloseTo(wall + mm(entranceCanopy.battenDepth), 4);
     expect(batten.max[1]).toBeCloseTo(battenTop, 4);

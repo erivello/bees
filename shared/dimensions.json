@@ -60,7 +60,7 @@
     "mountHeight": 280,
     "sheetThickness": 2,
     "backFlangeHeight": 15,
-    "frontLipHeight": 15,
+    "frontLipHeight": 20,
     "battenHeight": 40,
     "battenDepth": 20
   },
