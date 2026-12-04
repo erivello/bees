@@ -21,6 +21,7 @@ import { hiveCentreMetres, hiveExternalSizeMetres } from '../domain/hive';
 import {
   chooseQualityTier,
   qualitySettings,
+  qualityTierFromSearch,
   type QualityCapability,
   type QualityTier,
 } from '../domain/quality';
@@ -29,6 +30,7 @@ import type { TextureResolution } from '../domain/texture-sets';
 import { loadHive } from '../features/hive/hive';
 import { createHiveInspection, type HiveInspection } from '../features/hive/inspection';
 import { createSlidingTray, type SlidingTray } from '../features/hive/sliding-tray';
+import type { Benchmark } from '../features/ui/benchmark';
 import type { DebugOverlay } from '../features/ui/debug-overlay';
 import type { Overlay } from '../features/ui/overlay';
 
@@ -64,6 +66,7 @@ function readCapability(backend: RendererBackend): QualityCapability {
     backend,
     deviceMemoryGb: navigatorWithMemory.deviceMemory,
     hardwareConcurrency: navigatorWithMemory.hardwareConcurrency,
+    touchPoints: navigator.maxTouchPoints,
   };
 }
 
@@ -71,21 +74,32 @@ export async function createApp(
   canvas: HTMLCanvasElement,
   overlay: Overlay,
   debugOverlay: DebugOverlay | null = null,
+  benchmark: Benchmark | null = null,
 ): Promise<AppHandle> {
   const { renderer, backend } = await createRenderer(canvas);
   reportBackend(canvas, backend);
 
-  // A remembered choice wins; otherwise pick from the device's capability.
-  // The WebGL 2 fallback thus starts at Minimum on a first visit (R1.b).
+  // A forced tier wins over the remembered choice and is not saved, so a
+  // measurement URL (?quality=…) leaves the visitor's setting alone. Then a
+  // remembered choice, otherwise the device's capability. The WebGL 2 fallback
+  // thus starts at Minimum on a first visit (R1.b).
   const storage = getBrowserStorage();
-  let qualityTier = loadQualityTier(storage) ?? chooseQualityTier(readCapability(backend));
+  let qualityTier =
+    qualityTierFromSearch(window.location.search) ??
+    loadQualityTier(storage) ??
+    chooseQualityTier(readCapability(backend));
   let skySettings = loadSkySettings(storage) ?? DEFAULT_SKY_SETTINGS;
 
   const scene = new Scene();
   const shadowBounds = shadowCastersBoundsMetres();
   const daylight = createDaylightEnvironment(scene, renderer, skySettings, shadowBounds);
   const { environment: metalEnvironment, sun } = daylight;
-  applyQualityTier(renderer, sun, qualityTier);
+
+  const applyTier = (tier: QualityTier): void => {
+    applyQualityTier(renderer, sun, tier);
+    daylight.setShadowQuality(qualitySettings(tier).shadows);
+  };
+  applyTier(qualityTier);
 
   const size = hiveExternalSizeMetres();
   const centre = hiveCentreMetres();
@@ -172,6 +186,15 @@ export async function createApp(
     console.error('[bees] Could not precompile the scene.', error);
   }
 
+  benchmark?.attach({
+    renderer,
+    backend,
+    camera,
+    controls,
+    inspection,
+    getTier: () => qualityTier,
+  });
+
   const resize = () => {
     camera.aspect = window.innerWidth / window.innerHeight;
     camera.updateProjectionMatrix();
@@ -181,7 +204,10 @@ export async function createApp(
   window.addEventListener('resize', resize);
 
   startLoop(() => {
-    const animating = (inspection?.isAnimating ?? false) || (slidingTray?.isAnimating ?? false);
+    const now = performance.now();
+    const benchmarkRunning = benchmark?.isRunning ?? false;
+    const animating =
+      (inspection?.isAnimating ?? false) || (slidingTray?.isAnimating ?? false) || benchmarkRunning;
 
     // Draw the tween's final pose and let a temporal effect settle after it.
     if (wasAnimating && !animating) {
@@ -199,8 +225,12 @@ export async function createApp(
     damping = controls.update();
     // The focus follows the lifted component as it moves, so read it each frame.
     effects.setFocusPoint(inspection?.focusPoint ?? null);
+    // The benchmark drives the camera and the hive before the draw, then reads
+    // the frame's draw calls and timing after it.
+    benchmark?.beforeFrame(now);
     effects.render();
-    debugOverlay?.frame(performance.now());
+    debugOverlay?.frame(now);
+    benchmark?.afterFrame(now);
   });
 
   async function switchHiveTextures(resolution: TextureResolution): Promise<void> {
@@ -242,7 +272,7 @@ export async function createApp(
       const changed = tier !== qualityTier;
       qualityTier = tier;
       if (changed) {
-        applyQualityTier(renderer, sun, tier);
+        applyTier(tier);
         effects.setTier(tier);
       }
       saveQualityTier(storage, tier);

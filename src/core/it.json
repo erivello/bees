@@ -13,6 +13,26 @@
     "frames": "Frame disegnati",
     "milliseconds": "ms"
   },
+  "benchmark": {
+    "title": "Benchmark",
+    "running": "Misura in corso",
+    "phaseOrbit": "Orbita",
+    "phaseOpen": "Apertura",
+    "phaseClose": "Chiusura",
+    "overall": "Totale",
+    "averageFps": "FPS medi",
+    "onePercentLow": "1% low",
+    "worstFrame": "Frame peggiore",
+    "backend": "Backend",
+    "tier": "Livello",
+    "drawCalls": "Draw call (max)",
+    "milliseconds": "ms",
+    "budget30": "≥30 FPS",
+    "budget60": "≥60 FPS",
+    "pass": "sì",
+    "fail": "no",
+    "done": "Benchmark completato"
+  },
   "settings": {
     "title": "Impostazioni",
     "quality": "Qualità grafica",

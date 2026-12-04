@@ -1,6 +1,16 @@
 import { dimensions, millimetresToMetres, type HiveDimensions, type Point3 } from './dimensions';
 import { hiveCentreMetres, hiveExternalSizeMetres } from './hive';
 import { REMOVAL_ORDER, removableComponentSizes, restingPositions } from './hive-opening';
+import type { ShadowQuality } from './quality';
+
+/**
+ * Whether the sun should cast shadows: the active tier asks for them and the
+ * sun actually lights the scene. At night the sun intensity is zero, so a
+ * shadow pass would redraw an empty map on every frame for nothing.
+ */
+export function shouldCastShadows(shadowQuality: ShadowQuality, sunIntensity: number): boolean {
+  return shadowQuality !== 'none' && sunIntensity > 0;
+}
 
 /** An axis-aligned box in scene metres. */
 export interface BoundsMetres {

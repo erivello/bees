@@ -285,12 +285,17 @@ Decisioni dell'utente, 2026-12-03 (ADR 0010):
 | Basso | ombre semplici, niente post-processing | 512 |
 | Minimo | niente ombre, risoluzione ridotta: quanto serve per i 30 FPS, anche senza WebGPU | 512 |
 
+- Il **cielo procedurale** (skybox, sole e nuvole) è presente in **tutti** i livelli, Minimo incluso, e costa lo stesso su ogni livello *(tecnica)*.
 - **Profondità di campo (livello Alto)**: in questa fase, prima dell'ispezione del telaino (fase 2), mette a fuoco il componente dell'arnia tolto per ultimo, mentre è sollevato o appoggiato a terra, e resta spenta quando nessun componente è stato tolto. In fase 2 passerà al telaino in mano (decisione dell'utente, 2026-12-03).
 - Verifica: misura sul telefono di riferimento prima di chiudere una fase; durante lo sviluppo, rallentamento di CPU e GPU in Chrome *(tecnica)*.
 - Da verificare sul telefono di riferimento: che Chrome abbia WebGPU attivo (`chrome://gpu`).
 - Il pannello impostazioni ricorda nel browser il livello scelto, compreso quello forzato dall'utente: alla visita successiva riparte da lì invece che dalla scelta automatica (decisione dell'utente, 2026-12-03).
 - Per i test, il parametro `?renderer=webgl` nell'URL forza la ricaduta WebGL 2; il backend attivo è scritto nella console *(tecnica)*.
+- Per fissare il livello durante una misura, il parametro `?quality=high|medium|low|minimum` nell'URL ha la precedenza sulla scelta ricordata e non viene salvato *(tecnica)*.
 - Per le misure, il parametro `?debug=1` nell'URL mostra un overlay con FPS, tempo per frame e numero di frame disegnati; la procedura di misura è in `AGENTS.md` *(tecnica)*.
+- Scelta automatica del livello: su dispositivi touch (`navigator.maxTouchPoints > 0`) parte al massimo da Medio, e da Basso se ha meno di 4 core o meno di 4 GB; la ricaduta WebGL 2 parte sempre da Minimo. Soglie iniziali da tarare con le misure sul telefono di riferimento *(tecnica)*.
+- Di notte (intensità del sole a zero) il sole non proietta ombre, così la scena non esegue un passaggio d'ombra inutile *(tecnica)*.
+- Il parametro `?bench=1` nell'URL esegue una sequenza fissa (orbita, apertura e chiusura dell'arnia) e mostra FPS medi, 1% low, frame peggiore, backend, livello, draw call e superamento dei budget di 30 e 60 FPS; si combina con `?renderer=webgl` e `?quality=` *(tecnica)*.
 
 ### 12.2 Punti aperti da verificare
 - **Misure Dadant-Blatt** (3.2): le misure esterne sono decise (disegno Pitarresi "Nomadismo 10 T", 2026-12-03). Restano da confermare con l'utente:

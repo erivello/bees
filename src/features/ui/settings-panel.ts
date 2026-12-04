@@ -10,13 +10,7 @@ import {
   type SkySettings,
   type Weather,
 } from '../../domain/sky';
-
-const QUALITY_LABEL_KEYS: Record<QualityTier, string> = {
-  high: 'settings.qualityHigh',
-  medium: 'settings.qualityMedium',
-  low: 'settings.qualityLow',
-  minimum: 'settings.qualityMinimum',
-};
+import { qualityLabel } from './quality-label';
 
 const MONTH_LABEL_KEYS: Record<Month, string> = {
   1: 'settings.monthJanuary',
@@ -89,7 +83,7 @@ export function createSettingsPanel(root: HTMLElement, options: SettingsPanelOpt
 
   const { field: qualityField, select: qualitySelect } = createField(t('settings.quality'));
   for (const tier of QUALITY_TIERS) {
-    addOption(qualitySelect, tier, t(QUALITY_LABEL_KEYS[tier]));
+    addOption(qualitySelect, tier, qualityLabel(tier));
   }
   qualitySelect.value = options.tier;
   qualitySelect.addEventListener('change', () => {
