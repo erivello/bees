@@ -51,6 +51,15 @@ Al push su `main` il workflow di deploy (`.github/workflows/deploy.yml`) riesegu
 - Molti oggetti uguali (celle, opercoli, larve, api) si disegnano con **istanziazione**, mai come mesh separate.
 - Le prestazioni su mobile sono un requisito: niente regressioni evidenti senza motivazione nella PR.
 
+## Misura delle prestazioni
+
+La scena si disegna solo su richiesta (SPEC 12.1, ADR 0010): a riposo non produce frame. Per controllarlo e per misurare i 30/60 FPS:
+
+- **Overlay di debug**: apri `http://localhost:5173/bees/?debug=1`. Mostra FPS, tempo per frame e numero di frame disegnati. A scena ferma il contatore non cresce; durante orbita, zoom, lo smorzamento finale e le animazioni cresce in continuazione. Funziona anche insieme a `?renderer=webgl`.
+- **Su desktop, con Chrome DevTools**: scheda Performance → _CPU throttling_ a 4× o 6× per simulare un telefono lento. Chrome non offre un throttling GPU diretto: per una GPU più debole forza la ricaduta WebGL 2 con `?renderer=webgl`, che è anche il caso peggiore del budget.
+- **Telefono di riferimento** (Xiaomi Redmi Note 12 Pro 5G): apri la build su Chrome, verifica in `chrome://gpu` che WebGPU sia attivo, poi misura con l'overlay `?debug=1` e ripeti con `?renderer=webgl`. Registra FPS e tempo per frame a scena ferma, orbitando e aprendo l'arnia.
+- La misura sul telefono di riferimento è obbligatoria prima di chiudere una fase; le misure fatte in sviluppo con il throttling sono indicative.
+
 ## Codice e test
 
 - Logica di dominio pura in `src/domain/`, senza dipendenze da Three.js, con test unitari.

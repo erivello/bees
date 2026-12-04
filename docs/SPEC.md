@@ -280,6 +280,7 @@ Decisioni dell'utente, 2026-12-03 (ADR 0010):
 - Verifica: misura sul telefono di riferimento prima di chiudere una fase; durante lo sviluppo, rallentamento di CPU e GPU in Chrome *(tecnica)*.
 - Da verificare sul telefono di riferimento: che Chrome abbia WebGPU attivo (`chrome://gpu`).
 - Per i test, il parametro `?renderer=webgl` nell'URL forza la ricaduta WebGL 2; il backend attivo è scritto nella console *(tecnica)*.
+- Per le misure, il parametro `?debug=1` nell'URL mostra un overlay con FPS, tempo per frame e numero di frame disegnati; la procedura di misura è in `AGENTS.md` *(tecnica)*.
 
 ### 12.2 Punti aperti da verificare
 - **Misure Dadant-Blatt** (3.2): le misure esterne sono decise (disegno Pitarresi "Nomadismo 10 T", 2026-12-03). Restano da confermare con l'utente:

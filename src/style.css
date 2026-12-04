@@ -46,3 +46,18 @@ body {
   margin: 0.35rem 0 0;
   font-size: 0.9rem;
 }
+
+#ui .debug-overlay {
+  position: fixed;
+  top: 0.75rem;
+  right: 0.75rem;
+  padding: 0.35rem 0.55rem;
+  border-radius: 0.35rem;
+  background: rgb(15 22 10 / 72%);
+  color: #eef4e8;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.75rem;
+  line-height: 1.4;
+  text-shadow: none;
+  white-space: nowrap;
+}

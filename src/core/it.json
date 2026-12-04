@@ -6,5 +6,11 @@
     "loading": "Caricamento dell'arnia…",
     "hint": "Trascina per ruotare la visuale. Usa la rotella o pizzica per zoomare. Clicca o tocca il tetto e poi i componenti in ordine per aprire l'arnia; per chiuderla, clicca o tocca i pezzi in ordine inverso.",
     "error": "Impossibile caricare il modello dell'arnia."
+  },
+  "debug": {
+    "fps": "FPS",
+    "frameTime": "Tempo frame",
+    "frames": "Frame disegnati",
+    "milliseconds": "ms"
   }
 }
