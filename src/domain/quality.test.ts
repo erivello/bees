@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   chooseQualityTier,
+  hasPostProcessing,
   isQualityTier,
   parseQualityTier,
   QUALITY_SETTINGS,
@@ -19,32 +20,54 @@ describe('quality tier table', () => {
     }
   });
 
+  it('gives High soft shadows, GTAO, temporal antialiasing, depth of field and bloom (R4.c)', () => {
+    expect(qualitySettings('high')).toMatchObject({
+      shadows: 'soft',
+      antialiasing: 'temporal',
+      ambientOcclusion: true,
+      depthOfField: true,
+      bloom: true,
+      renderScale: 1,
+    });
+    expect(hasPostProcessing(qualitySettings('high'))).toBe(true);
+  });
+
+  it('gives Medium soft shadows and spatial antialiasing only (R4.c)', () => {
+    expect(qualitySettings('medium')).toMatchObject({
+      shadows: 'soft',
+      antialiasing: 'fxaa',
+      ambientOcclusion: false,
+      depthOfField: false,
+      bloom: false,
+      renderScale: 1,
+    });
+    expect(hasPostProcessing(qualitySettings('medium'))).toBe(true);
+  });
+
   it('gives Low simple shadows, no post-processing and 512 textures (R4.c)', () => {
     expect(qualitySettings('low')).toMatchObject({
       shadows: 'simple',
-      postProcessing: false,
+      antialiasing: 'none',
+      ambientOcclusion: false,
+      depthOfField: false,
+      bloom: false,
       textureResolution: 512,
       renderScale: 1,
     });
+    expect(hasPostProcessing(qualitySettings('low'))).toBe(false);
   });
 
   it('gives Minimum no shadows and a reduced resolution (R4.c)', () => {
     expect(qualitySettings('minimum')).toMatchObject({
       shadows: 'none',
-      postProcessing: false,
+      antialiasing: 'none',
+      ambientOcclusion: false,
+      depthOfField: false,
+      bloom: false,
       textureResolution: 512,
     });
     expect(qualitySettings('minimum').renderScale).toBeLessThan(1);
-  });
-
-  it('keeps Medium and High on Low effects until their effects arrive', () => {
-    for (const tier of ['high', 'medium'] as const) {
-      expect(qualitySettings(tier)).toMatchObject({
-        shadows: 'simple',
-        postProcessing: false,
-        renderScale: 1,
-      });
-    }
+    expect(hasPostProcessing(qualitySettings('minimum'))).toBe(false);
   });
 });
 

@@ -5,6 +5,7 @@ import {
   canRemove,
   canReturn,
   createHiveOpeningState,
+  focusComponent,
   isRemoved,
   removeComponent,
   restingPositions,
@@ -19,6 +20,11 @@ const TAP_TOLERANCE_PIXELS = 8;
 export interface HiveInspection {
   /** Whether a component is currently being lifted or returned. */
   readonly isAnimating: boolean;
+  /**
+   * The component the renderer's depth of field focuses on: the one lifted most
+   * recently while it is held or resting, or null when nothing is off the hive.
+   */
+  readonly focusTarget: Object3D | null;
   /** Removes the pointer listeners. */
   dispose(): void;
 }
@@ -46,6 +52,7 @@ export function createHiveInspection(
   }
 
   let state = createHiveOpeningState();
+  let focused: RemovableComponent | null = null;
   let motion: gsap.core.Timeline | null = null;
   let pressX = 0;
   let pressY = 0;
@@ -75,7 +82,7 @@ export function createHiveInspection(
     return nearest ? componentFrom(nearest.object) : null;
   }
 
-  function startMotion(component: RemovableComponent, to: Vector3): void {
+  function startMotion(component: RemovableComponent, to: Vector3, onComplete?: () => void): void {
     const group = hive.removable[component];
     const from = group.position.clone();
     const travel = { y: from.y };
@@ -121,6 +128,7 @@ export function createHiveInspection(
       if (motion === timeline) {
         motion = null;
       }
+      onComplete?.();
     });
 
     motion = timeline;
@@ -140,16 +148,22 @@ export function createHiveInspection(
       if (!canReturn(state, component)) {
         return;
       }
-      startMotion(component, new Vector3(0, 0, 0));
       state = returnComponent(state, component);
+      // Keep focusing on the returning piece until it is back in place, then
+      // hand the focus to the next most recently lifted component.
+      focused = component;
+      startMotion(component, new Vector3(0, 0, 0), () => {
+        focused = focusComponent(state);
+      });
       return;
     }
 
     if (!canRemove(state, component)) {
       return;
     }
-    startMotion(component, restOffset(component));
     state = removeComponent(state, component);
+    focused = focusComponent(state);
+    startMotion(component, restOffset(component));
   }
 
   function onPointerDown(event: PointerEvent): void {
@@ -187,6 +201,10 @@ export function createHiveInspection(
   return {
     get isAnimating(): boolean {
       return motion !== null;
+    },
+
+    get focusTarget(): Object3D | null {
+      return focused ? hive.removable[focused] : null;
     },
 
     dispose(): void {

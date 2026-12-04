@@ -9,10 +9,15 @@ import { qualitySettings, type QualityTier } from '../domain/quality';
 /** The device pixel ratio is capped here, before the tier's render scale. */
 const MAX_PIXEL_RATIO = 2;
 
+/** The PCF filter's softness: WebGPU removed PCFSoftShadowMap, so radius does the job. */
+const SOFT_SHADOW_RADIUS = 3;
+const SIMPLE_SHADOW_RADIUS = 1;
+
 /**
- * Applies a tier to the live renderer and scene: shadows, post-processing and
- * render resolution. This is the Three.js glue around the pure tier table; the
- * caller requests a redraw afterwards because the app renders on demand.
+ * Applies a tier to the live renderer and scene: shadows and render resolution.
+ * Post-processing lives in the quality-effects module. This is the Three.js
+ * glue around the pure tier table; the caller requests a redraw afterwards
+ * because the app renders on demand.
  */
 export function applyQualityTier(
   renderer: WebGPURenderer,
@@ -25,6 +30,7 @@ export function applyQualityTier(
   renderer.shadowMap.enabled = castShadows;
   renderer.shadowMap.type = settings.shadows === 'soft' ? PCFShadowMap : BasicShadowMap;
   sun.castShadow = castShadows;
+  sun.shadow.radius = settings.shadows === 'soft' ? SOFT_SHADOW_RADIUS : SIMPLE_SHADOW_RADIUS;
 
   const renderScale = settings.renderScale;
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, MAX_PIXEL_RATIO) * renderScale);

@@ -5,6 +5,7 @@ import {
   canRemove,
   canReturn,
   createHiveOpeningState,
+  focusComponent,
   isHiveClosed,
   isRemoved,
   nextToRemove,
@@ -82,6 +83,23 @@ describe('hive opening order', () => {
     expect(canReturn(roofOff, 'innerCover')).toBe(false);
     expect(() => returnComponent(roofOff, 'innerCover')).toThrow('innerCover');
     expect(canReturn(roofOff, 'roof')).toBe(true);
+  });
+
+  it('focuses the depth of field on the most recently lifted component (SPEC §12.1)', () => {
+    let state = createHiveOpeningState();
+    expect(focusComponent(state)).toBeNull();
+
+    state = removeComponent(state, 'roof');
+    expect(focusComponent(state)).toBe('roof');
+
+    state = removeComponent(state, 'innerCover');
+    expect(focusComponent(state)).toBe('innerCover');
+
+    state = returnComponent(state, 'innerCover');
+    expect(focusComponent(state)).toBe('roof');
+
+    state = returnComponent(state, 'roof');
+    expect(focusComponent(state)).toBeNull();
   });
 });
 
