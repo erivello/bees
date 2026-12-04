@@ -22,6 +22,8 @@ export const BROOD_BOX_NODES = {
   handleLeft: 'BroodBox_HandleLeft',
   handleRight: 'BroodBox_HandleRight',
   cornerClips: 'BroodBox_CornerClips',
+  canopy: 'BroodBox_Canopy',
+  canopyBatten: 'BroodBox_CanopyBatten',
 } as const;
 
 export const BROOD_FRAME_NODES = {

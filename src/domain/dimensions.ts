@@ -76,7 +76,27 @@ export interface EntranceReducerDimensions {
   width: number;
   height: number;
   thickness: number;
-  openingWidth: number;
+  /** Width of each comb slot that lets the bees through. */
+  slotWidth: number;
+  /** Height of the comb slots, open along the bottom edge. */
+  slotHeight: number;
+  /** Number of comb slots along the entrance. */
+  slotCount: number;
+}
+
+export interface EntranceCanopyDimensions {
+  /** Width of the sloped sheet across the front of the brood box. */
+  width: number;
+  /** How far the sheet projects forward from the front wall. */
+  projection: number;
+  /** Downward slope of the sheet, in degrees. */
+  slopeDegrees: number;
+  /** Thickness of the galvanised sheet. */
+  sheetThickness: number;
+  /** Height of the wooden batten that fixes the sheet to the wall. */
+  battenHeight: number;
+  /** How far the wooden batten stands out from the front wall. */
+  battenDepth: number;
 }
 
 export interface QueenExcluderDimensions {
@@ -167,6 +187,7 @@ export interface HiveDimensions {
   bottomBoard: BottomBoardDimensions;
   landingBoard: LandingBoardDimensions;
   entranceReducer: EntranceReducerDimensions;
+  entranceCanopy: EntranceCanopyDimensions;
   queenExcluder: QueenExcluderDimensions;
   superBox: SuperBoxDimensions;
   superFrame: SuperFrameDimensions;
@@ -277,7 +298,20 @@ function readEntranceReducer(source: Record<string, unknown>): EntranceReducerDi
     width: readPositiveNumber(source, 'width'),
     height: readPositiveNumber(source, 'height'),
     thickness: readPositiveNumber(source, 'thickness'),
-    openingWidth: readPositiveNumber(source, 'openingWidth'),
+    slotWidth: readPositiveNumber(source, 'slotWidth'),
+    slotHeight: readPositiveNumber(source, 'slotHeight'),
+    slotCount: readPositiveInteger(source, 'slotCount'),
+  };
+}
+
+function readEntranceCanopy(source: Record<string, unknown>): EntranceCanopyDimensions {
+  return {
+    width: readPositiveNumber(source, 'width'),
+    projection: readPositiveNumber(source, 'projection'),
+    slopeDegrees: readPositiveNumber(source, 'slopeDegrees'),
+    sheetThickness: readPositiveNumber(source, 'sheetThickness'),
+    battenHeight: readPositiveNumber(source, 'battenHeight'),
+    battenDepth: readPositiveNumber(source, 'battenDepth'),
   };
 }
 
@@ -361,6 +395,7 @@ export function parseDimensions(source: unknown): HiveDimensions {
     bottomBoard: readBottomBoard(readSubObject(record, 'bottomBoard')),
     landingBoard: readLandingBoard(readSubObject(record, 'landingBoard')),
     entranceReducer: readEntranceReducer(readSubObject(record, 'entranceReducer')),
+    entranceCanopy: readEntranceCanopy(readSubObject(record, 'entranceCanopy')),
     queenExcluder: readQueenExcluder(readSubObject(record, 'queenExcluder')),
     superBox: readBroodBox(readSubObject(record, 'superBox')),
     superFrame: readBroodFrame(readSubObject(record, 'superFrame')),

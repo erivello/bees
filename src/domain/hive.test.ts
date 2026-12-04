@@ -238,6 +238,32 @@ describe('hive layout', () => {
     );
   });
 
+  it('keeps the entrance canopy clear of the roof skirts and the entrance parts', () => {
+    const layout = hiveLayout();
+    const { bottomBoard, broodBox, entranceCanopy, entranceReducer, landingBoard } = dimensions;
+    const drop =
+      mm(entranceCanopy.projection) * Math.tan((entranceCanopy.slopeDegrees * Math.PI) / 180);
+    const canopyBottom = layout.broodBox.y;
+    const canopyTop = canopyBottom + drop + mm(entranceCanopy.sheetThickness);
+    const broodBoxTop = layout.broodBox.y + mm(broodBox.wallHeight);
+    const reducerTop = layout.entranceReducer.y + mm(entranceReducer.height);
+    const landingTop = layout.landingBoard.y + mm(landingBoard.thickness);
+
+    // The roof metal skirts stop at the top of the super, well above the
+    // brood box front wall the canopy is fixed to.
+    expect(layout.roof.y).toBeGreaterThan(broodBoxTop);
+    expect(canopyTop).toBeLessThan(layout.roof.y);
+
+    // The canopy starts at the brood box bottom, above the landing board and
+    // level with, but in front of, the entrance reducer.
+    expect(canopyBottom).toBeCloseTo(mm(bottomBoard.height), 6);
+    expect(canopyBottom).toBeGreaterThan(landingTop);
+    expect(reducerTop).toBeCloseTo(canopyBottom, 6);
+    expect(layout.entranceReducer.z + mm(entranceReducer.thickness) / 2).toBeLessThanOrEqual(
+      mm(broodBox.internalDepth / 2 + broodBox.wallThickness),
+    );
+  });
+
   it('reports the full assembled footprint and centre in metres', () => {
     const size = hiveExternalSize();
     const metres = hiveExternalSizeMetres();

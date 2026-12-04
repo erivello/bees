@@ -48,8 +48,18 @@
   "entranceReducer": {
     "width": 400,
     "height": 20,
-    "thickness": 15,
-    "openingWidth": 120
+    "thickness": 2,
+    "slotWidth": 8,
+    "slotHeight": 10,
+    "slotCount": 15
+  },
+  "entranceCanopy": {
+    "width": 400,
+    "projection": 150,
+    "slopeDegrees": 15,
+    "sheetThickness": 2,
+    "battenHeight": 40,
+    "battenDepth": 20
   },
   "queenExcluder": {
     "length": 435,

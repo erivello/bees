@@ -27,6 +27,8 @@ Brood box — ``public/models/brood-box.glb``:
   - ``BroodBox_HandleLeft``     metal folding handle on the left long side
   - ``BroodBox_HandleRight``    metal folding handle on the right long side
   - ``BroodBox_CornerClips``    metal migratory clips at the four corners
+  - ``BroodBox_Canopy``         sloped galvanised sheet over the entrance
+  - ``BroodBox_CanopyBatten``   wooden batten fixing the canopy to the front wall
 
 Brood frame — ``public/models/brood-frame.glb``:
   - ``BroodFrame``              root node of one empty brood frame
@@ -53,9 +55,9 @@ Landing board — ``public/models/landing-board.glb``:
   - ``LandingBoard_Board`` board mesh
 
 Entrance reducer — ``public/models/entrance-reducer.glb``:
-  - ``EntranceReducer``        root node of the entrance reducer
-  - ``EntranceReducer_Left``   left half, leaving the entrance opening
-  - ``EntranceReducer_Right``  right half, leaving the entrance opening
+  - ``EntranceReducer``        root node of the galvanised comb strip
+  - ``EntranceReducer_Left``   left half of the comb, with its slots
+  - ``EntranceReducer_Right``  right half of the comb, with its slots
 
 Queen excluder — ``public/models/queen-excluder.glb``:
   - ``QueenExcluder``       root node of the queen excluder
@@ -102,6 +104,7 @@ node by name.
 """
 
 import json
+import math
 import os
 import shutil
 import tempfile
@@ -493,6 +496,94 @@ def add_box(
     )
 
 
+def recalc_face_normals(obj):
+    """Make every face point outward, so single-sided glTF materials show."""
+    mesh = obj.data
+    bm = bmesh.new()
+    bm.from_mesh(mesh)
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    bm.to_mesh(mesh)
+    bm.free()
+
+
+def add_sloped_sheet(
+    name,
+    width,
+    projection,
+    slope,
+    thickness,
+    y_wall,
+    z_front_bottom,
+    material,
+):
+    """Flat sheet of constant thickness projecting forward (toward -Y) and down.
+
+    The back edge touches the front wall at ``y_wall``; the front edge sits
+    ``projection`` further forward at ``z_front_bottom``, so the sheet slopes by
+    ``slope`` radians. It is used for the galvanised entrance canopy.
+    """
+    half_width = width / 2
+    y_front = y_wall - projection
+    drop = projection * math.tan(slope)
+    z_back_bottom = z_front_bottom + drop
+    z_back_top = z_back_bottom + thickness
+    z_front_top = z_front_bottom + thickness
+
+    vertices = [
+        (-half_width, y_front, z_front_bottom),
+        (half_width, y_front, z_front_bottom),
+        (half_width, y_wall, z_back_bottom),
+        (-half_width, y_wall, z_back_bottom),
+        (-half_width, y_front, z_front_top),
+        (half_width, y_front, z_front_top),
+        (half_width, y_wall, z_back_top),
+        (-half_width, y_wall, z_back_top),
+    ]
+    faces = [
+        (0, 1, 2, 3),
+        (4, 5, 6, 7),
+        (0, 1, 5, 4),
+        (1, 2, 6, 5),
+        (2, 3, 7, 6),
+        (3, 0, 4, 7),
+    ]
+
+    uvs = []
+    for face in faces:
+        uvs.extend(face_uvs([vertices[index] for index in face], False))
+
+    mesh = bpy.data.meshes.new(name)
+    mesh.from_pydata(vertices, [], faces)
+    mesh.update()
+
+    uv_layer = mesh.uv_layers.new(name="UVMap")
+    for loop, uv in zip(uv_layer.data, uvs):
+        loop.uv = uv
+
+    obj = bpy.data.objects.new(name, mesh)
+    obj.data.materials.append(material)
+    bpy.context.collection.objects.link(obj)
+    recalc_face_normals(obj)
+    return obj
+
+
+def split_boxes_at_x(boxes, split=0.0):
+    """Split axis-aligned boxes into left and right halves along X."""
+    left = []
+    right = []
+
+    for minimum, maximum in boxes:
+        if maximum[0] <= split:
+            left.append((minimum, maximum))
+        elif minimum[0] >= split:
+            right.append((minimum, maximum))
+        else:
+            left.append((minimum, (split, maximum[1], maximum[2])))
+            right.append(((split, minimum[1], minimum[2]), maximum))
+
+    return left, right
+
+
 def subtract_recess_along_x(minimum, maximum, outer_side, depth, y_range, z_range):
     """Split a box to leave a rectangular recess in its outer X face.
 
@@ -723,6 +814,7 @@ def build_box(
     handles=False,
     handholds=False,
     corner_clips=False,
+    canopy=None,
 ):
     """Build an open box with the cold-way top-bar rebates and castellations.
 
@@ -959,14 +1051,66 @@ def build_box(
     parts.append(add_boxes(f"{root_name}_CastellationsFront", front_teeth, metal))
     parts.append(add_boxes(f"{root_name}_CastellationsBack", back_teeth, metal))
 
+    if canopy is not None:
+        canopy_width = canopy["width"] * MM_TO_M
+        projection = canopy["projection"] * MM_TO_M
+        slope = math.radians(canopy["slopeDegrees"])
+        sheet_thickness = canopy["sheetThickness"] * MM_TO_M
+        batten_height = canopy["battenHeight"] * MM_TO_M
+        batten_depth = canopy["battenDepth"] * MM_TO_M
+
+        if canopy_width > external_width:
+            raise ValueError("The entrance canopy is wider than the box.")
+        if not 0.0 < slope < math.pi / 2:
+            raise ValueError("The entrance canopy slope must be between 0 and 90 degrees.")
+        if batten_height < sheet_thickness:
+            raise ValueError("The canopy batten must cover the sheet.")
+
+        # The sheet's front bottom edge sits on the box bottom, so the canopy
+        # clears the entrance reducer and the landing board in front of it.
+        drop = projection * math.tan(slope)
+        z_back_bottom = drop
+        if z_back_bottom + batten_height > wall_height:
+            raise ValueError("The entrance canopy is taller than the box.")
+
+        front_wall = -half_depth
+        parts.append(
+            add_sloped_sheet(
+                f"{root_name}_Canopy",
+                canopy_width,
+                projection,
+                slope,
+                sheet_thickness,
+                front_wall,
+                0.0,
+                metal,
+            )
+        )
+        parts.append(
+            add_box(
+                f"{root_name}_CanopyBatten",
+                (-canopy_width / 2, front_wall - batten_depth, z_back_bottom),
+                (canopy_width / 2, front_wall, z_back_bottom + batten_height),
+                wood,
+            )
+        )
+
     root = make_root(root_name)
     parent_parts(root, parts)
     return root, parts
 
 
-def build_brood_box(box, frame, rest, hardware, materials):
+def build_brood_box(box, frame, rest, hardware, canopy, materials):
     return build_box(
-        "BroodBox", box, frame, rest, materials, hardware=hardware, handles=True, corner_clips=True
+        "BroodBox",
+        box,
+        frame,
+        rest,
+        materials,
+        hardware=hardware,
+        handles=True,
+        corner_clips=True,
+        canopy=canopy,
     )
 
 
@@ -1239,30 +1383,53 @@ def build_landing_board(landing, materials):
 
 
 def build_entrance_reducer(reducer, materials):
-    material = materials["wood"]
+    """Galvanised comb strip: a top rail with evenly spaced slots beneath it."""
+    material = materials["metal"]
 
     width = reducer["width"] * MM_TO_M
     height = reducer["height"] * MM_TO_M
     thickness = reducer["thickness"] * MM_TO_M
-    opening_width = reducer["openingWidth"] * MM_TO_M
+    slot_width = reducer["slotWidth"] * MM_TO_M
+    slot_height = reducer["slotHeight"] * MM_TO_M
+    slot_count = reducer["slotCount"]
+
+    if slot_count < 1:
+        raise ValueError("The entrance reducer needs at least one comb slot.")
+    if slot_height <= 0 or slot_height >= height:
+        raise ValueError("The comb slots must stay inside the reducer height.")
+
+    tooth_count = slot_count + 1
+    tooth_width = (width - slot_count * slot_width) / tooth_count
+    if tooth_width <= 0:
+        raise ValueError("The comb slots do not fit across the reducer width.")
 
     half_width = width / 2
-    half_opening = opening_width / 2
     half_thickness = thickness / 2
 
-    parts = [
-        add_box(
-            "EntranceReducer_Left",
-            (-half_width, -half_thickness, 0.0),
-            (-half_opening, half_thickness, height),
-            material,
-        ),
-        add_box(
-            "EntranceReducer_Right",
-            (half_opening, -half_thickness, 0.0),
+    boxes = [
+        (
+            (-half_width, -half_thickness, slot_height),
             (half_width, half_thickness, height),
-            material,
-        ),
+        )
+    ]
+
+    cursor = -half_width
+    for index in range(tooth_count):
+        boxes.append(
+            (
+                (cursor, -half_thickness, 0.0),
+                (cursor + tooth_width, half_thickness, slot_height),
+            )
+        )
+        cursor += tooth_width
+        if index < slot_count:
+            cursor += slot_width
+
+    left_boxes, right_boxes = split_boxes_at_x(boxes)
+
+    parts = [
+        add_boxes("EntranceReducer_Left", left_boxes, material),
+        add_boxes("EntranceReducer_Right", right_boxes, material),
     ]
 
     root = make_root("EntranceReducer")
@@ -1581,6 +1748,7 @@ def main():
         brood_frame = dimensions["broodFrame"]
         board = dimensions["bottomBoard"]
         reducer = dimensions["entranceReducer"]
+        canopy = dimensions["entranceCanopy"]
         rest = dimensions["frameRest"]
         super_box = dimensions["superBox"]
         super_frame = dimensions["superFrame"]
@@ -1595,6 +1763,7 @@ def main():
             brood_frame,
             rest,
             hardware,
+            canopy,
         )
         generate_model(
             BROOD_FRAME_FILE, build_brood_frame, texture_paths, brood_frame, box

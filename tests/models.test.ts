@@ -313,13 +313,21 @@ function modelSpecs(): ModelSpec[] {
     superFrame,
     innerCover,
     roof,
+    entranceCanopy,
   } = dimensions;
+  const broodBoxModel = broodBoxExternalSizeMetres(broodBox);
 
   return [
     {
       fileName: BROOD_BOX_MODEL_FILE,
       nodes: Object.values(BROOD_BOX_NODES),
-      size: broodBoxExternalSizeMetres(broodBox),
+      size: {
+        length: broodBoxModel.length,
+        // The canopy projects in front of the box, so the model is deeper
+        // than the stacking footprint from dimensions.json.
+        width: broodBoxModel.width + mm(entranceCanopy.projection),
+        height: broodBoxModel.height,
+      },
     },
     {
       fileName: BROOD_FRAME_MODEL_FILE,
@@ -490,6 +498,31 @@ describe('materials', () => {
 
     const excluder = readGlb(QUEEN_EXCLUDER_MODEL_FILE).json;
     expect(nodeMaterialNames(excluder, QUEEN_EXCLUDER_NODES.bars)).toContain('HiveMetal');
+
+    const broodBox = readGlb(BROOD_BOX_MODEL_FILE).json;
+    expect(nodeMaterialNames(broodBox, BROOD_BOX_NODES.canopy)).toContain('HiveMetal');
+    expect(nodeMaterialNames(broodBox, BROOD_BOX_NODES.canopyBatten)).toContain('HiveWood');
+
+    const reducer = readGlb(ENTRANCE_REDUCER_MODEL_FILE).json;
+    expect(nodeMaterialNames(reducer, ENTRANCE_REDUCER_NODES.left)).toContain('HiveMetal');
+    expect(nodeMaterialNames(reducer, ENTRANCE_REDUCER_NODES.right)).toContain('HiveMetal');
+  });
+
+  it('builds the entrance reducer as a galvanised comb strip', () => {
+    const glb = readGlb(ENTRANCE_REDUCER_MODEL_FILE);
+    const { entranceReducer } = dimensions;
+    const edges = uniqueSorted(
+      nodePositions(glb, ENTRANCE_REDUCER_NODES.left)
+        .concat(nodePositions(glb, ENTRANCE_REDUCER_NODES.right))
+        .map(([x]) => x),
+    );
+    const bounds = nodeBounds(glb.json, ENTRANCE_REDUCER_NODES.left);
+
+    // The comb has one more tooth than slot, and its slots are open at the
+    // bottom edge while a solid rail closes the top.
+    expect(edges.length).toBeGreaterThanOrEqual(2 * (entranceReducer.slotCount + 1));
+    expect(bounds.max[1] - bounds.min[1]).toBeCloseTo(mm(entranceReducer.height), 4);
+    expect(bounds.min[1]).toBeCloseTo(0, 4);
   });
 
   it('uses metal for the folding handles and the migratory corner clips', () => {
@@ -814,6 +847,31 @@ describe('box hardware', () => {
       expect(clips.max[1]).toBeCloseTo(top, 3);
       expect(clips.max[1] - clips.min[1]).toBeCloseTo(mm(dimensions.hardware.cornerClipHeight), 3);
     }
+  });
+});
+
+describe('entrance canopy', () => {
+  it('slopes a galvanised sheet forward from the brood box front wall', () => {
+    const glb = readGlb(BROOD_BOX_MODEL_FILE);
+    const canopy = nodeBounds(glb.json, BROOD_BOX_NODES.canopy);
+    const batten = nodeBounds(glb.json, BROOD_BOX_NODES.canopyBatten);
+    const { entranceCanopy, broodBox } = dimensions;
+    const external = boxExternalSizeMetres(broodBox);
+    const drop =
+      mm(entranceCanopy.projection) * Math.tan((entranceCanopy.slopeDegrees * Math.PI) / 180);
+
+    expect(canopy.max[0] - canopy.min[0]).toBeCloseTo(mm(entranceCanopy.width), 4);
+    expect(canopy.min[2]).toBeCloseTo(external.width / 2, 4);
+    expect(canopy.max[2]).toBeCloseTo(external.width / 2 + mm(entranceCanopy.projection), 4);
+    expect(canopy.min[1]).toBeCloseTo(0, 4);
+    expect(canopy.max[1]).toBeCloseTo(drop + mm(entranceCanopy.sheetThickness), 4);
+
+    // The wooden batten clamps the sheet against the front wall.
+    expect(batten.max[0] - batten.min[0]).toBeCloseTo(mm(entranceCanopy.width), 4);
+    expect(batten.min[2]).toBeCloseTo(external.width / 2, 4);
+    expect(batten.max[2]).toBeCloseTo(external.width / 2 + mm(entranceCanopy.battenDepth), 4);
+    expect(batten.min[1]).toBeCloseTo(drop, 4);
+    expect(batten.max[1]).toBeCloseTo(drop + mm(entranceCanopy.battenHeight), 4);
   });
 });
 

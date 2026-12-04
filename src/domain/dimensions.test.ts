@@ -38,7 +38,9 @@ describe('dimensions.json', () => {
     expect(dimensions.bottomBoard.length).toBeGreaterThan(0);
     expect(dimensions.bottomBoard.trayLength).toBeGreaterThan(0);
     expect(dimensions.landingBoard.depth).toBeGreaterThan(0);
-    expect(dimensions.entranceReducer.openingWidth).toBeGreaterThan(0);
+    expect(dimensions.entranceReducer.slotWidth).toBeGreaterThan(0);
+    expect(dimensions.entranceReducer.slotCount).toBeGreaterThan(0);
+    expect(dimensions.entranceCanopy.projection).toBeGreaterThan(0);
   });
 
   it('matches the 10-frame Pitarresi external sizes', () => {
@@ -174,9 +176,28 @@ describe('dimensions.json', () => {
     expect(board.traySlideDistance).toBeGreaterThanOrEqual(board.width / 2 + board.trayWidth / 2);
   });
 
-  it('keeps the entrance opening inside the reducer and the reducer inside the box', () => {
-    expect(dimensions.entranceReducer.openingWidth).toBeLessThan(dimensions.entranceReducer.width);
-    expect(dimensions.entranceReducer.width).toBeLessThanOrEqual(dimensions.bottomBoard.length);
+  it('keeps the comb slots inside the reducer and the reducer inside the box', () => {
+    const reducer = dimensions.entranceReducer;
+    const slotsWidth = reducer.slotCount * reducer.slotWidth;
+
+    expect(slotsWidth).toBeLessThan(reducer.width);
+    expect(reducer.slotHeight).toBeLessThan(reducer.height);
+    expect(reducer.width).toBeLessThanOrEqual(dimensions.bottomBoard.length);
+  });
+
+  it('loads the entrance canopy measurements from the shared file', () => {
+    const canopy = dimensions.entranceCanopy;
+
+    expect(canopy.width).toBeGreaterThan(0);
+    expect(canopy.width).toBeLessThanOrEqual(
+      dimensions.broodBox.internalWidth + 2 * dimensions.broodBox.wallThickness,
+    );
+    expect(canopy.projection).toBeGreaterThan(0);
+    expect(canopy.slopeDegrees).toBeGreaterThan(0);
+    expect(canopy.slopeDegrees).toBeLessThan(90);
+    expect(canopy.sheetThickness).toBeGreaterThan(0);
+    expect(canopy.battenHeight).toBeGreaterThanOrEqual(canopy.sheetThickness);
+    expect(canopy.battenDepth).toBeGreaterThan(0);
   });
 
   it('loads the top-of-the-hive measurements from the shared file', () => {
@@ -336,9 +357,20 @@ describe('dimensions.json', () => {
     }).toThrow();
     expect(() => {
       const missing = { ...rawDimensions } as Record<string, unknown>;
+      delete missing.entranceCanopy;
+      return parseDimensions(missing);
+    }).toThrow();
+    expect(() => {
+      const missing = { ...rawDimensions } as Record<string, unknown>;
       delete missing.roof;
       return parseDimensions(missing);
     }).toThrow();
+    expect(() =>
+      parseDimensions({
+        ...rawDimensions,
+        entranceReducer: { ...rawDimensions.entranceReducer, slotCount: 1.5 },
+      }),
+    ).toThrow();
     expect(() => {
       const missing = { ...rawDimensions } as Record<string, unknown>;
       delete missing.hardware;
