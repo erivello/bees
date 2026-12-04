@@ -35,34 +35,82 @@ confermare con l'utente (SPEC §12).
 
 ## Materiali e texture
 
-Anche i materiali e le texture nascono dallo script, mai modificati a mano. Lo
-script genera in Python (numpy) tre immagini procedurali e le salva come JPEG,
-poi le assegna a materiali PBR Principled BSDF che finiscono dentro i GLB:
+Anche i materiali e le texture nascono dallo script, mai modificati a mano. Per
+legno, cera/propoli e lamiera zincata lo script genera in Python (numpy) un set
+PBR completo — colore base, normale, ruvidità e occlusione ambientale, più
+metallo per la lamiera — e lo cuoce in immagini deterministiche. Ogni mappa
+esce a **1024** per il livello Alto e **512** per i livelli inferiori, ed è
+codificata in **KTX2** (Basis Universal, ETC1S, mipmap incluse). I file stanno
+in `public/models/textures/<risoluzione>/`:
 
-| Texture                 | Dimensione | Usata per                                                                                                   |
-| ----------------------- | ---------- | ----------------------------------------------------------------------------------------------------------- |
-| `hive-wood.jpg`         | 512×512    | abete chiaro con venature dritte, pochi nodi e usura lieve                                                  |
-| `hive-wax-propolis.jpg` | 256×256    | cera e propoli in una fascia sottile lungo i bordi                                                          |
-| `hive-metal.jpg`        | 256×256    | lamiera zincata del tetto, cassettino, tettoia d'ingresso, riduttore a pettine e metallo dell'escludiregina |
+| Set                 | Mappe                                                 | Materiali GLB     |
+| ------------------- | ----------------------------------------------------- | ----------------- |
+| `hive-wood`         | `basecolor`, `normal`, `roughness`, `ao`              | `HiveWood`        |
+| `hive-wax-propolis` | `basecolor`, `normal`, `roughness`, `ao`              | `HiveWaxPropolis` |
+| `hive-metal`        | `basecolor`, `normal`, `roughness`, `ao`, `metalness` | `HiveMetal`       |
+| `hive-paint`        | `basecolor`, `normal`, `roughness`, `ao`              | `HivePaint`       |
+
+L'elenco condiviso è in `shared/textures.json`, letto sia dallo script Blender
+sia dal codice TypeScript. I GLB contengono solo geometria e valori PBR piatti
+di ripiego; l'app carica il set della risoluzione giusta con `KTX2Loader` e lo
+sovrappone ai materiali in base al livello di qualità attivo (ADR 0009,
+`src/core/hive-textures.ts`). Nessuna texture supera 1024×1024 e l'intera
+cartella `public/models/` resta intorno ai 2,3 MB.
+
+Le facce esterne sono verniciate di giallo (SPEC §3.3): `HivePaint` è una
+vernice satinata sopra l'abete, con la venatura appena visibile. Nelle pareti di
+nido e melario e nei bordi del fondo la vernice va solo sulle facce laterali
+rivolte all'esterno (`paint_material` di `add_boxes`); facce interne e bordi
+superiori e inferiori restano abete. Paretine e listello della tettoia, traversi
+del fondo e predellino sono verniciati per intero. Coprifavo, telaio del tetto,
+telaini e incavi per la mano restano `HiveWood`.
 
 Le facce superiori delle casse, dei bordi del fondo e del coprifavo usano
-`HiveWaxPropolis`, con cera e propoli solo
-in una fascia sottile e discontinua lungo i bordi lunghi, così le facce larghe
-(come il coprifavo) restano legno pulito. I portafavi dei telaini usano
-la stessa texture su tutto il listello, ripetuta anche attraverso la larghezza
-perché la cera resti visibile. La lamiera del tetto, il cassettino piegato,
-la tettoia sopra la porticina, il riduttore di porticina a pettine, le
-maniglie pieghevoli del nido, le clip da nomadismo di fondo, casse e melario, i
-fili e le traversine dell'escludiregina e i
+`HiveWaxPropolis`, con cera e propoli solo in una fascia sottile e discontinua
+lungo i bordi lunghi, così le facce larghe (come il coprifavo) restano legno
+pulito. I portafavi dei telaini usano la stessa texture su tutto il listello,
+ripetuta anche attraverso la larghezza perché la cera resti visibile. La lamiera
+del tetto, il cassettino piegato, la tettoia sopra la porticina, il riduttore di
+porticina a pettine, le maniglie pieghevoli del nido, le clip da nomadismo di
+fondo, casse e melario, i fili e le traversine dell'escludiregina e i
 distanziatori dentellati sulle battute usano `HiveMetal`, con una piccola
-environment map applicata solo ai materiali
-metallici per avere riflessi da lamiera senza schiarire il resto della scena;
-il telaio del tetto, il listello e le paretine della tettoia, la cornice del coprifavo, il
-fondo del coprifavo e gli incavi del melario restano `HiveWood`. La rete
-antivarroa resta un metallo scuro
-senza texture. Le venature
-del legno corrono lungo il lato più lungo di ogni faccia. Nessuna texture supera
-i 512×512 e l'intera cartella `public/models/` resta intorno agli 0,5 MB.
+environment map applicata solo ai materiali metallici per avere riflessi da
+lamiera senza schiarire il resto della scena; il telaio del tetto, la cornice e il fondo del
+coprifavo e gli incavi del melario restano `HiveWood`, mentre il listello e le
+paretine della tettoia sono `HivePaint`. La rete antivarroa resta un metallo
+scuro senza texture. Le venature del legno corrono lungo il lato più lungo di
+ogni faccia.
+
+### Encoder KTX2
+
+La codifica richiede **Basis Universal**, non installato di default:
+
+```sh
+brew install basis_universal   # fornisce il comando `basisu`
+```
+
+I KTX2 committati sono stati codificati con `basisu` **v2.50.0**: una versione
+diversa può produrre byte diversi, quindi per rigenerare file identici usa la
+stessa versione (`basisu -version`).
+
+`npm run models` cerca `basisu` nel `PATH` (oppure usa `BASISU=/percorso/basisu`)
+e si ferma con un errore chiaro se manca. Per rigenerare:
+
+```sh
+npm run models
+```
+
+Lo script crea i PNG in una cartella temporanea e li codifica con
+`basisu -ktx2 -mipmap -linear|-srgb [-normal_map]`. I colori base sono sRGB, le
+mappe dati lineari. Semi fissi e nessun timestamp rendono i file identici byte
+per byte a ogni esecuzione; i test verificano formato, risoluzione, mipmap,
+trasferimento colore e budget totale, senza bisogno di Blender né dell'encoder.
+
+I file del transcoder richiesti da `KTX2Loader` (`basis_transcoder.js` e
+`basis_transcoder.wasm`) sono copiati in `public/basis/` da
+`node_modules/three/examples/jsm/libs/basis/`, così vengono serviti sotto il
+base path `/bees/` anche nella build di produzione. Non vanno rigenerati con i
+modelli: si aggiornano solo quando cambia la versione di Three.js.
 
 ## Contratto dei nodi
 
@@ -196,7 +244,9 @@ incavo per telaino alla spaziatura di `dimensions.json`, sono nodi separati.
 
 Il test `tests/models.test.ts` verifica che ogni GLB committato contenga i nodi
 documentati, che le misure siano in metri e che l'asse Y sia quello verticale,
-che le primitive testurizzate abbiano `TEXCOORD_0`, che le texture siano JPEG
-non più grandi di 512×512, che tetto ed escludiregina usino `HiveMetal`, che
-cera e propoli siano sui bordi e sui portafavi e che l'intera cartella resti
-sotto 1 MB, senza bisogno di Blender.
+che tetto ed escludiregina usino `HiveMetal`, che cera e propoli siano sui bordi
+e sui portafavi e che i GLB restino sotto 1 MB. `tests/textures.test.ts`
+controlla che ogni set abbia le mappe dichiarate, che i file KTX2 esistano alla
+risoluzione giusta, che siano Basis Universal con mipmap e trasferimento colore
+corretto e che l'intero set resti entro il budget. Nessuno dei due richiede
+Blender o l'encoder.

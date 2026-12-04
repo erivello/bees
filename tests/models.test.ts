@@ -41,7 +41,6 @@ const GLB_MAGIC = 0x46546c67;
 const GLB_JSON_CHUNK = 0x4e4f534a;
 const GLB_BIN_CHUNK = 0x004e4942;
 const GLTF_FLOAT = 5126;
-const MAX_TEXTURE_SIZE = 512;
 
 interface GltfNode {
   name?: string;
@@ -62,18 +61,6 @@ interface GltfMesh {
 
 interface GltfMaterial {
   name?: string;
-  pbrMetallicRoughness?: {
-    baseColorTexture?: { index?: number };
-  };
-}
-
-interface GltfTexture {
-  source?: number;
-}
-
-interface GltfImage {
-  mimeType?: string;
-  bufferView?: number;
 }
 
 interface GltfBufferView {
@@ -97,9 +84,8 @@ interface GltfJson {
   meshes?: GltfMesh[];
   accessors?: GltfAccessor[];
   materials?: GltfMaterial[];
-  textures?: GltfTexture[];
-  images?: GltfImage[];
   bufferViews?: GltfBufferView[];
+  images?: unknown[];
 }
 
 interface Glb {
@@ -206,35 +192,6 @@ function nodePositions(glb: Glb, nodeName: string): [number, number, number][] {
   }
 
   return positions;
-}
-
-function jpegSize(bytes: Buffer): { width: number; height: number } {
-  let offset = 2;
-
-  while (offset + 9 < bytes.length) {
-    if (bytes[offset] !== 0xff) {
-      offset += 1;
-      continue;
-    }
-
-    const marker = bytes[offset + 1] ?? 0;
-    if (marker === 0xd8 || marker === 0xd9) {
-      offset += 2;
-      continue;
-    }
-
-    const length = bytes.readUInt16BE(offset + 2);
-    const isStartOfFrame = marker >= 0xc0 && marker <= 0xc3;
-    if (isStartOfFrame) {
-      return {
-        height: bytes.readUInt16BE(offset + 5),
-        width: bytes.readUInt16BE(offset + 7),
-      };
-    }
-    offset += 2 + length;
-  }
-
-  throw new Error('JPEG has no start-of-frame marker.');
 }
 
 function positionAccessors(json: GltfJson): GltfAccessor[] {
@@ -464,36 +421,11 @@ describe.each(modelSpecs())('public/models/$fileName', ({ fileName, nodes, size,
     }
   });
 
-  it('uses small JPEG PBR base colour textures', () => {
-    const materials = glb.materials ?? [];
-    const textures = glb.textures ?? [];
-    const images = glb.images ?? [];
-    const bufferViews = glb.bufferViews ?? [];
-    const binary = model.bin;
-
-    const textureIndices = materials
-      .map((material) => material.pbrMetallicRoughness?.baseColorTexture?.index)
-      .filter((index): index is number => typeof index === 'number');
-
-    expect(textureIndices.length).toBeGreaterThan(0);
-
-    for (const textureIndex of textureIndices) {
-      const imageIndex = textures[textureIndex]?.source;
-      expect(imageIndex).toBeDefined();
-
-      const image = images[imageIndex ?? -1];
-      expect(image?.mimeType).toBe('image/jpeg');
-
-      const view = bufferViews[image?.bufferView ?? -1];
-      expect(view).toBeDefined();
-
-      const start = view?.byteOffset ?? 0;
-      const end = start + (view?.byteLength ?? 0);
-      const size = jpegSize(binary.subarray(start, end));
-
-      expect(size.width).toBeLessThanOrEqual(MAX_TEXTURE_SIZE);
-      expect(size.height).toBeLessThanOrEqual(MAX_TEXTURE_SIZE);
-    }
+  it('leaves the PBR maps to the external KTX2 texture sets', () => {
+    // The GLBs carry geometry and flat PBR fallbacks only; the baked maps are
+    // shipped once as KTX2 sets and layered on by the app (ADR 0009).
+    expect(glb.images ?? []).toHaveLength(0);
+    expect((glb.materials ?? []).length).toBeGreaterThan(0);
   });
 
   it('is expressed in metres with Y up, matching dimensions.json', () => {
@@ -532,7 +464,7 @@ describe('materials', () => {
 
     const broodBox = readGlb(BROOD_BOX_MODEL_FILE).json;
     expect(nodeMaterialNames(broodBox, BROOD_BOX_NODES.canopy)).toContain('HiveMetal');
-    expect(nodeMaterialNames(broodBox, BROOD_BOX_NODES.canopyBatten)).toContain('HiveWood');
+    expect(nodeMaterialNames(broodBox, BROOD_BOX_NODES.canopyBatten)).toContain('HivePaint');
 
     const reducer = readGlb(ENTRANCE_REDUCER_MODEL_FILE).json;
     expect(nodeMaterialNames(reducer, ENTRANCE_REDUCER_NODES.left)).toContain('HiveMetal');
@@ -600,20 +532,57 @@ describe('materials', () => {
     expect(nodeMaterialNames(innerCover, INNER_COVER_NODES.board)).toContain('HiveWaxPropolis');
   });
 
-  it('exports texture coordinates for every textured primitive', () => {
-    for (const { fileName } of modelSpecs()) {
-      const { json } = readGlb(fileName);
-      const materials = json.materials ?? [];
+  it('paints the outer faces yellow and leaves the inside bare fir (SPEC 3.3)', () => {
+    const broodBox = readGlb(BROOD_BOX_MODEL_FILE).json;
+    const superBox = readGlb(SUPER_BOX_MODEL_FILE).json;
+    const bottomBoard = readGlb(BOTTOM_BOARD_MODEL_FILE).json;
 
-      for (const mesh of json.meshes ?? []) {
-        for (const primitive of mesh.primitives) {
-          const material = materials[primitive.material ?? -1];
-          if (material?.pbrMetallicRoughness?.baseColorTexture) {
-            expect(primitive.attributes.TEXCOORD_0).toBeDefined();
-          }
-        }
-      }
+    // Walls and rims: paint outside, fir inside, wax and propolis on top.
+    for (const [glb, node] of [
+      [broodBox, BROOD_BOX_NODES.wallFront],
+      [broodBox, BROOD_BOX_NODES.wallBack],
+      [broodBox, BROOD_BOX_NODES.wallLeft],
+      [broodBox, BROOD_BOX_NODES.wallRight],
+      [superBox, SUPER_BOX_NODES.wallFront],
+      [superBox, SUPER_BOX_NODES.wallBack],
+      [superBox, SUPER_BOX_NODES.wallLeft],
+      [superBox, SUPER_BOX_NODES.wallRight],
+      [bottomBoard, BOTTOM_BOARD_NODES.rimFront],
+      [bottomBoard, BOTTOM_BOARD_NODES.rimBack],
+      [bottomBoard, BOTTOM_BOARD_NODES.rimLeft],
+      [bottomBoard, BOTTOM_BOARD_NODES.rimRight],
+    ] as const) {
+      const names = nodeMaterialNames(glb, node);
+      expect(names).toContain('HivePaint');
+      expect(names).toContain('HiveWood');
+      expect(names).toContain('HiveWaxPropolis');
     }
+
+    // Small outer parts are painted all over.
+    for (const [glb, node] of [
+      [broodBox, BROOD_BOX_NODES.porchLeft],
+      [broodBox, BROOD_BOX_NODES.porchRight],
+      [broodBox, BROOD_BOX_NODES.canopyBatten],
+      [bottomBoard, BOTTOM_BOARD_NODES.runnerLeft],
+      [bottomBoard, BOTTOM_BOARD_NODES.runnerRight],
+      [readGlb(LANDING_BOARD_MODEL_FILE).json, LANDING_BOARD_NODES.board],
+    ] as const) {
+      expect(nodeMaterialNames(glb, node)).toEqual(['HivePaint']);
+    }
+
+    // Inner cover, roof frame, frames and hand-hold liners stay bare fir.
+    for (const fileName of [
+      INNER_COVER_MODEL_FILE,
+      ROOF_MODEL_FILE,
+      BROOD_FRAME_MODEL_FILE,
+      SUPER_FRAME_MODEL_FILE,
+    ]) {
+      const glb = readGlb(fileName).json;
+      const names = (glb.materials ?? []).map((material) => material.name);
+      expect(names).not.toContain('HivePaint');
+    }
+    expect(nodeMaterialNames(superBox, SUPER_BOX_NODES.handHoldLeft)).not.toContain('HivePaint');
+    expect(nodeMaterialNames(superBox, SUPER_BOX_NODES.handHoldRight)).not.toContain('HivePaint');
   });
 });
 
@@ -955,7 +924,7 @@ describe('entrance canopy', () => {
       [BROOD_BOX_NODES.porchLeft, -external.length / 2],
       [BROOD_BOX_NODES.porchRight, external.length / 2],
     ] as const) {
-      expect(nodeMaterialNames(glb.json, node)).toContain('HiveWood');
+      expect(nodeMaterialNames(glb.json, node)).toContain('HivePaint');
       const panel = nodeBounds(glb.json, node);
       expect(Math.min(Math.abs(panel.min[0] - outer), Math.abs(panel.max[0] - outer))).toBeCloseTo(
         0,
