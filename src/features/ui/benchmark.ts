@@ -1,0 +1,353 @@
+import { Vector3, type PerspectiveCamera } from 'three';
+import type { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import type { WebGPURenderer } from 'three/webgpu';
+import { t } from '../../core/i18n';
+import { backendLabel, type RendererBackend } from '../../core/renderer';
+import {
+  BENCHMARK_PHASES,
+  DESKTOP_BUDGET_FPS,
+  frameStatistics,
+  meetsBudget,
+  PHONE_BUDGET_FPS,
+  type BenchmarkPhase,
+  type FrameStatistics,
+} from '../../domain/benchmark';
+import type { QualityTier } from '../../domain/quality';
+import type { HiveInspection } from '../hive/inspection';
+import { qualityLabel } from './quality-label';
+
+/** How long the benchmark orbits the camera before opening the hive. */
+const ORBIT_DURATION_MS = 4000;
+/** A slow but steady orbit, roughly a third of a turn per second. */
+const ORBIT_RADIANS_PER_SECOND = Math.PI / 3;
+/** The removable components the benchmark takes off and puts back. */
+const COMPONENT_STEPS = 4;
+/** A component's lift animation lasts 0.6 s; this leaves a little slack. */
+const STEP_INTERVAL_MS = 700;
+const STEP_RETRY_MS = 100;
+const MAX_STEP_FAILURES = 5;
+/** Safety net so a failed step can never hang the benchmark for ever. */
+const MAX_STEP_PHASE_MS = 20000;
+/** Gaps longer than this are idle pauses, not slow frames, so they are ignored. */
+const MAX_FRAME_GAP_MS = 1000;
+const STATUS_INTERVAL_MS = 250;
+
+const PHASE_LABEL_KEYS: Record<BenchmarkPhase, string> = {
+  orbit: 'benchmark.phaseOrbit',
+  open: 'benchmark.phaseOpen',
+  close: 'benchmark.phaseClose',
+};
+
+const BUDGETS = [PHONE_BUDGET_FPS, DESKTOP_BUDGET_FPS] as const;
+const BUDGET_LABEL_KEYS = ['benchmark.budget30', 'benchmark.budget60'] as const;
+const Y_AXIS = new Vector3(0, 1, 0);
+
+/** The scene pieces the scripted benchmark drives and reads. */
+export interface BenchmarkContext {
+  readonly renderer: WebGPURenderer;
+  readonly backend: RendererBackend;
+  readonly camera: PerspectiveCamera;
+  readonly controls: OrbitControls;
+  readonly inspection: HiveInspection | null;
+  readonly getTier: () => QualityTier;
+}
+
+export interface Benchmark {
+  /** Whether the scripted sequence is still drawing frames. */
+  readonly isRunning: boolean;
+  /** Starts the sequence once the scene is loaded and precompiled. */
+  attach(context: BenchmarkContext): void;
+  /** Drives the camera and the hive before the frame is drawn. */
+  beforeFrame(timestampMs: number): void;
+  /** Records the drawn frame and its draw calls. */
+  afterFrame(timestampMs: number): void;
+}
+
+function createCell(text: string, header = false): HTMLTableCellElement {
+  const cell = document.createElement(header ? 'th' : 'td');
+  cell.textContent = text;
+  return cell;
+}
+
+function appendRow(table: HTMLTableElement, cells: readonly string[], header = false): void {
+  const row = document.createElement('tr');
+  for (const text of cells) {
+    row.append(createCell(text, header));
+  }
+  table.append(row);
+}
+
+function formatFps(statistics: FrameStatistics): string {
+  return statistics.frames === 0 ? '—' : statistics.averageFps.toFixed(1);
+}
+
+function formatLowFps(statistics: FrameStatistics): string {
+  return statistics.frames === 0 ? '—' : statistics.onePercentLowFps.toFixed(1);
+}
+
+function formatWorstFrame(statistics: FrameStatistics): string {
+  if (statistics.frames === 0) {
+    return '—';
+  }
+  return `${statistics.worstFrameMs.toFixed(1)} ${t('benchmark.milliseconds')}`;
+}
+
+function formatBudget(statistics: FrameStatistics, targetFps: number): string {
+  return meetsBudget(statistics, targetFps) ? t('benchmark.pass') : t('benchmark.fail');
+}
+
+/**
+ * Scripted performance benchmark opened with `?bench=1` (SPEC §12.1). It runs
+ * the same sequence every time: orbit the camera, open the hive in inspection
+ * order, close it again. Each drawn frame is timed; at the end the overlay
+ * shows the average FPS, the 1% low, the worst frame, the backend, the tier,
+ * the peak draw calls and whether each phase meets the 30 and 60 FPS budgets.
+ * The scene still renders on demand once the sequence ends.
+ */
+export function createBenchmark(root: HTMLElement): Benchmark {
+  const element = document.createElement('div');
+  element.className = 'benchmark-overlay';
+  element.setAttribute('aria-hidden', 'true');
+  root.append(element);
+
+  const orbitOffset = new Vector3();
+  const phaseResults = new Map<BenchmarkPhase, FrameStatistics>();
+
+  let context: BenchmarkContext | null = null;
+  let running = false;
+  let phase: BenchmarkPhase = 'orbit';
+  let phaseStarted = 0;
+  let phaseLastFrame: number | null = null;
+  let lastBefore: number | null = null;
+  let lastStatusUpdate = 0;
+  let samples: number[] = [];
+  let overallSamples: number[] = [];
+  let stepsRemaining = 0;
+  let stepFailures = 0;
+  let nextStepAt = 0;
+  let maxDrawCalls = 0;
+  let originalAutoReset = true;
+
+  function showRunning(): void {
+    const heading = document.createElement('h2');
+    heading.textContent = t('benchmark.title');
+
+    const line = document.createElement('p');
+    line.textContent = `${t('benchmark.running')}: ${t(PHASE_LABEL_KEYS[phase])}`;
+
+    element.replaceChildren(heading, line);
+  }
+
+  function showResults(overall: FrameStatistics): void {
+    if (context === null) {
+      return;
+    }
+
+    const heading = document.createElement('h2');
+    heading.textContent = t('benchmark.title');
+
+    const meta = document.createElement('p');
+    meta.textContent = `${t('benchmark.backend')}: ${backendLabel(
+      context.backend,
+    )} · ${t('benchmark.tier')}: ${qualityLabel(context.getTier())} · ${t(
+      'benchmark.drawCalls',
+    )}: ${maxDrawCalls}`;
+
+    const table = document.createElement('table');
+    appendRow(
+      table,
+      [
+        '',
+        t('benchmark.averageFps'),
+        t('benchmark.onePercentLow'),
+        t('benchmark.worstFrame'),
+        ...BUDGET_LABEL_KEYS.map((key) => t(key)),
+      ],
+      true,
+    );
+
+    for (const measuredPhase of BENCHMARK_PHASES) {
+      const statistics = phaseResults.get(measuredPhase) ?? frameStatistics([]);
+      appendRow(table, [
+        t(PHASE_LABEL_KEYS[measuredPhase]),
+        formatFps(statistics),
+        formatLowFps(statistics),
+        formatWorstFrame(statistics),
+        ...BUDGETS.map((target) => formatBudget(statistics, target)),
+      ]);
+    }
+
+    appendRow(table, [
+      t('benchmark.overall'),
+      formatFps(overall),
+      formatLowFps(overall),
+      formatWorstFrame(overall),
+      ...BUDGETS.map((target) => formatBudget(overall, target)),
+    ]);
+
+    const done = document.createElement('p');
+    done.textContent = t('benchmark.done');
+
+    element.replaceChildren(heading, meta, table, done);
+  }
+
+  function beginPhase(next: BenchmarkPhase, timestampMs: number): void {
+    phase = next;
+    phaseStarted = timestampMs;
+    phaseLastFrame = null;
+    lastBefore = timestampMs;
+    samples = [];
+    stepFailures = 0;
+    stepsRemaining = next === 'orbit' ? 0 : COMPONENT_STEPS;
+    nextStepAt = timestampMs;
+    lastStatusUpdate = 0;
+    showRunning();
+  }
+
+  function completePhase(): void {
+    phaseResults.set(phase, frameStatistics(samples));
+  }
+
+  function orbit(deltaSeconds: number): void {
+    if (context === null) {
+      return;
+    }
+    const { camera, controls } = context;
+    orbitOffset.copy(camera.position).sub(controls.target);
+    orbitOffset.applyAxisAngle(Y_AXIS, ORBIT_RADIANS_PER_SECOND * deltaSeconds);
+    camera.position.copy(controls.target).add(orbitOffset);
+    camera.lookAt(controls.target);
+  }
+
+  function driveSteps(timestampMs: number): void {
+    if (context?.inspection == null || stepsRemaining <= 0 || timestampMs < nextStepAt) {
+      return;
+    }
+    if (context.inspection.isAnimating) {
+      return;
+    }
+
+    const started =
+      phase === 'open' ? context.inspection.removeNext() : context.inspection.returnNext();
+
+    if (started) {
+      stepsRemaining -= 1;
+      stepFailures = 0;
+      nextStepAt = timestampMs + STEP_INTERVAL_MS;
+      return;
+    }
+
+    stepFailures += 1;
+    nextStepAt = timestampMs + STEP_RETRY_MS;
+    if (stepFailures >= MAX_STEP_FAILURES) {
+      stepsRemaining = 0;
+    }
+  }
+
+  function finish(): void {
+    const overall = frameStatistics(overallSamples);
+    running = false;
+    if (context !== null) {
+      context.renderer.info.autoReset = originalAutoReset;
+      console.info('[bees] Benchmark', {
+        backend: context.backend,
+        tier: context.getTier(),
+        drawCalls: maxDrawCalls,
+        phases: Object.fromEntries(phaseResults),
+        overall,
+      });
+    }
+    showResults(overall);
+  }
+
+  function advance(timestampMs: number): void {
+    if (context === null) {
+      return;
+    }
+
+    if (phase === 'orbit') {
+      orbit(Math.min(Math.max((timestampMs - (lastBefore ?? timestampMs)) / 1000, 0), 0.25));
+      lastBefore = timestampMs;
+      if (timestampMs - phaseStarted >= ORBIT_DURATION_MS) {
+        completePhase();
+        beginPhase('open', timestampMs);
+      }
+      return;
+    }
+
+    driveSteps(timestampMs);
+    const missingSteps = stepsRemaining === 0 && !(context.inspection?.isAnimating ?? false);
+    const timedOut = timestampMs - phaseStarted >= MAX_STEP_PHASE_MS;
+
+    if (missingSteps || timedOut) {
+      completePhase();
+      if (phase === 'open') {
+        beginPhase('close', timestampMs);
+      } else {
+        finish();
+      }
+    }
+  }
+
+  return {
+    get isRunning(): boolean {
+      return running;
+    },
+
+    attach(next: BenchmarkContext): void {
+      context = next;
+
+      if (next.inspection === null) {
+        element.textContent = t('scene.error');
+        return;
+      }
+
+      originalAutoReset = next.renderer.info.autoReset;
+      next.renderer.info.autoReset = false;
+      overallSamples = [];
+      samples = [];
+      phaseResults.clear();
+      maxDrawCalls = 0;
+      running = true;
+      phaseStarted = 0;
+      lastBefore = null;
+      beginPhase('orbit', 0);
+    },
+
+    beforeFrame(timestampMs: number): void {
+      if (!running || context === null) {
+        return;
+      }
+
+      if (phaseStarted === 0) {
+        phaseStarted = timestampMs;
+        lastBefore = timestampMs;
+      }
+
+      context.renderer.info.reset();
+      advance(timestampMs);
+
+      if (running && timestampMs - lastStatusUpdate >= STATUS_INTERVAL_MS) {
+        lastStatusUpdate = timestampMs;
+        showRunning();
+      }
+    },
+
+    afterFrame(timestampMs: number): void {
+      if (!running || context === null) {
+        return;
+      }
+
+      if (phaseLastFrame !== null) {
+        const delta = timestampMs - phaseLastFrame;
+        if (delta > 0 && delta <= MAX_FRAME_GAP_MS) {
+          samples.push(delta);
+          overallSamples.push(delta);
+        }
+      }
+      phaseLastFrame = timestampMs;
+
+      maxDrawCalls = Math.max(maxDrawCalls, context.renderer.info.render.drawCalls);
+    },
+  };
+}

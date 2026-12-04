@@ -7,6 +7,8 @@ import {
   createHiveOpeningState,
   focusComponent,
   isRemoved,
+  nextToRemove,
+  nextToReturn,
   removableComponentCentre,
   removeComponent,
   restingPositions,
@@ -27,6 +29,13 @@ export interface HiveInspection {
    * null when nothing is off the hive.
    */
   readonly focusPoint: Vector3 | null;
+  /**
+   * Takes off the next component in inspection order, as a tap would. Returns
+   * false while another component is moving or when nothing is left.
+   */
+  removeNext(): boolean;
+  /** Puts the last removed component back. Returns false like `removeNext`. */
+  returnNext(): boolean;
   /** Removes the pointer listeners. */
   dispose(): void;
 }
@@ -169,6 +178,34 @@ export function createHiveInspection(
     startMotion(component, restOffset(component));
   }
 
+  function removeNext(): boolean {
+    const component = nextToRemove(state);
+    if (motion !== null || component === null) {
+      return false;
+    }
+
+    state = removeComponent(state, component);
+    focused = focusComponent(state);
+    startMotion(component, restOffset(component));
+    return true;
+  }
+
+  function returnNext(): boolean {
+    const component = nextToReturn(state);
+    if (motion !== null || component === null) {
+      return false;
+    }
+
+    state = returnComponent(state, component);
+    // Keep focusing on the returning piece until it is back in place, then hand
+    // the focus to the next most recently lifted component.
+    focused = component;
+    startMotion(component, new Vector3(0, 0, 0), () => {
+      focused = focusComponent(state);
+    });
+    return true;
+  }
+
   function onPointerDown(event: PointerEvent): void {
     if (!event.isPrimary || event.button !== 0) {
       pressPointerId = null;
@@ -219,6 +256,9 @@ export function createHiveInspection(
       hive.root.updateWorldMatrix(true, false);
       return hive.root.localToWorld(focusPoint);
     },
+
+    removeNext,
+    returnNext,
 
     dispose(): void {
       domElement.removeEventListener('pointerdown', onPointerDown);

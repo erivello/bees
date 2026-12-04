@@ -11,6 +11,9 @@ describe('i18n', () => {
     expect(t('settings.quality')).not.toBe('');
     expect(t('settings.qualityHigh')).toBe('Alta');
     expect(t('settings.qualityMinimum')).toBe('Minima');
+    expect(t('benchmark.title')).toBe('Benchmark');
+    expect(t('benchmark.phaseOrbit')).not.toBe('');
+    expect(t('benchmark.budget30')).not.toBe('');
   });
 
   it('fails loudly when a translation key is missing', () => {

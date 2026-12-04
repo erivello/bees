@@ -1,6 +1,8 @@
 import './style.css';
 import { createApp } from './core/app';
 import { applyDocumentTranslations, t } from './core/i18n';
+import { isBenchmarkEnabled } from './domain/benchmark';
+import { createBenchmark } from './features/ui/benchmark';
 import { createDebugOverlay, isDebugEnabled } from './features/ui/debug-overlay';
 import { createOverlay } from './features/ui/overlay';
 import { createSettingsPanel } from './features/ui/settings-panel';
@@ -16,8 +18,9 @@ if (!canvas || !uiRoot) {
 
 const overlay = createOverlay(uiRoot);
 const debugOverlay = isDebugEnabled(window.location.search) ? createDebugOverlay(uiRoot) : null;
+const benchmark = isBenchmarkEnabled(window.location.search) ? createBenchmark(uiRoot) : null;
 
-createApp(canvas, overlay, debugOverlay)
+createApp(canvas, overlay, debugOverlay, benchmark)
   .then((app) => {
     createSettingsPanel(uiRoot, {
       tier: app.qualityTier,

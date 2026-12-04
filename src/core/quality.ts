@@ -15,9 +15,11 @@ const SIMPLE_SHADOW_RADIUS = 1;
 
 /**
  * Applies a tier to the live renderer and scene: shadows and render resolution.
- * Post-processing lives in the quality-effects module. This is the Three.js
- * glue around the pure tier table; the caller requests a redraw afterwards
- * because the app renders on demand.
+ * Post-processing lives in the quality-effects module. The sun's own
+ * `castShadow` is coordinated by the daylight environment, which also knows
+ * whether the sun is above the horizon. This is the Three.js glue around the
+ * pure tier table; the caller requests a redraw afterwards because the app
+ * renders on demand.
  */
 export function applyQualityTier(
   renderer: WebGPURenderer,
@@ -29,7 +31,6 @@ export function applyQualityTier(
 
   renderer.shadowMap.enabled = castShadows;
   renderer.shadowMap.type = settings.shadows === 'soft' ? PCFShadowMap : BasicShadowMap;
-  sun.castShadow = castShadows;
   sun.shadow.radius = settings.shadows === 'soft' ? SOFT_SHADOW_RADIUS : SIMPLE_SHADOW_RADIUS;
   // The shadow node resizes its map to mapSize on the next shadow pass.
   sun.shadow.mapSize.set(settings.shadowMapSize, settings.shadowMapSize);

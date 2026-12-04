@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { dimensions, millimetresToMetres } from './dimensions';
 import { hiveCentreMetres, hiveExternalSizeMetres } from './hive';
 import { REMOVAL_ORDER, removableComponentSizes, restingPositions } from './hive-opening';
-import { shadowCastersBoundsMetres } from './shadow';
+import { shadowCastersBoundsMetres, shouldCastShadows } from './shadow';
 
 describe('shadow casters bounds', () => {
   const bounds = shadowCastersBoundsMetres();
@@ -45,5 +45,22 @@ describe('shadow casters bounds', () => {
       bounds.max.z - bounds.min.z,
     );
     expect(across).toBeLessThan(4);
+  });
+});
+
+describe('night shadow pass', () => {
+  it('skips the shadow pass when the tier has no shadows', () => {
+    expect(shouldCastShadows('none', 3)).toBe(false);
+  });
+
+  it('skips the shadow pass when the sun is down and its intensity is zero', () => {
+    expect(shouldCastShadows('soft', 0)).toBe(false);
+    expect(shouldCastShadows('simple', 0)).toBe(false);
+    expect(shouldCastShadows('soft', -1)).toBe(false);
+  });
+
+  it('casts shadows while the sun lights the scene at a tier that has them', () => {
+    expect(shouldCastShadows('soft', 2.4)).toBe(true);
+    expect(shouldCastShadows('simple', 0.1)).toBe(true);
   });
 });

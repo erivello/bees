@@ -15,8 +15,9 @@ import {
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { SkyMesh } from 'three/addons/objects/SkyMesh.js';
 import { PMREMGenerator, type WebGPURenderer } from 'three/webgpu';
+import type { ShadowQuality } from '../../domain/quality';
 import { skyAppearance, type SkySettings, type Vector3Like } from '../../domain/sky';
-import type { BoundsMetres } from '../../domain/shadow';
+import { shouldCastShadows, type BoundsMetres } from '../../domain/shadow';
 
 /** How far the sun sits from the shadow casters, in metres. */
 const SUN_DISTANCE = 10;
@@ -37,6 +38,8 @@ export interface DaylightEnvironment {
   sun: DirectionalLight;
   /** Applies an hour, month and weather choice, lights and shadows included. */
   setSky(settings: SkySettings, bounds: BoundsMetres): void;
+  /** Tells the sun whether the active quality tier wants shadows. */
+  setShadowQuality(quality: ShadowQuality): void;
 }
 
 /**
@@ -72,9 +75,16 @@ export function createDaylightEnvironment(
   // The shadow map size comes from the quality tier and the shadow area from
   // fitSunShadow, so here the sun only gets its colour, strength and bias.
   const sun = new DirectionalLight(0xfff3d6, 2.4);
-  sun.castShadow = true;
   sun.shadow.normalBias = 0.005;
   scene.add(sun, sun.target);
+
+  // The tier decides whether shadows are wanted; the sky decides whether the
+  // sun is up. Both must agree, so an idle night draws no empty shadow pass.
+  let shadowQuality: ShadowQuality = 'soft';
+  let sunIntensity = 0;
+  const refreshShadowPass = (): void => {
+    sun.castShadow = shouldCastShadows(shadowQuality, sunIntensity);
+  };
 
   const ground = new Mesh(
     new PlaneGeometry(60, 60),
@@ -104,6 +114,8 @@ export function createDaylightEnvironment(
 
     sun.color.setHex(appearance.sunColorHex);
     sun.intensity = appearance.sunIntensity;
+    sunIntensity = appearance.sunIntensity;
+    refreshShadowPass();
     skyLight.color.setHex(appearance.skyColorHex);
     skyLight.groundColor.setHex(appearance.groundColorHex);
     skyLight.intensity = appearance.hemisphereIntensity;
@@ -126,7 +138,15 @@ export function createDaylightEnvironment(
   room.dispose();
   pmrem.dispose();
 
-  return { environment, sun, setSky: applySky };
+  return {
+    environment,
+    sun,
+    setSky: applySky,
+    setShadowQuality(quality: ShadowQuality): void {
+      shadowQuality = quality;
+      refreshShadowPass();
+    },
+  };
 }
 
 /**

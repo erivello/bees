@@ -116,6 +116,15 @@ export function parseQualityTier(value: unknown): QualityTier | null {
   return isQualityTier(value) ? value : null;
 }
 
+/**
+ * Parses a tier forced with `?quality=` in the URL, used to pin the tier while
+ * measuring. It takes precedence over the remembered choice and is never saved,
+ * so a benchmark URL does not change the visitor's settings.
+ */
+export function qualityTierFromSearch(search: string): QualityTier | null {
+  return parseQualityTier(new URLSearchParams(search).get('quality'));
+}
+
 /** The device facts the automatic choice is based on. */
 export interface QualityCapability {
   readonly backend: QualityBackend;
@@ -123,6 +132,8 @@ export interface QualityCapability {
   readonly deviceMemoryGb?: number;
   /** Logical CPU cores (`navigator.hardwareConcurrency`), when exposed. */
   readonly hardwareConcurrency?: number;
+  /** Touch points (`navigator.maxTouchPoints`): above zero marks a phone or tablet. */
+  readonly touchPoints?: number;
 }
 
 const HIGH_CORES = 8;
@@ -130,18 +141,39 @@ const HIGH_MEMORY_GB = 8;
 const MEDIUM_CORES = 4;
 const MEDIUM_MEMORY_GB = 4;
 
+/** A phone or tablet never starts above Medium, whatever its core count says. */
+const TOUCH_MAX_TIER: QualityTier = 'medium';
+
+function hasModestCapability(capability: QualityCapability): boolean {
+  const tooFewCores =
+    capability.hardwareConcurrency !== undefined && capability.hardwareConcurrency < MEDIUM_CORES;
+  const tooLittleMemory =
+    capability.deviceMemoryGb !== undefined && capability.deviceMemoryGb < MEDIUM_MEMORY_GB;
+  return tooFewCores || tooLittleMemory;
+}
+
 /**
  * Picks a tier automatically from the device's capability (R4.a). The WebGL 2
  * fallback always starts at Minimum (R1.b); WebGPU devices are split by core
- * count and memory, treating a missing value optimistically. These thresholds
- * are a technical starting point to tune by measurement (ADR 0010).
+ * count and memory, treating a missing value optimistically.
+ *
+ * Phones and tablets are capped at Medium. Mid-range Android phones often
+ * report eight cores and 8 GB, which would otherwise choose High, but High's
+ * GTAO, temporal antialiasing, depth of field and bloom are too heavy to hold
+ * 30 FPS on the reference phone (a mid-range Adreno-class GPU with WebGPU on).
+ * Weak touch devices drop to Low. These thresholds are a technical starting
+ * point to tune by measurement (ADR 0010).
  */
 export function chooseQualityTier(capability: QualityCapability): QualityTier {
   if (capability.backend === 'webgl') {
     return 'minimum';
   }
 
-  const { deviceMemoryGb, hardwareConcurrency } = capability;
+  const { deviceMemoryGb, hardwareConcurrency, touchPoints } = capability;
+
+  if ((touchPoints ?? 0) > 0) {
+    return hasModestCapability(capability) ? 'low' : TOUCH_MAX_TIER;
+  }
 
   const enoughCoresForHigh = hardwareConcurrency !== undefined && hardwareConcurrency >= HIGH_CORES;
   const enoughMemoryForHigh = deviceMemoryGb === undefined || deviceMemoryGb >= HIGH_MEMORY_GB;
