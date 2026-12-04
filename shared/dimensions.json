@@ -73,10 +73,12 @@
   "queenExcluder": {
     "length": 435,
     "width": 500,
-    "thickness": 8,
-    "rimWidth": 20,
-    "barWidth": 6,
-    "barCount": 18
+    "thickness": 4.2,
+    "wireDiameter": 2.2,
+    "wirePitch": 6.4,
+    "strapCount": 7,
+    "strapWidth": 10,
+    "strapThickness": 2
   },
   "superBox": {
     "internalWidth": 385,

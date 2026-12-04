@@ -66,8 +66,8 @@ export const ENTRANCE_REDUCER_NODES = {
 
 export const QUEEN_EXCLUDER_NODES = {
   root: 'QueenExcluder',
-  rim: 'QueenExcluder_Rim',
-  bars: 'QueenExcluder_Bars',
+  straps: 'QueenExcluder_Straps',
+  wires: 'QueenExcluder_Wires',
 } as const;
 
 export const SUPER_BOX_NODES = {

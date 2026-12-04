@@ -121,10 +121,18 @@ export interface EntranceCanopyDimensions {
 export interface QueenExcluderDimensions {
   length: number;
   width: number;
+  /** Overall height of the grid, wire diameter plus strap thickness. */
   thickness: number;
-  rimWidth: number;
-  barWidth: number;
-  barCount: number;
+  /** Diameter of the round wires that let the bees through. */
+  wireDiameter: number;
+  /** Centre-to-centre distance of the wires, along the box length. */
+  wirePitch: number;
+  /** Number of flat cross straps, one on each edge and evenly spaced. */
+  strapCount: number;
+  /** Width of each flat cross strap, across the wires. */
+  strapWidth: number;
+  /** Thickness of the flat cross straps under the wires. */
+  strapThickness: number;
 }
 
 export type SuperBoxDimensions = BroodBoxDimensions;
@@ -348,9 +356,11 @@ function readQueenExcluder(source: Record<string, unknown>): QueenExcluderDimens
     length: readPositiveNumber(source, 'length'),
     width: readPositiveNumber(source, 'width'),
     thickness: readPositiveNumber(source, 'thickness'),
-    rimWidth: readPositiveNumber(source, 'rimWidth'),
-    barWidth: readPositiveNumber(source, 'barWidth'),
-    barCount: readPositiveInteger(source, 'barCount'),
+    wireDiameter: readPositiveNumber(source, 'wireDiameter'),
+    wirePitch: readPositiveNumber(source, 'wirePitch'),
+    strapCount: readPositiveInteger(source, 'strapCount'),
+    strapWidth: readPositiveNumber(source, 'strapWidth'),
+    strapThickness: readPositiveNumber(source, 'strapThickness'),
   };
 }
 
@@ -568,14 +578,21 @@ export function superFrameCentres(box: SuperBoxDimensions): number[] {
   return frameCentres(box);
 }
 
-/** Offsets along the width of every queen excluder bar, in millimetres. */
-export function queenExcluderBarCentres(excluder: QueenExcluderDimensions): number[] {
-  const usableWidth = excluder.width - 2 * excluder.rimWidth;
-  const spacing = usableWidth / excluder.barCount;
-  return Array.from(
-    { length: excluder.barCount },
-    (_, index) => -usableWidth / 2 + spacing * (index + 0.5),
-  );
+/** Offsets along the box length of every queen excluder wire, in millimetres. */
+export function queenExcluderWireCentres(excluder: QueenExcluderDimensions): number[] {
+  const count = Math.floor((excluder.length - excluder.wireDiameter) / excluder.wirePitch) + 1;
+  const first = -((count - 1) * excluder.wirePitch) / 2;
+  return Array.from({ length: count }, (_, index) => first + index * excluder.wirePitch);
+}
+
+/** Offsets along the box width of every flat cross strap, in millimetres. */
+export function queenExcluderStrapCentres(excluder: QueenExcluderDimensions): number[] {
+  if (excluder.strapCount < 2) {
+    throw new Error('The queen excluder needs at least two straps, one on each edge.');
+  }
+  const span = excluder.width - excluder.strapWidth;
+  const spacing = span / (excluder.strapCount - 1);
+  return Array.from({ length: excluder.strapCount }, (_, index) => -span / 2 + spacing * index);
 }
 
 /**

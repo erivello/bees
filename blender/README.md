@@ -27,8 +27,8 @@ ripiegati `trayRimHeight` e corsa `traySlideDistance`), dei traversi sotto il
 fondo, del predellino, del riduttore di porticina (larghezza, altezza, spessore
 e passo delle fessure a pettine), della tettoia sopra la porticina (sporgenza,
 inclinazione, altezza di fissaggio, lamiera, risvolto, gocciolatoio, ali
-laterali, paretine in legno e sezione del listello), delle barre
-dell'escludiregina, del coprifavo a cassetta
+laterali, paretine in legno e sezione del listello), dei fili e delle
+traversine dell'escludiregina, del coprifavo a cassetta
 (altezza, tavola di fondo, cornice e foro del nutritore), del tetto (orlo,
 pieghe d'angolo e telaio) e della ferramenta (maniglie, incavi e clip), tutte da
 confermare con l'utente (SPEC §12).
@@ -45,14 +45,15 @@ poi le assegna a materiali PBR Principled BSDF che finiscono dentro i GLB:
 | `hive-wax-propolis.jpg` | 256×256    | cera e propoli in una fascia sottile lungo i bordi                                                          |
 | `hive-metal.jpg`        | 256×256    | lamiera zincata del tetto, cassettino, tettoia d'ingresso, riduttore a pettine e metallo dell'escludiregina |
 
-Le facce superiori delle casse, dei bordi del fondo, del coprifavo e della
-cornice dell'escludiregina usano `HiveWaxPropolis`, con cera e propoli solo
+Le facce superiori delle casse, dei bordi del fondo e del coprifavo usano
+`HiveWaxPropolis`, con cera e propoli solo
 in una fascia sottile e discontinua lungo i bordi lunghi, così le facce larghe
 (come il coprifavo) restano legno pulito. I portafavi dei telaini usano
 la stessa texture su tutto il listello, ripetuta anche attraverso la larghezza
 perché la cera resti visibile. La lamiera del tetto, il cassettino piegato,
 la tettoia sopra la porticina, il riduttore di porticina a pettine, le
-maniglie pieghevoli del nido, le clip da nomadismo di fondo, casse e melario, le barre dell'escludiregina e i
+maniglie pieghevoli del nido, le clip da nomadismo di fondo, casse e melario, i
+fili e le traversine dell'escludiregina e i
 distanziatori dentellati sulle battute usano `HiveMetal`, con una piccola
 environment map applicata solo ai materiali
 metallici per avere riflessi da lamiera senza schiarire il resto della scena;
@@ -140,11 +141,11 @@ incavo per telaino alla spaziatura di `dimensions.json`, sono nodi separati.
 
 ### `public/models/queen-excluder.glb`
 
-| Nodo                 | Descrizione                        |
-| -------------------- | ---------------------------------- |
-| `QueenExcluder`      | radice della griglia escludiregina |
-| `QueenExcluder_Rim`  | cornice in legno                   |
-| `QueenExcluder_Bars` | barre metalliche                   |
+| Nodo                   | Descrizione                                         |
+| ---------------------- | --------------------------------------------------- |
+| `QueenExcluder`        | radice della griglia escludiregina senza cornice    |
+| `QueenExcluder_Straps` | traversine piatte trasversali, una per bordo        |
+| `QueenExcluder_Wires`  | fili tondi fronte‑retro appoggiati sulle traversine |
 
 ### `public/models/super-box.glb`
 
