@@ -16,12 +16,23 @@ export type QualityBackend = 'webgpu' | 'webgl';
 /** What a tier asks of the shadows. */
 export type ShadowQuality = 'soft' | 'simple' | 'none';
 
+/** How a tier smoothes the edges: no post-processing, FXAA or temporal reprojection. */
+export type AntialiasingQuality = 'none' | 'fxaa' | 'temporal';
+
 /** Everything a visual feature needs to know for a given tier. */
 export interface QualitySettings {
   /** Shadow map quality: soft, simple or none. */
   readonly shadows: ShadowQuality;
-  /** Whether post-processing (GTAO, antialiasing, depth of field, bloom) runs. */
-  readonly postProcessing: boolean;
+  /** Shadow map side in pixels, over the area fitted to the hive. */
+  readonly shadowMapSize: 1024 | 2048;
+  /** Antialiasing technique applied after the scene pass. */
+  readonly antialiasing: AntialiasingQuality;
+  /** Whether screen-space ground-truth ambient occlusion runs. */
+  readonly ambientOcclusion: boolean;
+  /** Whether depth of field runs while a hive component is lifted (SPEC §12.1). */
+  readonly depthOfField: boolean;
+  /** Whether a subtle bloom runs. */
+  readonly bloom: boolean;
   /** Texture set resolution in pixels, once baked textures arrive. */
   readonly textureResolution: 512 | 1024;
   /** Multiplier on the device pixel ratio. Below 1 renders at reduced resolution. */
@@ -29,33 +40,52 @@ export interface QualitySettings {
 }
 
 /**
- * Per-tier settings from the PRD (R4.c). Medium and High reuse Low's current
- * effects (simple shadows, no post-processing) until their soft shadows,
- * antialiasing, GTAO, depth of field and bloom arrive; their texture sets are
- * already declared for when the baked textures ship.
+ * Per-tier settings from the PRD (R4.c): High gets soft shadows, GTAO, temporal
+ * antialiasing, depth of field and bloom; Medium gets soft shadows and spatial
+ * antialiasing (FXAA); Low and Minimum keep simple or no shadows and no
+ * post-processing. Only High is temporal, so only it asks the loop for extra
+ * settling frames. High also gets the larger shadow map; the others share
+ * 1024, which over the area fitted to the hive is still a few millimetres a
+ * pixel.
  */
 export const QUALITY_SETTINGS: Record<QualityTier, QualitySettings> = {
   high: {
-    shadows: 'simple',
-    postProcessing: false,
+    shadows: 'soft',
+    shadowMapSize: 2048,
+    antialiasing: 'temporal',
+    ambientOcclusion: true,
+    depthOfField: true,
+    bloom: true,
     textureResolution: 1024,
     renderScale: 1,
   },
   medium: {
-    shadows: 'simple',
-    postProcessing: false,
+    shadows: 'soft',
+    shadowMapSize: 1024,
+    antialiasing: 'fxaa',
+    ambientOcclusion: false,
+    depthOfField: false,
+    bloom: false,
     textureResolution: 1024,
     renderScale: 1,
   },
   low: {
     shadows: 'simple',
-    postProcessing: false,
+    shadowMapSize: 1024,
+    antialiasing: 'none',
+    ambientOcclusion: false,
+    depthOfField: false,
+    bloom: false,
     textureResolution: 512,
     renderScale: 1,
   },
   minimum: {
     shadows: 'none',
-    postProcessing: false,
+    shadowMapSize: 1024,
+    antialiasing: 'none',
+    ambientOcclusion: false,
+    depthOfField: false,
+    bloom: false,
     textureResolution: 512,
     renderScale: 0.75,
   },
@@ -64,6 +94,16 @@ export const QUALITY_SETTINGS: Record<QualityTier, QualitySettings> = {
 /** The settings a tier applies, from the single tier table. */
 export function qualitySettings(tier: QualityTier): QualitySettings {
   return QUALITY_SETTINGS[tier];
+}
+
+/** Whether a tier's settings draw any post-processing pass at all. */
+export function hasPostProcessing(settings: QualitySettings): boolean {
+  return (
+    settings.antialiasing !== 'none' ||
+    settings.ambientOcclusion ||
+    settings.depthOfField ||
+    settings.bloom
+  );
 }
 
 /** Whether a value is one of the known tiers. */

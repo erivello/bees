@@ -278,6 +278,7 @@ Decisioni dell'utente, 2026-12-03 (ADR 0010):
 | Basso | ombre semplici, niente post-processing | 512 |
 | Minimo | niente ombre, risoluzione ridotta: quanto serve per i 30 FPS, anche senza WebGPU | 512 |
 
+- **Profondità di campo (livello Alto)**: in questa fase, prima dell'ispezione del telaino (fase 2), mette a fuoco il componente dell'arnia tolto per ultimo, mentre è sollevato o appoggiato a terra, e resta spenta quando nessun componente è stato tolto. In fase 2 passerà al telaino in mano (decisione dell'utente, 2026-12-03).
 - Verifica: misura sul telefono di riferimento prima di chiudere una fase; durante lo sviluppo, rallentamento di CPU e GPU in Chrome *(tecnica)*.
 - Da verificare sul telefono di riferimento: che Chrome abbia WebGPU attivo (`chrome://gpu`).
 - Il pannello impostazioni ricorda nel browser il livello scelto, compreso quello forzato dall'utente: alla visita successiva riparte da lì invece che dalla scelta automatica (decisione dell'utente, 2026-12-03).

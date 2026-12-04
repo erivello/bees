@@ -16,10 +16,11 @@ export interface FrameState {
 export interface RenderScheduler {
   /**
    * Marks the scene dirty after a change that has no ongoing state, such as a
-   * resize, a settings change or the first frame.
+   * resize, a settings change or the first frame. Temporal effects may ask for
+   * extra settling frames to accumulate, always bounded.
    */
-  invalidate(): void;
-  /** Whether to draw this frame. Consumes one-shot invalidations. */
+  invalidate(settleFrames?: number): void;
+  /** Whether to draw this frame. Consumes one-shot invalidations and settling frames. */
   shouldRender(state: FrameState): boolean;
 }
 
@@ -31,15 +32,22 @@ export interface RenderScheduler {
 export function createRenderScheduler(): RenderScheduler {
   // The first frame must always be drawn, as soon as the scene is ready.
   let invalidated = true;
+  // Frames still owed to a temporal effect after a change. Kept bounded so the
+  // scene always comes back to rest.
+  let settling = 0;
 
   return {
-    invalidate(): void {
+    invalidate(settleFrames = 0): void {
       invalidated = true;
+      settling = Math.max(settling, settleFrames);
     },
 
     shouldRender({ input, damping, animating }: FrameState): boolean {
-      const render = invalidated || input || damping || animating;
+      const render = invalidated || input || damping || animating || settling > 0;
       invalidated = false;
+      if (settling > 0) {
+        settling -= 1;
+      }
       return render;
     },
   };
