@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { BENCHMARK_PHASES, frameStatistics, isBenchmarkEnabled, meetsBudget } from './benchmark';
+import {
+  BENCHMARK_PHASES,
+  BUDGET_TOLERANCE_RATIO,
+  frameStatistics,
+  isBenchmarkEnabled,
+  meetsBudget,
+} from './benchmark';
 
 const FRAME_AT_60_FPS = 1000 / 60;
 
@@ -57,6 +63,29 @@ describe('budget check', () => {
 
   it('never passes a phase with no frames', () => {
     expect(meetsBudget(frameStatistics([]), 30)).toBe(false);
+  });
+
+  it('tolerates displays that refresh just below the nominal budget', () => {
+    // 59.94 Hz is a common desktop panel refresh and can never average 60.
+    const vsync5994 = frameStatistics(Array.from({ length: 120 }, () => 1000 / 59.94));
+    const vsync2997 = frameStatistics(Array.from({ length: 60 }, () => 1000 / 29.97));
+
+    expect(vsync5994.averageFps).toBeLessThan(60);
+    expect(meetsBudget(vsync5994, 60)).toBe(true);
+    expect(vsync2997.averageFps).toBeLessThan(30);
+    expect(meetsBudget(vsync2997, 30)).toBe(true);
+  });
+
+  it('still fails a run below the tolerance', () => {
+    const slow60 = frameStatistics(
+      Array.from({ length: 60 }, () => 1000 / (60 * (1 - 2 * BUDGET_TOLERANCE_RATIO))),
+    );
+    const slow30 = frameStatistics(
+      Array.from({ length: 30 }, () => 1000 / (30 * (1 - 2 * BUDGET_TOLERANCE_RATIO))),
+    );
+
+    expect(meetsBudget(slow60, 60)).toBe(false);
+    expect(meetsBudget(slow30, 30)).toBe(false);
   });
 });
 

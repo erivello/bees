@@ -159,6 +159,7 @@ export async function createApp(
   let textureRequest = 0;
   let hiveTextures: HiveTextureSets | null = null;
 
+  let loaded = false;
   try {
     const hive = await loadHive();
     hiveRoot = hive.root;
@@ -172,18 +173,28 @@ export async function createApp(
     scene.add(hive.root);
     inspection = createHiveInspection(hive, camera, renderer.domElement);
     slidingTray = createSlidingTray(hive.root, camera, renderer.domElement);
-    overlay.setStatus(t('scene.hint'));
+    loaded = true;
   } catch (error) {
     console.error(error);
     overlay.setStatus(t('scene.error'));
   }
 
-  // Warm up every pipeline before the first frame, hiding the shader compile
-  // stutter that is most visible on the WebGL 2 fallback.
+  // Precompile the scene materials asynchronously, then draw a few warm-up
+  // frames while the loading message is still up. `compileAsync` only covers
+  // the scene passes; the post-processing output chain still builds its shader
+  // on the first draw, and the shadow map and the PBR textures are compiled or
+  // uploaded then too. Doing that first draw here moves the stall out of the
+  // first frame the visitor can interact with (SPEC 12.1, ADR 0007).
   try {
     await effects.compileAsync();
+    effects.render();
+    effects.render();
   } catch (error) {
     console.error('[bees] Could not precompile the scene.', error);
+  }
+
+  if (loaded) {
+    overlay.setStatus(t('scene.hint'));
   }
 
   benchmark?.attach({

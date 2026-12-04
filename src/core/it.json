@@ -31,7 +31,8 @@
     "budget60": "≥60 FPS",
     "pass": "sì",
     "fail": "no",
-    "done": "Benchmark completato"
+    "done": "Benchmark completato",
+    "close": "Chiudi"
   },
   "settings": {
     "title": "Impostazioni",
