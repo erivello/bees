@@ -193,8 +193,8 @@ Legno con venature e usura, propoli e cera sui bordi e sui portafavi, lamiera zi
 ### 6.3 Operazioni sull'arnia e sui telaini
 - Togliere e rimettere tetto, coprifavo, melario, escludiregina e componenti opzionali.
 - Estrarre un telaino, **sollevarlo, ruotarlo, guardare entrambe le facce**, avvicinarsi.
-  - **Close-up del telaino in mano**: trascinandolo con il mouse o il dito lo si ruota liberamente; la **rotella** o un **pizzico a due dita** avvicinano o allontanano la vista ravvicinata, entro una distanza minima e massima. L'**etichetta discreta** del telaino tenuto è visibile solo mentre lo si tiene.
-  - **«Gira»**: un pulsante volta il telaino di mezzo giro attorno all'asse verticale passante per il portafavo, così il favo resta sempre verticale durante l'animazione (GSAP, ADR 0008). Ogni pressione mostra la faccia opposta anche dopo una rotazione libera; le pressioni ripetute durante il giro sono ignorate. Il pulsante e l'etichetta compaiono solo mentre un telaino è in mano.
+  - **Close-up del telaino in mano**: trascinandolo con il mouse o il dito lo si ruota liberamente; la **rotella** o un **pizzico a due dita** avvicinano o allontanano la vista ravvicinata, entro una distanza minima e massima *(tecnica: da 0,4 a 2,2 volte la distanza del close-up)*. L'**etichetta discreta** del telaino tenuto è visibile solo mentre lo si tiene.
+  - **«Gira»**: un pulsante volta il telaino di mezzo giro attorno all'asse verticale passante per il portafavo, così il favo non viene mai coricato dal giro (GSAP, ADR 0008). Ogni pressione aggiunge mezzo giro all'orientamento attuale, anche dopo una rotazione libera *(tecnica)*; le pressioni ripetute durante il giro sono ignorate *(tecnica)*. Il pulsante e l'etichetta compaiono solo mentre un telaino è in mano.
   - **Numerazione**: il telaino è indicato per cassa e numero, contando **da sinistra guardando la porticina**, per esempio «Nido — telaino 4 di 10» o «Melario — telaino 2 di 9» (R10).
 - **Identificare**: toccando una cella o un'ape compare cosa è (es. "larva di operaia", "fuco", "regina").
 - **Trovare la regina** tra le operaie.
