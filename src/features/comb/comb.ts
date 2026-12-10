@@ -9,6 +9,7 @@ import {
   Vector3,
 } from 'three';
 import { MeshStandardNodeMaterial } from 'three/webgpu';
+import { skipScreenSpaceAO } from '../environment/screen-space-ao';
 import {
   broodComb,
   CELL_CONTENTS,
@@ -712,6 +713,7 @@ function createFaceResources(shape: CellShape): FaceResources {
     material.metalness = 0;
     material.side = DoubleSide;
     material.vertexColors = true;
+    skipScreenSpaceAO(material);
     materials.set(content, material);
   }
 
