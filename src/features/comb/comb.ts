@@ -41,14 +41,14 @@ const NEW_WAX: Rgb = [0.96, 0.94, 0.84];
  * (R7): near-white new comb, light-yellow super comb, amber brood-box wax and
  * the oldest brown brood wax, darkened by cocoons. Linear values like every
  * vertex colour; on screen they read about sRGB (250, 249, 237),
- * (246, 226, 149), (199, 145, 63) and (118, 74, 39). Tune the wax look here and
+ * (246, 226, 149), (229, 188, 105) and (188, 147, 89). Tune the wax look here and
  * nowhere else.
  */
 const WAX_STOPS: readonly WaxStop[] = [
   { age: WAX_AGE.newComb, wall: NEW_WAX },
   { age: WAX_AGE.superComb, wall: [0.92, 0.76, 0.3] },
-  { age: WAX_AGE.outerBrood, wall: [0.58, 0.28, 0.05] },
-  { age: WAX_AGE.oldBrood, wall: [0.18, 0.07, 0.02] },
+  { age: WAX_AGE.outerBrood, wall: [0.78, 0.5, 0.14] },
+  { age: WAX_AGE.oldBrood, wall: [0.5, 0.29, 0.1] },
 ];
 
 /** The wall, floor and foundation colours of one age, all in linear space. */
@@ -114,7 +114,7 @@ function waxPalette(age: WaxAge): WaxPalette {
   const wall = waxWallColour(age);
   return {
     wall,
-    floor: [wall[0] * 0.34, wall[1] * 0.28, wall[2] * 0.23],
+    floor: [wall[0] * 0.55, wall[1] * 0.5, wall[2] * 0.45],
     foundation: [wall[0] * 0.97, wall[1] * 0.95, wall[2] * 0.93],
   };
 }
