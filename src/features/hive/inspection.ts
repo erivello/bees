@@ -23,6 +23,8 @@ const TAP_TOLERANCE_PIXELS = 8;
 export interface HiveInspection {
   /** Whether a component is currently being lifted or returned. */
   readonly isAnimating: boolean;
+  /** Whether every removable component is off, so the brood frames are reachable. */
+  readonly isFullyOpen: boolean;
   /**
    * The centre in world space of the component the renderer's depth of field
    * focuses on: the one lifted most recently while it is held or resting, or
@@ -40,6 +42,11 @@ export interface HiveInspection {
   dispose(): void;
 }
 
+export interface HiveInspectionOptions {
+  /** Whether taps should be handled, e.g. false while a frame is held. */
+  canInteract?(): boolean;
+}
+
 /**
  * Lets the user open and close the hive with clicks or taps, in inspection
  * order: roof, inner cover, super and queen excluder come off from the top
@@ -50,6 +57,7 @@ export function createHiveInspection(
   hive: LoadedHive,
   camera: Camera,
   domElement: HTMLElement,
+  options: HiveInspectionOptions = {},
 ): HiveInspection {
   const raycaster = new Raycaster();
   const pointer = new Vector2();
@@ -147,7 +155,7 @@ export function createHiveInspection(
   }
 
   function handleTap(event: PointerEvent): void {
-    if (motion) {
+    if (motion || options.canInteract?.() === false) {
       return;
     }
 
@@ -241,6 +249,10 @@ export function createHiveInspection(
   return {
     get isAnimating(): boolean {
       return motion !== null;
+    },
+
+    get isFullyOpen(): boolean {
+      return nextToRemove(state) === null;
     },
 
     get focusPoint(): Vector3 | null {

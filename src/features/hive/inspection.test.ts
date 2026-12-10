@@ -26,7 +26,7 @@ function pointer(overrides: Partial<PointerEvent>): PointerEvent {
   } as PointerEvent;
 }
 
-function createHarness(): Harness {
+function createHarness(canInteract: () => boolean = () => true): Harness {
   const roof = new Group();
   roof.name = 'RemovableRoof';
   roof.userData.component = 'roof';
@@ -73,7 +73,7 @@ function createHarness(): Harness {
     removeEventListener: (type: string) => listeners.delete(type),
   } as unknown as HTMLElement;
 
-  const inspection = createHiveInspection(hive, camera, domElement);
+  const inspection = createHiveInspection(hive, camera, domElement, { canInteract });
 
   return {
     inspection,
@@ -109,6 +109,20 @@ describe('hive inspection input', () => {
     expect(focus?.y).toBeGreaterThan(0);
     expect(focus?.y).not.toBeCloseTo(roof.position.y, 3);
     expect(focus?.y).toBeCloseTo(removableComponentCentre('roof', layout.roof, roof.position).y, 6);
+  });
+
+  it('ignores taps while interaction is disabled', () => {
+    let allowed = false;
+    const { inspection, fire } = createHarness(() => allowed);
+
+    fire('pointerdown', pointer({}));
+    fire('pointerup', pointer({}));
+    expect(inspection.isAnimating).toBe(false);
+
+    allowed = true;
+    fire('pointerdown', pointer({}));
+    fire('pointerup', pointer({}));
+    expect(inspection.isAnimating).toBe(true);
   });
 
   it('moves the roof after a primary left tap', () => {

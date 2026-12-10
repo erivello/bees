@@ -137,11 +137,20 @@ Legno con venature e usura, propoli e cera sui bordi e sui portafavi, lamiera zi
 - Lo stato della colonia (popolazione di operaie e fuchi, estensione e fase della covata, scorte di miele e polline, celle reali, glomere) è **derivato dal mese e dal meteo scelti** con una simulazione semplice.
 - Esempi: in primavera covata in espansione e presenza di fuchi; d'estate melario pieno; in inverno niente covata o quasi, api raccolte in glomere.
 - Lo stato si calcola con **funzioni pure e deterministiche**, con un seme casuale fisso per ogni combinazione di mese e meteo, così la stessa scelta produce sempre la stessa arnia *(tecnica)*.
+- **Fino alla fase 6 (11.4) la colonia è una primavera fissa** (decisione dell'utente, PRD #50): mese e meteo cambiano solo cielo e luce. Il modello stagionale di questo paragrafo arriva con la fase 6.
 
 ### 4.2 Contenuto dei favi
 - Celle esagonali su entrambe le facce, con questi contenuti: vuota, **uova**, **larve** (giovani e mature), **covata opercolata**, **covata maschile** (opercoli a cupola), **polline** (in diversi colori), **nettare**, **miele opercolato**, **celle reali**.
 - Distribuzione tipica: covata al centro dei telaini centrali, corona di polline attorno, miele nella parte alta e nei telaini laterali; covata maschile verso i bordi bassi.
 - I telaini da melario contengono miele e nettare, mai covata (la regina non passa l'escludiregina).
+
+### 4.3 Colonia di primavera della fase 2
+- Nella fase 2 la colonia del nido è **una primavera fissa**, calcolata da **funzioni pure e deterministiche** in `src/domain/` con **un unico seme** (ADR 0004). Non dipende dal mese né dal meteo scelti: aprendo lo stesso telaino con due selezioni diverse, le celle sono identiche una per una.
+- Il nido è una colonia forte in espansione, da un lato all'altro: **telaino laterale in costruzione, telaino di scorte, sei telaini di covata al centro, telaino di scorte, telaino laterale in costruzione** (numerate da sinistra guardando la porticina).
+- I sei telaini centrali mostrano covata opercolata al centro, una corona attorno e miele nella parte alta; i telaini di scorte hanno miele sopra celle vuote; i telaini laterali sono in gran parte vuoti (favo nuovo in alto, foglio cereo sotto). I melari contengono miele e nettare, **mai covata**.
+- Ogni faccia del favo ha il proprio contenuto, generato dallo stesso stato della colonia.
+- In questa prima fetta della fase 2 il contenuto delle celle distingue solo **vuota, opercolata e miele**; uova, larve, polline, covata maschile e celle reali arrivano con gli altri ticket della fase 2.
+- Il contenuto delle celle arriva dal dominio: il rendering legge lo stato e non decide mai cosa contiene una cella (ADR 0004). Le celle si disegnano con istanziazione (ADR 0005).
 
 ---
 
@@ -200,7 +209,7 @@ Prato in campagna, alberi, fiori, alcune arnie. **Una sola** è apribile; le alt
 - Il **cielo è procedurale** (nessuna foto panoramica): sole, nuvole, colore e intensità della luce e ombre seguono ora, mese e meteo.
 - Il sole è calcolato per una latitudine di **45° N** (nord Italia): altezza e direzione seguono l'ora e il mese, con luce e ombre coerenti; il colore della luce si scalda quando il sole è basso *(decisione dell'utente, 2026-12-03)*.
 - Alla **prima visita** la scena apre a **maggio, sole, 10:00**; ora, mese e meteo si ricordano nel browser tra una visita e l'altra, come il livello di qualità *(decisione dell'utente, 2026-12-03)*.
-- Nella fase 1b la scelta cambia **solo cielo e luce**. Pioggia visibile, vegetazione e fioriture arrivano nella fase 6; l'effetto su **stato della colonia** (4.1) arriva con la colonia, e l'effetto dell'ora sulle api si decide in quella fase.
+- Nella fase 1b la scelta cambia **solo cielo e luce**. Pioggia visibile, vegetazione e fioriture arrivano nella fase 6; anche l'effetto su **stato della colonia** (4.1) arriva con la fase 6, perché fino ad allora la colonia resta la **primavera fissa** (§4.3), e l'effetto dell'ora sulle api si decide in quella fase.
 
 ---
 
@@ -269,6 +278,8 @@ Ordine pensato per vedere presto l'arnia e un telaino ispezionabile. Le fasi 1�
 | 7 | Nervosismo, volo dalla porticina, fumo, audio spaziale | Api che reagiscono a come si lavora |
 | 8 | Comandi touch, rifinitura delle prestazioni su mobile | Simulatore usabile da tablet e telefono |
 
+**Fase 2** è sviluppata a fette verticali (PRD #50). La prima fetta porta il percorso completo dominio → favo istanziato → estrazione → vista ravvicinata → ritorno: la colonia di primavera fissa di §4.3, le celle esagonali 3D del telaino in mano (vuota, opercolata, miele), il sollevamento di un telaino del nido con animazione GSAP quando melario ed escludiregina sono tolti, la rotazione libera nel close-up e il ritorno al proprio posto con un pulsante. Le fette successive aggiungono gli altri contenuti delle celle, la scheda di identificazione, il telaino «Gira», il cavalletto e il resto del PRD.
+
 ---
 
 ## 12. Prestazioni e punti aperti
@@ -316,6 +327,7 @@ Decisioni dell'utente, 2026-12-03 (ADR 0010):
   - ferramenta: maniglia pieghevole (`handleWidth` 140 mm, `handleHeight` 60 mm, `handleThickness` 6 mm, `handleArmWidth` 16 mm, `handleGripHeight` 16 mm), incavo del melario (`handholdWidth` 140 mm, `handholdHeight` 50 mm, `handholdDepth` 12 mm, `handholdLinerThickness` 2 mm) e clip da nomadismo (`cornerClipWidth` 45 mm, `cornerClipHeight` 40 mm, `cornerClipThickness` 3 mm, sporgenza `cornerClipProud` 0,2 mm). Sul fondo le clip hanno gambe più corte (`bottomBoardCornerClipWidth` 15 mm) per lasciare liberi la porticina e la fessura del cassettino; le clip finiscono a filo del bordo superiore dei pezzi, così non invadono il pezzo sopra.
 - **Spazio ape e battuta dei portafavi** (3.2): decisione presa il 2026-12-02 (issue #14). I telaini sono a freddo e stanno appesi con le alette del portafavo su battute ricavate nelle pareti della cassa, con spazio ape standard sotto le traverse inferiori e sopra i portafavi. Nel melario (173 mm, telaino da 160) la divisione è decisa dall'utente il 2026-12-03: 10 mm sopra i portafavi e 3 mm sotto le traverse inferiori; lo spazio ape vero e proprio sotto la traversa è quello sopra i telaini del nido, attraverso l'escludiregina (17,2 mm, con l'escludiregina a barrette da 4,2 mm).
 - **Posizione dei componenti tolti dall'arnia** (6.3): `restClearance`, `restSpacing` e `liftHeight` in `shared/dimensions.json` e la disposizione in fila a terra sul lato sinistro (‑X), in ordine di ispezione, sono valori di partenza da confermare con l'utente.
+- **Misure del favo e della fase 2** (3.2, 4.3): sono valori di partenza da confermare con l'utente, tutti in `shared/dimensions.json`: profondità della cella (`comb.cellDepth` 12 mm), distanza dell'opercolo dall'apertura (`comb.wallThickness` 0,4 mm), spessore della nervatura mediana (`comb.midribThickness` 1 mm), margine del favo dal telaio (`comb.margin` 6 mm), altezza di sollevamento del telaino (`inspection.frameLiftHeight` 450 mm, scelta perché un telaino ruotato passi sopra il bordo del nido) e distanza della vista ravvicinata (`inspection.closeUpDistance` 650 mm). La misura delle celle da operaia (5,4 mm) è invece decisa (3.2).
 - **Marcatura della regina** (5.1): marcata di default? Con il colore dell'anno in corso?
 - **Numero di api**: popolazione per stagione e quante api per faccia di telaino, da tarare con l'utente.
 - **Cloudflare Pages**: decidere se usarlo al posto di, o insieme a, GitHub Pages.

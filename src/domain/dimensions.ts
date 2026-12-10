@@ -197,6 +197,22 @@ export interface HardwareDimensions {
   cornerClipProud: number;
 }
 
+export interface CombDimensions {
+  /** Across-the-flats size of one worker cell, the honeycomb pitch. */
+  cellSize: number;
+  /** Depth of one cell cavity from the comb midrib to its opening. */
+  cellDepth: number;
+  /**
+   * Distance the cap sits back from the cell opening. The wax walls
+   * themselves are drawn as single quads, without a modelled thickness.
+   */
+  wallThickness: number;
+  /** Thickness of the shared midrib between the two comb faces. */
+  midribThickness: number;
+  /** Gap between the comb and the frame's inner edges. */
+  margin: number;
+}
+
 export interface InspectionDimensions {
   /** Gap between the hive side and the nearest component set down beside it. */
   restClearance: number;
@@ -204,6 +220,13 @@ export interface InspectionDimensions {
   restSpacing: number;
   /** How high a component is lifted while it is moved on or off the hive. */
   liftHeight: number;
+  /**
+   * How high a brood frame's centre is lifted out of the box, enough to clear
+   * the rim by half the frame diagonal so it can turn without touching.
+   */
+  frameLiftHeight: number;
+  /** How far the close-up view stands from a frame held for inspection. */
+  closeUpDistance: number;
 }
 
 export interface HiveDimensions {
@@ -221,6 +244,7 @@ export interface HiveDimensions {
   innerCover: InnerCoverDimensions;
   roof: RoofDimensions;
   hardware: HardwareDimensions;
+  comb: CombDimensions;
   inspection: InspectionDimensions;
 }
 
@@ -412,6 +436,18 @@ function readInspection(source: Record<string, unknown>): InspectionDimensions {
     restClearance: readPositiveNumber(source, 'restClearance'),
     restSpacing: readPositiveNumber(source, 'restSpacing'),
     liftHeight: readPositiveNumber(source, 'liftHeight'),
+    frameLiftHeight: readPositiveNumber(source, 'frameLiftHeight'),
+    closeUpDistance: readPositiveNumber(source, 'closeUpDistance'),
+  };
+}
+
+function readComb(source: Record<string, unknown>): CombDimensions {
+  return {
+    cellSize: readPositiveNumber(source, 'cellSize'),
+    cellDepth: readPositiveNumber(source, 'cellDepth'),
+    wallThickness: readPositiveNumber(source, 'wallThickness'),
+    midribThickness: readPositiveNumber(source, 'midribThickness'),
+    margin: readPositiveNumber(source, 'margin'),
   };
 }
 
@@ -440,6 +476,7 @@ export function parseDimensions(source: unknown): HiveDimensions {
     innerCover: readInnerCover(readSubObject(record, 'innerCover')),
     roof: readRoof(readSubObject(record, 'roof')),
     hardware: readHardware(readSubObject(record, 'hardware')),
+    comb: readComb(readSubObject(record, 'comb')),
     inspection: readInspection(readSubObject(record, 'inspection')),
   };
 }

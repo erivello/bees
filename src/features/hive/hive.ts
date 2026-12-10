@@ -7,6 +7,7 @@ import {
   BOTTOM_BOARD_MODEL_FILE,
   BOTTOM_BOARD_NODES,
   BROOD_FRAME_MODEL_FILE,
+  BROOD_FRAME_NAME_PREFIX,
   BROOD_FRAME_NODES,
   ENTRANCE_REDUCER_MODEL_FILE,
   ENTRANCE_REDUCER_NODES,
@@ -129,7 +130,8 @@ export async function loadHive(): Promise<LoadedHive> {
 
   layout.frames.forEach((position, index) => {
     const clone = frame.clone(true);
-    clone.name = `BroodFrame_${index + 1}`;
+    clone.name = `${BROOD_FRAME_NAME_PREFIX}${index + 1}`;
+    clone.userData.frameNumber = index + 1;
     place(clone, position);
     frames.add(clone);
   });

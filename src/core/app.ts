@@ -30,6 +30,7 @@ import type { TextureResolution } from '../domain/texture-sets';
 import { loadHive } from '../features/hive/hive';
 import { createHiveInspection, type HiveInspection } from '../features/hive/inspection';
 import { createSlidingTray, type SlidingTray } from '../features/hive/sliding-tray';
+import { createFrameInspection, type FrameInspection } from '../features/frame/frame-inspection';
 import type { Benchmark } from '../features/ui/benchmark';
 import type { DebugOverlay } from '../features/ui/debug-overlay';
 import type { Overlay } from '../features/ui/overlay';
@@ -167,6 +168,7 @@ export async function createApp(
 
   let inspection: HiveInspection | null = null;
   let slidingTray: SlidingTray | null = null;
+  let frameInspection: FrameInspection | null = null;
   let hiveRoot: Group | null = null;
 
   // PBR texture sets (ADR 0009): one shared KTX2 loader, the set for the active
@@ -188,8 +190,23 @@ export async function createApp(
       console.error('[bees] Could not load the PBR textures.', error);
     }
     scene.add(hive.root);
-    inspection = createHiveInspection(hive, camera, renderer.domElement);
-    slidingTray = createSlidingTray(hive.root, camera, renderer.domElement);
+    const frameBusy = (): boolean =>
+      frameInspection?.isHeld === true || frameInspection?.isAnimating === true;
+    inspection = createHiveInspection(hive, camera, renderer.domElement, {
+      canInteract: () => !frameBusy(),
+    });
+    slidingTray = createSlidingTray(hive.root, camera, renderer.domElement, {
+      canInteract: () => !frameBusy(),
+    });
+    frameInspection = createFrameInspection({
+      hive,
+      camera,
+      controls,
+      domElement: renderer.domElement,
+      overlay,
+      canLift: () => (inspection?.isFullyOpen ?? false) && !(inspection?.isAnimating ?? false),
+      requestRender,
+    });
     loaded = true;
   } catch (error) {
     console.error(error);
@@ -247,7 +264,10 @@ export async function createApp(
     const now = performance.now();
     const benchmarkRunning = benchmark?.isRunning ?? false;
     const animating =
-      (inspection?.isAnimating ?? false) || (slidingTray?.isAnimating ?? false) || benchmarkRunning;
+      (inspection?.isAnimating ?? false) ||
+      (slidingTray?.isAnimating ?? false) ||
+      (frameInspection?.isAnimating ?? false) ||
+      benchmarkRunning;
 
     // Draw the tween's final pose and let a temporal effect settle after it.
     if (wasAnimating && !animating) {
@@ -261,10 +281,13 @@ export async function createApp(
     }
 
     // Advancing the controls only while drawing keeps their damping tail
-    // running frame by frame, and stops the clock once it settles.
-    damping = controls.update();
-    // The focus follows the lifted component as it moves, so read it each frame.
-    effects.setFocusPoint(inspection?.focusPoint ?? null);
+    // running frame by frame, and stops the clock once it settles. While a
+    // frame is held the inspection drives the camera itself, so leave the
+    // controls alone: their minDistance would clamp the close-up.
+    damping = frameInspection?.isHeld === true ? false : controls.update();
+    // The focus follows the frame in hand, or else the lifted component as it
+    // moves, so read it each frame.
+    effects.setFocusPoint(frameInspection?.focusPoint ?? inspection?.focusPoint ?? null);
     // The benchmark drives the camera and the hive before the draw, then reads
     // the frame's draw calls and timing after it.
     benchmark?.beforeFrame(now);

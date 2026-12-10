@@ -137,9 +137,18 @@
     "cornerClipThickness": 3,
     "cornerClipProud": 0.2
   },
+  "comb": {
+    "cellSize": 5.4,
+    "cellDepth": 12,
+    "wallThickness": 0.4,
+    "midribThickness": 1,
+    "margin": 6
+  },
   "inspection": {
     "restClearance": 150,
     "restSpacing": 80,
-    "liftHeight": 300
+    "liftHeight": 300,
+    "frameLiftHeight": 450,
+    "closeUpDistance": 650
   }
 }

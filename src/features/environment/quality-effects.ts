@@ -2,6 +2,7 @@ import { Vector3, type PerspectiveCamera, type Scene } from 'three';
 import { RenderPipeline, type Node, type WebGPURenderer } from 'three/webgpu';
 import {
   builtinAOContext,
+  float,
   mix,
   mrt,
   normalView,
@@ -9,6 +10,7 @@ import {
   pass,
   renderOutput,
   screenUV,
+  step,
   uniform,
   vec4,
   velocity,
@@ -31,6 +33,12 @@ const DOF_BOKEH_SCALE = 2.5;
 const BLOOM_STRENGTH = 0.2;
 const BLOOM_RADIUS = 0.3;
 const BLOOM_THRESHOLD = 1;
+/**
+ * Normalised depth of the procedurally drawn sky: it sits past the far plane,
+ * so anything at or beyond this is background and must not feed the bloom
+ * (see `buildHigh`).
+ */
+const SKY_DEPTH = 0.9999;
 
 /** Anything a rebuilt effect chain must free before the next tier replaces it. */
 interface DisposableNode {
@@ -153,7 +161,19 @@ export function createQualityEffects(
       focused as unknown as Node<'vec4'>,
       dofAmount,
     ) as unknown as Node<'vec4'>;
-    const bloomPass = bloom(withFocus, BLOOM_STRENGTH, BLOOM_RADIUS, BLOOM_THRESHOLD);
+
+    // The procedural sky is far brighter than the bloom threshold. Without a
+    // mask its blue glow bleeds over anything silhouetted against it (the held
+    // comb goes blue at High). Feed the bloom only the pixels on real geometry,
+    // dropping the far-plane sky from the high pass with the scene depth.
+    const skyDistance = prePassDepth.sample(screenUV).r;
+    const foreground = float(1).sub(step(SKY_DEPTH, skyDistance));
+    const bloomPass = bloom(
+      withFocus.mul(foreground),
+      BLOOM_STRENGTH,
+      BLOOM_RADIUS,
+      BLOOM_THRESHOLD,
+    );
 
     pipeline.outputColorTransform = true;
     pipeline.outputNode = withFocus.add(bloomPass);
