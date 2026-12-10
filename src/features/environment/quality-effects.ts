@@ -1,7 +1,7 @@
-import { Vector3, type PerspectiveCamera, type Scene } from 'three';
+import { Vector3, type Material, type PerspectiveCamera, type Scene } from 'three';
 import { RenderPipeline, type Node, type WebGPURenderer } from 'three/webgpu';
 import {
-  builtinAOContext,
+  context,
   float,
   mix,
   mrt,
@@ -22,6 +22,7 @@ import { fxaa } from 'three/addons/tsl/display/FXAANode.js';
 import { traa } from 'three/addons/tsl/display/TRAANode.js';
 import { focusDistanceAlongView } from '../../domain/focus';
 import { hasPostProcessing, qualitySettings, type QualityTier } from '../../domain/quality';
+import { skipsScreenSpaceAO } from './screen-space-ao';
 
 /** Frames the temporal antialiaser may accumulate after a change (ADR 0010). */
 const TRAA_SETTLE_FRAMES = 8;
@@ -145,7 +146,17 @@ export function createQualityEffects(
     aoPass.useTemporalFiltering = true;
 
     const scenePass = pass(scene, camera, { samples: 0 });
-    scenePass.contextNode = builtinAOContext(aoPass.getTextureNode().sample(screenUV).r);
+    // Like three's `builtinAOContext`, but materials marked with
+    // `skipScreenSpaceAO` (the comb) keep their indirect light.
+    const aoValue = aoPass.getTextureNode().sample(screenUV).r;
+    scenePass.contextNode = context({
+      getAO: (inputNode: Node<'float'> | null, { material }: { material: Material }) => {
+        if (skipsScreenSpaceAO(material)) {
+          return inputNode;
+        }
+        return inputNode !== null ? inputNode.mul(aoValue) : aoValue;
+      },
+    });
 
     const temporalPass = traa(scenePass, prePassDepth, prePassVelocity, camera);
     const focused = dof(
