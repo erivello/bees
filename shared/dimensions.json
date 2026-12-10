@@ -143,7 +143,12 @@
     "cellDepth": 12,
     "wallThickness": 0.4,
     "midribThickness": 1,
-    "margin": 6
+    "margin": 6,
+    "cappingHeight": 1.5,
+    "droneCappingHeight": 3.2,
+    "queenCupWidth": 8,
+    "queenCupDepth": 9,
+    "foundationExtent": 0.6
   },
   "inspection": {
     "restClearance": 150,

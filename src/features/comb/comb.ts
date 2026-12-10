@@ -30,7 +30,8 @@ const WAX_ROUGHNESS = 0.9;
 
 /**
  * The colour of every content, baked into the cell geometry as vertex colours.
- * Capped brood and honey also use theirs for the cap near the opening.
+ * Capped brood and honey use theirs for the cap, drone brood for its dome and
+ * queen cups for the cup standing proud of the comb face.
  */
 const CONTENT_COLOURS: Record<CellContent, Rgb> = {
   empty: WALL_COLOUR,
@@ -38,11 +39,14 @@ const CONTENT_COLOURS: Record<CellContent, Rgb> = {
   youngLarva: [0.98, 0.95, 0.84],
   matureLarva: [0.95, 0.9, 0.72],
   cappedBrood: [0.55, 0.37, 0.21],
+  droneBrood: [0.5, 0.34, 0.2],
+  queenCup: [0.76, 0.58, 0.32],
   pollenAmber: [0.82, 0.6, 0.15],
   pollenOlive: [0.6, 0.55, 0.2],
   pollenRust: [0.64, 0.32, 0.12],
   nectar: [0.83, 0.56, 0.12],
   honey: [0.86, 0.58, 0.16],
+  undrawnFoundation: [0.9, 0.82, 0.63],
 };
 
 /** How glossy each content is; nectar catches the light like a liquid. */
@@ -52,11 +56,14 @@ const CONTENT_ROUGHNESS: Record<CellContent, number> = {
   youngLarva: 0.6,
   matureLarva: 0.65,
   cappedBrood: 0.85,
+  droneBrood: 0.8,
+  queenCup: 0.75,
   pollenAmber: 0.95,
   pollenOlive: 0.95,
   pollenRust: 0.95,
   nectar: 0.25,
   honey: 0.5,
+  undrawnFoundation: 0.72,
 };
 
 /** A built comb face, ready to hang on a frame, plus its GPU resources. */
@@ -264,32 +271,263 @@ function pushLarva(
   }
 }
 
+/** A raised, flat capping over a worker brood or honey cell. */
+function pushFlatCap(
+  positions: number[],
+  normals: number[],
+  colors: number[],
+  ring: readonly Vector3[],
+  baseX: number,
+  height: number,
+  colour: Rgb,
+): void {
+  const topX = baseX + height;
+  const capNormal = new Vector3(1, 0, 0);
+
+  for (let corner = 0; corner < 6; corner += 1) {
+    const a = ring[corner];
+    const b = ring[(corner + 1) % 6];
+    if (!a || !b) continue;
+    const midpointY = (a.y + b.y) / 2;
+    const midpointZ = (a.z + b.z) / 2;
+    const length = Math.hypot(midpointY, midpointZ) || 1;
+    const normal = new Vector3(0, midpointY / length, midpointZ / length);
+
+    const aBase = new Vector3(baseX, a.y, a.z);
+    const bBase = new Vector3(baseX, b.y, b.z);
+    const aTop = new Vector3(topX, a.y, a.z);
+    const bTop = new Vector3(topX, b.y, b.z);
+    pushTriangle(positions, normals, colors, aBase, bBase, bTop, normal, colour);
+    pushTriangle(positions, normals, colors, aBase, bTop, aTop, normal, colour);
+  }
+
+  const centre = new Vector3(topX, 0, 0);
+  for (let corner = 0; corner < 6; corner += 1) {
+    const a = ring[corner];
+    const b = ring[(corner + 1) % 6];
+    if (!a || !b) continue;
+    pushTriangle(
+      positions,
+      normals,
+      colors,
+      centre,
+      new Vector3(topX, a.y, a.z),
+      new Vector3(topX, b.y, b.z),
+      capNormal,
+      colour,
+    );
+  }
+}
+
+/** A rounded, domed capping over a drone brood cell. */
+function pushDomedCap(
+  positions: number[],
+  normals: number[],
+  colors: number[],
+  ring: readonly Vector3[],
+  baseX: number,
+  height: number,
+  colour: Rgb,
+): void {
+  const levels = 3;
+  let previous = ring.map((corner) => ({ point: new Vector3(baseX, corner.y, corner.z), t: 0 }));
+
+  for (let level = 1; level < levels; level += 1) {
+    const t = level / levels;
+    const angle = (t * Math.PI) / 2;
+    const x = baseX + height * Math.sin(angle);
+    const scale = Math.cos(angle);
+    const next = ring.map((corner) => ({
+      point: new Vector3(x, corner.y * scale, corner.z * scale),
+      t,
+    }));
+
+    for (let corner = 0; corner < 6; corner += 1) {
+      const a = previous[corner];
+      const b = previous[(corner + 1) % 6];
+      const c = next[corner];
+      const d = next[(corner + 1) % 6];
+      if (!a || !b || !c || !d) continue;
+      const aNormal = capNormalAt(a.point, a.t);
+      const bNormal = capNormalAt(b.point, b.t);
+      const cNormal = capNormalAt(c.point, c.t);
+      const dNormal = capNormalAt(d.point, d.t);
+      pushShadedTriangle(
+        positions,
+        normals,
+        colors,
+        a.point,
+        aNormal,
+        b.point,
+        bNormal,
+        d.point,
+        dNormal,
+        colour,
+      );
+      pushShadedTriangle(
+        positions,
+        normals,
+        colors,
+        a.point,
+        aNormal,
+        d.point,
+        dNormal,
+        c.point,
+        cNormal,
+        colour,
+      );
+    }
+
+    previous = next;
+  }
+
+  const apex = new Vector3(baseX + height, 0, 0);
+  const apexNormal = new Vector3(1, 0, 0);
+  for (let corner = 0; corner < 6; corner += 1) {
+    const a = previous[corner];
+    const b = previous[(corner + 1) % 6];
+    if (!a || !b) continue;
+    pushShadedTriangle(
+      positions,
+      normals,
+      colors,
+      a.point,
+      capNormalAt(a.point, a.t),
+      b.point,
+      capNormalAt(b.point, b.t),
+      apex,
+      apexNormal,
+      colour,
+    );
+  }
+}
+
+/** The smooth normal of a domed cap at a ring corner, blending to the apex. */
+function capNormalAt(point: Vector3, t: number): Vector3 {
+  const radial = new Vector3(0, point.y, point.z);
+  if (radial.lengthSq() === 0) {
+    return new Vector3(1, 0, 0);
+  }
+  radial.normalize();
+  return radial
+    .multiplyScalar(1 - t)
+    .add(new Vector3(1, 0, 0).multiplyScalar(t))
+    .normalize();
+}
+
+/**
+ * An empty queen cup: the cell walls continue into a wax cup that stands proud
+ * of the comb face and tilts down over the lower edge (R2.c).
+ */
+function pushQueenCup(
+  positions: number[],
+  normals: number[],
+  colors: number[],
+  ring: readonly Vector3[],
+  baseX: number,
+  cellSize: number,
+  width: number,
+  depth: number,
+  colour: Rgb,
+): void {
+  // The cup starts at the cell opening and flares out to the queen-cup width.
+  const widthScale = Math.max(1, width / cellSize);
+  const hang = width * 0.3;
+  const levels = 4;
+  let previous = ring.map((corner) => new Vector3(baseX, corner.y, corner.z));
+
+  for (let level = 1; level <= levels; level += 1) {
+    const u = level / levels;
+    const x = baseX + depth * u;
+    const scale = 1 + (widthScale - 1) * Math.sin((Math.PI / 2) * u);
+    const drop = -hang * u;
+    const next = ring.map((corner) => new Vector3(x, corner.y * scale + drop, corner.z * scale));
+
+    for (let corner = 0; corner < 6; corner += 1) {
+      const a = previous[corner];
+      const b = previous[(corner + 1) % 6];
+      const c = next[corner];
+      const d = next[(corner + 1) % 6];
+      if (!a || !b || !c || !d) continue;
+      const midpointY = (a.y + b.y + c.y + d.y) / 4;
+      const midpointZ = (a.z + b.z + c.z + d.z) / 4;
+      const length = Math.hypot(midpointY, midpointZ) || 1;
+      const normal = new Vector3(0, midpointY / length, midpointZ / length);
+      pushTriangle(positions, normals, colors, a, b, d, normal, colour);
+      pushTriangle(positions, normals, colors, a, d, c, normal, colour);
+    }
+
+    previous = next;
+  }
+}
+
+/** A smooth, flat sheet of undrawn foundation at the comb midrib. */
+function pushFoundation(
+  positions: number[],
+  normals: number[],
+  colors: number[],
+  cellSize: number,
+  colour: Rgb,
+): void {
+  const radius = cellSize / Math.sqrt(3);
+  const normal = new Vector3(1, 0, 0);
+  const centre = new Vector3(0, 0, 0);
+  const ring: Vector3[] = [];
+  for (let corner = 0; corner < 6; corner += 1) {
+    const angle = Math.PI / 6 + (corner * Math.PI) / 3;
+    ring.push(new Vector3(0, radius * Math.sin(angle), radius * Math.cos(angle)));
+  }
+  for (let corner = 0; corner < 6; corner += 1) {
+    const a = ring[corner];
+    const b = ring[(corner + 1) % 6];
+    if (!a || !b) continue;
+    pushTriangle(positions, normals, colors, centre, a, b, normal, colour);
+  }
+}
+
+/** The measures a single cell cavity is built from, all in metres. */
+interface CellShape {
+  cellSize: number;
+  droneCellSize: number;
+  cellDepth: number;
+  wallThickness: number;
+  cappingHeight: number;
+  droneCappingHeight: number;
+  queenCupWidth: number;
+  queenCupDepth: number;
+}
+
 /**
  * Builds one hexagonal cell cavity as a real 3D shape: six wax walls running
  * from the comb midrib to the opening, a floor at the bottom of the cell and,
- * for capped brood and honey, a cap near the opening. Open cells carry their
- * contents near the floor: an egg, a young or mature larva, pollen or nectar.
- * The cell opens towards +X in the frame's local space (the comb plane is Y/Z,
- * the faces look along ±X). Vertex colours darken the floor so the depth reads
- * at a grazing angle.
+ * for capped brood and honey, a raised flat cap near the opening, while drone
+ * brood gets a rounded, domed cap. Open cells carry their contents near the
+ * floor: an egg, a young or mature larva, pollen or nectar. Empty queen cups
+ * are small round cups and undrawn foundation is a smooth flat sheet. The cell
+ * opens towards +X in the frame's local space (the comb plane is Y/Z, the faces
+ * look along ±X). Vertex colours darken the floor so the depth reads at a
+ * grazing angle.
  */
-function buildCellGeometry(
-  content: CellContent,
-  cellSize: number,
-  cellDepth: number,
-  wallThickness: number,
-): BufferGeometry {
+function buildCellGeometry(content: CellContent, shape: CellShape): BufferGeometry {
   const positions: number[] = [];
   const normals: number[] = [];
   const colors: number[] = [];
+
+  const cellSize = content === 'droneBrood' ? shape.droneCellSize : shape.cellSize;
   const radius = cellSize / Math.sqrt(3);
   const back = 0;
-  const front = cellDepth;
+  const front = shape.cellDepth;
 
   const ring: Vector3[] = [];
   for (let corner = 0; corner < 6; corner += 1) {
     const angle = Math.PI / 6 + (corner * Math.PI) / 3;
     ring.push(new Vector3(0, radius * Math.sin(angle), radius * Math.cos(angle)));
+  }
+
+  // Undrawn foundation is a smooth sheet, not a cavity (R2.b).
+  if (content === 'undrawnFoundation') {
+    pushFoundation(positions, normals, colors, cellSize, CONTENT_COLOURS.undrawnFoundation);
+    return finishGeometry(positions, normals, colors);
   }
 
   // Six wax walls, each a quad from the back ring to the front ring.
@@ -330,27 +568,45 @@ function buildCellGeometry(
     );
   }
 
-  // Capped brood and capped honey close the cell near the opening.
-  const capColour =
-    content === 'cappedBrood' || content === 'honey' ? CONTENT_COLOURS[content] : null;
-  if (capColour) {
-    const capX = Math.max(back, front - wallThickness);
-    const capCentre = new Vector3(capX, 0, 0);
-    for (let corner = 0; corner < 6; corner += 1) {
-      const a = ring[corner];
-      const b = ring[(corner + 1) % 6];
-      if (!a || !b) continue;
-      pushTriangle(
-        positions,
-        normals,
-        colors,
-        capCentre,
-        new Vector3(capX, a.y, a.z),
-        new Vector3(capX, b.y, b.z),
-        floorNormal,
-        capColour,
-      );
-    }
+  // An empty queen cup continues the cell into a cup that stands proud of the
+  // comb face and tilts down over the lower edge (R2.c).
+  if (content === 'queenCup') {
+    pushQueenCup(
+      positions,
+      normals,
+      colors,
+      ring,
+      front,
+      cellSize,
+      shape.queenCupWidth,
+      shape.queenCupDepth,
+      CONTENT_COLOURS.queenCup,
+    );
+  }
+
+  // Capped worker brood and honey close the cell with a raised flat cap,
+  // drone brood with a rounded dome (R5.a).
+  const capBaseX = Math.max(back, front - shape.wallThickness);
+  if (content === 'cappedBrood' || content === 'honey') {
+    pushFlatCap(
+      positions,
+      normals,
+      colors,
+      ring,
+      capBaseX,
+      shape.cappingHeight,
+      CONTENT_COLOURS[content],
+    );
+  } else if (content === 'droneBrood') {
+    pushDomedCap(
+      positions,
+      normals,
+      colors,
+      ring,
+      capBaseX,
+      shape.droneCappingHeight,
+      CONTENT_COLOURS.droneBrood,
+    );
   }
 
   // Open cells show what they hold, lying on the floor in the bottom of the
@@ -404,7 +660,7 @@ function buildCellGeometry(
         radius,
         0.92,
         back,
-        cellDepth * 0.36,
+        shape.cellDepth * 0.36,
         CONTENT_COLOURS[content],
       );
       break;
@@ -416,7 +672,7 @@ function buildCellGeometry(
         radius,
         0.9,
         back,
-        cellDepth * 0.22,
+        shape.cellDepth * 0.22,
         CONTENT_COLOURS.nectar,
       );
       break;
@@ -424,6 +680,10 @@ function buildCellGeometry(
       break;
   }
 
+  return finishGeometry(positions, normals, colors);
+}
+
+function finishGeometry(positions: number[], normals: number[], colors: number[]): BufferGeometry {
   const geometry = new BufferGeometry();
   geometry.setAttribute('position', new Float32BufferAttribute(positions, 3));
   geometry.setAttribute('normal', new Float32BufferAttribute(normals, 3));
@@ -439,21 +699,17 @@ interface FaceResources {
   readonly materials: Map<CellContent, MeshStandardNodeMaterial>;
 }
 
-function createFaceResources(
-  cellSize: number,
-  cellDepth: number,
-  wallThickness: number,
-): FaceResources {
+function createFaceResources(shape: CellShape): FaceResources {
   const geometries = new Map<CellContent, BufferGeometry>();
   const materials = new Map<CellContent, MeshStandardNodeMaterial>();
 
   for (const content of CELL_CONTENTS) {
-    geometries.set(content, buildCellGeometry(content, cellSize, cellDepth, wallThickness));
+    geometries.set(content, buildCellGeometry(content, shape));
     const material = new MeshStandardNodeMaterial();
     // The colours live in the geometry's vertex colours, so one white material
     // can tint an entire kind of content by roughness alone.
     material.color = new Color(0xffffff);
-    material.roughness = CONTENT_ROUGHNESS[content] ?? WAX_ROUGHNESS;
+    material.roughness = CONTENT_ROUGHNESS[content];
     material.metalness = 0;
     material.side = DoubleSide;
     material.vertexColors = true;
@@ -537,22 +793,29 @@ function createFace(
  * space, ready to be hung under the top bar.
  */
 export function createComb(frameNumber: number): CombMesh {
-  const { cellDepth, wallThickness } = dimensions.comb;
-  const cellSizeMetres = millimetresToMetres(combCellSize('worker'));
-  const cellDepthMetres = millimetresToMetres(cellDepth);
-  const wallThicknessMetres = millimetresToMetres(wallThickness);
+  const combDimensions = dimensions.comb;
+  const shape: CellShape = {
+    cellSize: millimetresToMetres(combCellSize('worker')),
+    droneCellSize: millimetresToMetres(combCellSize('drone')),
+    cellDepth: millimetresToMetres(combDimensions.cellDepth),
+    wallThickness: millimetresToMetres(combDimensions.wallThickness),
+    cappingHeight: millimetresToMetres(combDimensions.cappingHeight),
+    droneCappingHeight: millimetresToMetres(combDimensions.droneCappingHeight),
+    queenCupWidth: millimetresToMetres(combDimensions.queenCupWidth),
+    queenCupDepth: millimetresToMetres(combDimensions.queenCupDepth),
+  };
   const midribOffset = millimetresToMetres(MIDRIB_OFFSET_MM);
 
-  const resources = createFaceResources(cellSizeMetres, cellDepthMetres, wallThicknessMetres);
+  const resources = createFaceResources(shape);
   const front = broodComb(frameNumber, 'front');
   const back = broodComb(frameNumber, 'back');
 
   const group = new Group();
   group.name = 'Comb';
 
-  const frontFace = createFace('front', front, resources, cellSizeMetres);
+  const frontFace = createFace('front', front, resources, shape.cellSize);
   frontFace.position.x = midribOffset;
-  const backFace = createFace('back', back, resources, cellSizeMetres);
+  const backFace = createFace('back', back, resources, shape.cellSize);
   backFace.position.x = -midribOffset;
 
   group.add(frontFace, backFace);

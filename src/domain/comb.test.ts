@@ -36,6 +36,16 @@ function columnsOf(comb: Comb, matches: (content: CellContent) => boolean): numb
   return columns;
 }
 
+function cellPositions(comb: Comb, wanted: CellContent): { column: number; row: number }[] {
+  const positions: { column: number; row: number }[] = [];
+  comb.cells.forEach((content, index) => {
+    if (content === wanted) {
+      positions.push({ column: index % comb.columns, row: Math.floor(index / comb.columns) });
+    }
+  });
+  return positions;
+}
+
 describe('fixed spring colony', () => {
   it('lays out the brood box side to side as R2 describes', () => {
     const { roles } = springColony();
@@ -131,6 +141,8 @@ describe('deterministic comb contents', () => {
           'youngLarva',
           'matureLarva',
           'cappedBrood',
+          'droneBrood',
+          'queenCup',
           'nectar',
           'honey',
           'empty',
@@ -178,7 +190,14 @@ describe('deterministic comb contents', () => {
   it('never puts brood in a stores frame', () => {
     for (const face of ['front', 'back'] as const) {
       const comb = broodComb(2, face);
-      for (const content of ['egg', 'youngLarva', 'matureLarva', 'cappedBrood'] as const) {
+      for (const content of [
+        'egg',
+        'youngLarva',
+        'matureLarva',
+        'cappedBrood',
+        'droneBrood',
+        'queenCup',
+      ] as const) {
         expect(comb.cells).not.toContain(content);
       }
       expect(comb.cells).toContain('honey');
@@ -186,25 +205,101 @@ describe('deterministic comb contents', () => {
     }
   });
 
-  it('leaves the side frames being drawn empty', () => {
+  it('leaves the outer frames partly drawn, comb above foundation below (R2.b)', () => {
     for (const face of ['front', 'back'] as const) {
       for (const frameNumber of [1, 10]) {
         const comb = broodComb(frameNumber, face);
-        expect(new Set(comb.cells)).toEqual(new Set(['empty']));
+        const { rows, columns } = comb;
+        const contents = new Set(comb.cells);
+
+        expect(contents).toEqual(new Set(['empty', 'undrawnFoundation']));
+
+        // New comb in the upper part, smooth undrawn foundation below.
+        for (let column = 0; column < columns; column += 1) {
+          expect(cellAt(comb, column, 0), `frame ${frameNumber} ${face} top`).toBe('empty');
+          expect(cellAt(comb, column, rows - 1), `frame ${frameNumber} ${face} bottom`).toBe(
+            'undrawnFoundation',
+          );
+        }
       }
     }
   });
 
   it('draws every content of the spring colony', () => {
     const contents = new Set<CellContent>();
-    for (const frameNumber of BROOD_FRAMES) {
-      for (const content of broodComb(frameNumber, 'front').cells) {
-        contents.add(content);
+    for (let frameNumber = 1; frameNumber <= dimensions.broodBox.frameCount; frameNumber += 1) {
+      for (const face of ['front', 'back'] as const) {
+        for (const content of broodComb(frameNumber, face).cells) {
+          contents.add(content);
+        }
       }
     }
 
     for (const content of CELL_CONTENTS) {
       expect(contents).toContain(content);
+    }
+  });
+
+  it('puts drone brood with domed cappings towards the lower edges (R2.a)', () => {
+    for (const frameNumber of BROOD_FRAMES) {
+      for (const face of ['front', 'back'] as const) {
+        const comb = broodComb(frameNumber, face);
+        const drone = cellPositions(comb, 'droneBrood');
+
+        expect(drone.length, `frame ${frameNumber} ${face} drone brood`).toBeGreaterThan(0);
+        for (const { column, row } of drone) {
+          // Below the middle, away from the centre, never in the upper part.
+          expect(row, `frame ${frameNumber} ${face} drone row`).toBeGreaterThan(comb.rows * 0.55);
+          const horizontal = ((column + 0.5) / comb.columns) * 2 - 1;
+          expect(Math.abs(horizontal), `frame ${frameNumber} ${face} drone edge`).toBeGreaterThan(
+            0.4,
+          );
+        }
+
+        // At least some of it hugs the bottom edge.
+        expect(
+          drone.some(({ row }) => row > comb.rows * 0.8),
+          `frame ${frameNumber} ${face} drone near the bottom`,
+        ).toBe(true);
+      }
+    }
+  });
+
+  it('hangs a few empty queen cups on the lower edge of the brood combs (R2.c)', () => {
+    for (const frameNumber of BROOD_FRAMES) {
+      for (const face of ['front', 'back'] as const) {
+        const comb = broodComb(frameNumber, face);
+        const cups = cellPositions(comb, 'queenCup');
+
+        expect(cups.length, `frame ${frameNumber} ${face} queen cups`).toBeGreaterThan(0);
+        for (const { row } of cups) {
+          expect(row, `frame ${frameNumber} ${face} queen cup edge`).toBeGreaterThan(
+            comb.rows * 0.9,
+          );
+        }
+      }
+    }
+  });
+
+  it('keeps queen cups and drone brood off stores and side frames', () => {
+    for (const frameNumber of [1, 2, 9, 10]) {
+      for (const face of ['front', 'back'] as const) {
+        const contents = broodComb(frameNumber, face).cells;
+        expect(contents).not.toContain('queenCup');
+        expect(contents).not.toContain('droneBrood');
+      }
+    }
+  });
+
+  it('never generates comb for a super frame, so supers stay brood-free (R3.a)', () => {
+    // Super frames carry no comb in this phase (SPEC §4.3): the generator only
+    // knows the brood box, so a super frame number is rejected outright.
+    for (
+      let frameNumber = dimensions.broodBox.frameCount + 1;
+      frameNumber <= dimensions.broodBox.frameCount + dimensions.superBox.frameCount;
+      frameNumber += 1
+    ) {
+      expect(() => broodComb(frameNumber, 'front')).toThrow();
     }
   });
 

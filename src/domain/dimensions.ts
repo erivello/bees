@@ -213,6 +213,16 @@ export interface CombDimensions {
   midribThickness: number;
   /** Gap between the comb and the frame's inner edges. */
   margin: number;
+  /** Height of a flat worker or honey capping, from its base just inside the cell opening. */
+  cappingHeight: number;
+  /** Height of the dome of a drone capping, from its base just inside the cell opening. */
+  droneCappingHeight: number;
+  /** Across-the-flats width of an empty queen cup. */
+  queenCupWidth: number;
+  /** How far an empty queen cup stands out beyond the comb face. */
+  queenCupDepth: number;
+  /** Fraction of a side frame's comb height left as smooth undrawn foundation. */
+  foundationExtent: number;
 }
 
 export interface InspectionDimensions {
@@ -282,6 +292,14 @@ function readPositiveInteger(source: Record<string, unknown>, key: string): numb
   const value = readPositiveNumber(source, key);
   if (!Number.isInteger(value)) {
     throw new Error(`Invalid dimension "${key}": expected an integer.`);
+  }
+  return value;
+}
+
+function readFraction(source: Record<string, unknown>, key: string): number {
+  const value = source[key];
+  if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0 || value >= 1) {
+    throw new Error(`Invalid dimension "${key}": expected a fraction between 0 and 1.`);
   }
   return value;
 }
@@ -451,6 +469,11 @@ function readComb(source: Record<string, unknown>): CombDimensions {
     wallThickness: readPositiveNumber(source, 'wallThickness'),
     midribThickness: readPositiveNumber(source, 'midribThickness'),
     margin: readPositiveNumber(source, 'margin'),
+    cappingHeight: readPositiveNumber(source, 'cappingHeight'),
+    droneCappingHeight: readPositiveNumber(source, 'droneCappingHeight'),
+    queenCupWidth: readPositiveNumber(source, 'queenCupWidth'),
+    queenCupDepth: readPositiveNumber(source, 'queenCupDepth'),
+    foundationExtent: readFraction(source, 'foundationExtent'),
   };
 }
 
