@@ -170,9 +170,12 @@ describe('lifting each of the ten brood frames', () => {
       if (role === 'side') {
         expect(has('honey'), `side frame ${frameNumber} stays empty`).toBe(false);
         expect(has('cappedBrood')).toBe(false);
+        expect(has('undrawnFoundation'), `side frame ${frameNumber} is partly drawn`).toBe(true);
       } else if (role === 'stores') {
         expect(has('honey'), `stores frame ${frameNumber} holds honey`).toBe(true);
         expect(has('cappedBrood'), `stores frame ${frameNumber} has no brood`).toBe(false);
+        expect(has('droneBrood'), `stores frame ${frameNumber} has no drone brood`).toBe(false);
+        expect(has('queenCup'), `stores frame ${frameNumber} has no queen cups`).toBe(false);
         expect(has('egg')).toBe(false);
       } else {
         for (const content of [
@@ -180,6 +183,8 @@ describe('lifting each of the ten brood frames', () => {
           'youngLarva',
           'matureLarva',
           'cappedBrood',
+          'droneBrood',
+          'queenCup',
           'nectar',
           'honey',
         ]) {

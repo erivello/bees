@@ -3,8 +3,9 @@ import { dimensions, type HiveDimensions } from './dimensions';
 /**
  * What a single open cell shows, or how its opening is closed. Brood frames
  * carry eggs and larvae lying at the bottom of open cells, cells packed with
- * pollen in several colours, nectar, capped worker brood and capped honey.
- * Drone brood and queen cups arrive in a later phase 2 ticket.
+ * pollen in several colours, nectar, capped worker brood, capped drone brood
+ * with domed cappings, and a few empty queen cups hanging from the lower edge.
+ * Outer frames being drawn show new comb above smooth undrawn foundation.
  */
 export type CellContent =
   | 'empty'
@@ -12,15 +13,18 @@ export type CellContent =
   | 'youngLarva'
   | 'matureLarva'
   | 'cappedBrood'
+  | 'droneBrood'
+  | 'queenCup'
   | 'pollenAmber'
   | 'pollenOlive'
   | 'pollenRust'
   | 'nectar'
-  | 'honey';
+  | 'honey'
+  | 'undrawnFoundation';
 
 /**
  * Every cell content the renderer must be able to draw. The Record makes the
- * list exhaustive: adding a `CellContent` without a colour here fails to
+ * list exhaustive: adding a `CellContent` without listing it here fails to
  * compile instead of silently dropping the content.
  */
 const CELL_CONTENTS_BY_NAME: Record<CellContent, true> = {
@@ -29,11 +33,14 @@ const CELL_CONTENTS_BY_NAME: Record<CellContent, true> = {
   youngLarva: true,
   matureLarva: true,
   cappedBrood: true,
+  droneBrood: true,
+  queenCup: true,
   pollenAmber: true,
   pollenOlive: true,
   pollenRust: true,
   nectar: true,
   honey: true,
+  undrawnFoundation: true,
 };
 
 export const CELL_CONTENTS: readonly CellContent[] = Object.keys(
@@ -98,7 +105,7 @@ export function combRowSpacing(cellSize: number): number {
 /**
  * Across-the-flats size of a worker or drone cell, read from the shared
  * dimensions (SPEC §3.2, R5.b). Worker cells are about 5.4 mm and drone cells
- * about 6.4 mm; the grid uses worker cells, drone brood arrives with #53.
+ * about 6.4 mm.
  */
 export function combCellSize(
   kind: BroodCellKind,
@@ -168,9 +175,10 @@ export function combGrid(dimensionsInUse: HiveDimensions = dimensions): {
  * frames show the brood nest in the centre, with capped worker brood in the
  * middle and, moving outwards as the queen lays, mature and young larvae and
  * then the eggs, a ring of pollen in several colours around it, nectar under
- * the honey in the upper part and empty cells around the nest; the stores
- * frames hold honey above empty cells; the side frames being drawn are still
- * almost entirely empty.
+ * the honey in the upper part, empty cells around the nest, drone brood with
+ * domed cappings towards the lower edges and a few empty queen cups hanging
+ * from the bottom edge; the stores frames hold honey above empty cells; the
+ * side frames being drawn have new comb above smooth undrawn foundation.
  */
 export function broodComb(
   frameNumber: number,
@@ -179,21 +187,60 @@ export function broodComb(
 ): Comb {
   const role = springFrameRole(frameNumber, dimensionsInUse);
   const { columns, rows } = combGrid(dimensionsInUse);
+  const { foundationExtent } = dimensionsInUse.comb;
 
   const faceSeed = face === 'back' ? 0x85ebca6b : 0x27d4eb2f;
   const seed = (SPRING_COLONY_SEED ^ Math.imul(frameNumber, 0x9e3779b1) ^ faceSeed) >>> 0;
   const random = mulberry32(seed);
 
+  // Empty queen cups hang from the bottom edge of the brood combs (R2.c).
+  // Choosing their cells up front guarantees a few on every brood face, and
+  // only brood frames ever get them.
+  const queenCups = role === 'brood' ? queenCupCells(rows, columns, random) : new Set<number>();
+
+  // On a side frame the lower part is still smooth foundation and only the
+  // upper part carries new comb (R2.b).
+  const foundationTop = -1 + 2 * foundationExtent;
+
   const cells: CellContent[] = [];
   for (let row = 0; row < rows; row += 1) {
     const vertical = 1 - ((row + 0.5) / rows) * 2;
     for (let column = 0; column < columns; column += 1) {
+      const index = row * columns + column;
+      if (queenCups.has(index)) {
+        cells.push('queenCup');
+        continue;
+      }
       const horizontal = ((column + 0.5) / columns) * 2 - 1;
-      cells.push(cellContent(role, horizontal, vertical, random));
+      cells.push(cellContent(role, horizontal, vertical, foundationTop, random));
     }
   }
 
   return { columns, rows, cells };
+}
+
+/** The cells on the bottom edge of a brood comb that carry an empty queen cup. */
+function queenCupCells(rows: number, columns: number, random: () => number): Set<number> {
+  const bottomRows = Math.max(2, Math.round(rows * 0.06));
+  const firstRow = Math.max(0, rows - bottomRows);
+  const candidates: number[] = [];
+  for (let row = firstRow; row < rows; row += 1) {
+    for (let column = 0; column < columns; column += 1) {
+      candidates.push(row * columns + column);
+    }
+  }
+
+  // A seeded shuffle picks a handful of bottom-edge cells without repeating.
+  const picks = new Set<number>();
+  const wanted = Math.min(candidates.length, 3);
+  for (let pick = 0; pick < wanted; pick += 1) {
+    const at = Math.floor(random() * candidates.length);
+    const [chosen] = candidates.splice(at, 1);
+    if (chosen !== undefined) {
+      picks.add(chosen);
+    }
+  }
+  return picks;
 }
 
 /** One of the pollen colours stored around the brood nest. */
@@ -207,6 +254,7 @@ function cellContent(
   role: FrameRole,
   horizontal: number,
   vertical: number,
+  foundationTop: number,
   random: () => number,
 ): CellContent {
   // A seeded jitter roughens every boundary, so the two faces of a comb are
@@ -214,9 +262,8 @@ function cellContent(
   const jitter = random() - 0.5;
 
   if (role === 'side') {
-    // Partly drawn comb (new wax above, foundation below) arrives in a later
-    // phase 2 ticket; in this slice the side frames stay empty.
-    return 'empty';
+    // New comb above, smooth undrawn foundation below (R2.b).
+    return vertical < foundationTop + jitter * 0.08 ? 'undrawnFoundation' : 'empty';
   }
 
   if (role === 'stores') {
@@ -233,6 +280,15 @@ function cellContent(
   }
   if (vertical > 0.58 + jitter * 0.08) {
     return 'nectar';
+  }
+
+  // Drone brood with domed cappings fills the lower outer edges (R2.a).
+  if (
+    vertical < -0.3 &&
+    Math.abs(horizontal) > 0.45 &&
+    -vertical + (Math.abs(horizontal) - 0.45) * 0.8 + jitter * 0.12 > 0.62
+  ) {
+    return 'droneBrood';
   }
 
   const nestX = horizontal / 0.66;

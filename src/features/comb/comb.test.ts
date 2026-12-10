@@ -60,19 +60,43 @@ describe('instanced comb rendering', () => {
     comb.dispose();
   });
 
+  it('raises flat cappings over worker brood and domes drone cappings (R5.a)', () => {
+    const comb = createComb(5);
+    const capped = comb.group.getObjectByName('Comb_cappedBrood_front') as
+      InstancedMesh | undefined;
+    const drone = comb.group.getObjectByName('Comb_droneBrood_front') as InstancedMesh | undefined;
+
+    expect(capped).toBeDefined();
+    expect(drone).toBeDefined();
+    // A drone capping rises further from the opening than a flat worker cap.
+    expect(maxAlongX(drone)).toBeGreaterThan(maxAlongX(capped));
+
+    comb.dispose();
+  });
+
   it('lays out side / stores / six brood / stores / side across the ten frames', () => {
     const broodContents = [
       'egg',
       'youngLarva',
       'matureLarva',
       'cappedBrood',
+      'droneBrood',
+      'queenCup',
       'pollenAmber',
       'pollenOlive',
       'pollenRust',
       'nectar',
       'honey',
     ] as const;
-    const noBrood = ['egg', 'youngLarva', 'matureLarva', 'cappedBrood', 'nectar'] as const;
+    const noBrood = [
+      'egg',
+      'youngLarva',
+      'matureLarva',
+      'cappedBrood',
+      'droneBrood',
+      'queenCup',
+      'nectar',
+    ] as const;
 
     for (let frameNumber = 1; frameNumber <= dimensions.broodBox.frameCount; frameNumber += 1) {
       const role = springFrameRole(frameNumber);
@@ -87,6 +111,7 @@ describe('instanced comb rendering', () => {
         if (role === 'side') {
           expect(has('honey'), `side frame ${frameNumber} must stay empty`).toBe(false);
           expect(has('cappedBrood')).toBe(false);
+          expect(has('undrawnFoundation'), `side frame ${frameNumber} partly drawn`).toBe(true);
         } else if (role === 'stores') {
           expect(has('honey'), `stores frame ${frameNumber} stores honey`).toBe(true);
           for (const content of noBrood) {
@@ -103,3 +128,15 @@ describe('instanced comb rendering', () => {
     }
   });
 });
+
+function maxAlongX(mesh: InstancedMesh | undefined): number {
+  const positions = mesh?.geometry.getAttribute('position');
+  let max = Number.NEGATIVE_INFINITY;
+  if (!positions) {
+    return max;
+  }
+  for (let index = 0; index < positions.count; index += 1) {
+    max = Math.max(max, positions.getX(index));
+  }
+  return max;
+}
