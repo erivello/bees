@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { BoxGeometry, Group, Mesh, MeshBasicMaterial, PerspectiveCamera, Vector3 } from 'three';
 import type { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { advanceAnimationTime, resetAnimationTime } from '../../../tests/support/gsap-clock';
+import { springFrameRole } from '../../domain/comb';
 import { dimensions, frameBottomInBox, millimetresToMetres } from '../../domain/dimensions';
 import { BROOD_FRAME_NAME_PREFIX, BROOD_FRAME_NODES } from '../../domain/model-contract';
 import type { Overlay } from '../ui/overlay';
@@ -31,15 +32,15 @@ function pointer(overrides: Partial<PointerEvent>): PointerEvent {
   } as PointerEvent;
 }
 
-function createHarness(canLift = true): Harness {
+function createHarness(canLift = true, frameNumber = 4): Harness {
   const root = new Group();
   root.name = 'Hive';
 
   const slotY = millimetresToMetres(frameBottomInBox(dimensions.broodBox, dimensions.frameRest));
 
   const frame = new Group();
-  frame.name = `${BROOD_FRAME_NAME_PREFIX}4`;
-  frame.userData.frameNumber = 4;
+  frame.name = `${BROOD_FRAME_NAME_PREFIX}${frameNumber}`;
+  frame.userData.frameNumber = frameNumber;
   frame.position.set(0, slotY, 0);
 
   const topBar = new Mesh(new BoxGeometry(0.05, 0.05, 0.4), new MeshBasicMaterial());
@@ -147,6 +148,53 @@ const UPRIGHT_SECONDS = 0.3;
 const RETURN_SECONDS = 0.7;
 
 beforeEach(resetAnimationTime);
+
+describe('lifting each of the ten brood frames', () => {
+  for (let frameNumber = 1; frameNumber <= dimensions.broodBox.frameCount; frameNumber += 1) {
+    it(`shows the comb of frame ${frameNumber} (R2, end to end)`, () => {
+      const harness = createHarness(true, frameNumber);
+      const role = springFrameRole(frameNumber);
+
+      liftFrame(harness);
+      advanceAnimationTime(LIFT_SECONDS);
+
+      expect(harness.inspection.isHeld).toBe(true);
+      expect(harness.frame.parent?.name).toBe('HeldBroodFrame');
+
+      const comb = harness.frame.getObjectByName('Comb');
+      expect(comb, `frame ${frameNumber} shows its comb`).toBeDefined();
+      const has = (content: string): boolean =>
+        comb?.getObjectByName(`Comb_${content}_front`) !== undefined;
+
+      expect(has('empty'), `frame ${frameNumber} has cells`).toBe(true);
+      if (role === 'side') {
+        expect(has('honey'), `side frame ${frameNumber} stays empty`).toBe(false);
+        expect(has('cappedBrood')).toBe(false);
+      } else if (role === 'stores') {
+        expect(has('honey'), `stores frame ${frameNumber} holds honey`).toBe(true);
+        expect(has('cappedBrood'), `stores frame ${frameNumber} has no brood`).toBe(false);
+        expect(has('egg')).toBe(false);
+      } else {
+        for (const content of [
+          'egg',
+          'youngLarva',
+          'matureLarva',
+          'cappedBrood',
+          'nectar',
+          'honey',
+        ]) {
+          expect(has(content), `brood frame ${frameNumber} misses ${content}`).toBe(true);
+        }
+        expect(
+          has('pollenAmber') || has('pollenOlive') || has('pollenRust'),
+          `brood frame ${frameNumber} has a pollen ring`,
+        ).toBe(true);
+      }
+
+      harness.inspection.dispose();
+    });
+  }
+});
 
 describe('lifting a brood frame', () => {
   it('lifts a frame by tapping its top bar and shows the put-back button', () => {
