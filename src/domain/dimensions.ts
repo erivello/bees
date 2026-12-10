@@ -213,13 +213,13 @@ export interface CombDimensions {
   midribThickness: number;
   /** Gap between the comb and the frame's inner edges. */
   margin: number;
-  /** How far a worker or honey capping rises beyond the cell opening. */
+  /** Height of a flat worker or honey capping, from its base just inside the cell opening. */
   cappingHeight: number;
-  /** How far the dome of a drone capping rises beyond the cell opening. */
+  /** Height of the dome of a drone capping, from its base just inside the cell opening. */
   droneCappingHeight: number;
   /** Across-the-flats width of an empty queen cup. */
   queenCupWidth: number;
-  /** Depth of an empty queen cup from its opening to its rounded bottom. */
+  /** How far an empty queen cup stands out beyond the comb face. */
   queenCupDepth: number;
   /** Fraction of a side frame's comb height left as smooth undrawn foundation. */
   foundationExtent: number;
