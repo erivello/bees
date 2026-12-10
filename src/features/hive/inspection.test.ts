@@ -26,7 +26,7 @@ function pointer(overrides: Partial<PointerEvent>): PointerEvent {
   } as PointerEvent;
 }
 
-function createHarness(canInteract: () => boolean = () => true): Harness {
+function createHarness(canInteract: () => boolean = () => true, withSuperFrame = false): Harness {
   const roof = new Group();
   roof.name = 'RemovableRoof';
   roof.userData.component = 'roof';
@@ -44,6 +44,16 @@ function createHarness(canInteract: () => boolean = () => true): Harness {
   const innerCover = empty('innerCover');
   const superComponent = empty('super');
   const queenExcluder = empty('queenExcluder');
+
+  if (withSuperFrame) {
+    const frame = new Group();
+    frame.userData.frameNumber = 5;
+    frame.userData.frameKind = 'super';
+    const topBar = new Mesh(new BoxGeometry(0.4, 0.2, 0.2), new MeshBasicMaterial());
+    topBar.position.set(0, 1, 1);
+    frame.add(topBar);
+    superComponent.add(frame);
+  }
 
   const root = new Group();
   root.add(roof, innerCover, superComponent, queenExcluder);
@@ -223,5 +233,39 @@ describe('hive inspection input', () => {
 
     expect(roof.position.x).toBeCloseTo(0, 9);
     expect(inspection.isAnimating).toBe(false);
+  });
+
+  it('leaves a tap on a frame to the frame inspection instead of taking its box off (R8)', () => {
+    const { inspection, roof, fire } = createHarness(() => true, true);
+
+    fire('pointerdown', pointer({}));
+    fire('pointerup', pointer({}));
+    advanceAnimationTime(1);
+
+    // The super frame sits inside the removable super: tapping it must not rip
+    // the whole super off the hive.
+    expect(roof.position.x).toBeCloseTo(0, 9);
+    expect(inspection.isAnimating).toBe(false);
+  });
+});
+
+describe('super frame reachability (R8)', () => {
+  it('is false while the hive is closed', () => {
+    const { inspection } = createHarness();
+    expect(inspection.canExtractSuperFrames).toBe(false);
+  });
+
+  it('turns true once the inner cover is off with the super still on the hive', () => {
+    const { inspection } = createHarness();
+
+    // Roof then inner cover: the super comes off after the inner cover, so at
+    // this point it is still in place.
+    expect(inspection.removeNext()).toBe(true);
+    advanceAnimationTime(1);
+    expect(inspection.canExtractSuperFrames).toBe(false);
+
+    expect(inspection.removeNext()).toBe(true);
+    advanceAnimationTime(1);
+    expect(inspection.canExtractSuperFrames).toBe(true);
   });
 });

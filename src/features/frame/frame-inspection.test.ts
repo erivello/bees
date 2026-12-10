@@ -2,9 +2,15 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { BoxGeometry, Group, Mesh, MeshBasicMaterial, PerspectiveCamera, Vector3 } from 'three';
 import type { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { advanceAnimationTime, resetAnimationTime } from '../../../tests/support/gsap-clock';
-import { springFrameRole } from '../../domain/comb';
+import { springFrameRole, type FrameKind } from '../../domain/comb';
 import { dimensions, frameBottomInBox, millimetresToMetres } from '../../domain/dimensions';
-import { BROOD_FRAME_NAME_PREFIX, BROOD_FRAME_NODES } from '../../domain/model-contract';
+import { hiveLayout } from '../../domain/hive';
+import {
+  BROOD_FRAME_NAME_PREFIX,
+  BROOD_FRAME_NODES,
+  SUPER_FRAME_NAME_PREFIX,
+  SUPER_FRAME_NODES,
+} from '../../domain/model-contract';
 import type { Overlay } from '../ui/overlay';
 import type { LoadedHive } from '../hive/hive';
 import { createFrameInspection, type FrameInspection } from './frame-inspection';
@@ -32,19 +38,37 @@ function pointer(overrides: Partial<PointerEvent>): PointerEvent {
   } as PointerEvent;
 }
 
-function createHarness(canLift = true, frameNumber = 4): Harness {
+interface HarnessOptions {
+  canLiftBrood?: boolean;
+  canLiftSuper?: boolean;
+  kind?: FrameKind;
+  frameNumber?: number;
+}
+
+function createHarness(options: HarnessOptions = {}): Harness {
+  const {
+    canLiftBrood = true,
+    canLiftSuper = true,
+    kind = 'brood',
+    frameNumber = kind === 'super' ? 5 : 4,
+  } = options;
+
   const root = new Group();
   root.name = 'Hive';
 
-  const slotY = millimetresToMetres(frameBottomInBox(dimensions.broodBox, dimensions.frameRest));
+  const slotY =
+    kind === 'super'
+      ? (hiveLayout().superFrames[frameNumber - 1]?.y ?? 0)
+      : millimetresToMetres(frameBottomInBox(dimensions.broodBox, dimensions.frameRest));
 
   const frame = new Group();
-  frame.name = `${BROOD_FRAME_NAME_PREFIX}${frameNumber}`;
+  frame.name = `${kind === 'super' ? SUPER_FRAME_NAME_PREFIX : BROOD_FRAME_NAME_PREFIX}${frameNumber}`;
   frame.userData.frameNumber = frameNumber;
+  frame.userData.frameKind = kind;
   frame.position.set(0, slotY, 0);
 
   const topBar = new Mesh(new BoxGeometry(0.05, 0.05, 0.4), new MeshBasicMaterial());
-  topBar.name = BROOD_FRAME_NODES.topBar;
+  topBar.name = kind === 'super' ? SUPER_FRAME_NODES.topBar : BROOD_FRAME_NODES.topBar;
   topBar.position.set(0, 0.14, 0);
   frame.add(topBar);
   root.add(frame);
@@ -110,7 +134,8 @@ function createHarness(canLift = true, frameNumber = 4): Harness {
     controls,
     domElement,
     overlay,
-    canLift: () => canLift,
+    canLiftBrood: () => canLiftBrood,
+    canLiftSuper: () => canLiftSuper,
     requestRender: () => {},
   });
 
@@ -152,7 +177,7 @@ beforeEach(resetAnimationTime);
 describe('lifting each of the ten brood frames', () => {
   for (let frameNumber = 1; frameNumber <= dimensions.broodBox.frameCount; frameNumber += 1) {
     it(`shows the comb of frame ${frameNumber} (R2, end to end)`, () => {
-      const harness = createHarness(true, frameNumber);
+      const harness = createHarness({ frameNumber });
       const role = springFrameRole(frameNumber);
 
       liftFrame(harness);
@@ -233,7 +258,7 @@ describe('lifting a brood frame', () => {
   });
 
   it('does not lift a frame until the box is open', () => {
-    const harness = createHarness(false);
+    const harness = createHarness({ canLiftBrood: false });
 
     liftFrame(harness);
     advanceAnimationTime(LIFT_SECONDS);
@@ -355,5 +380,65 @@ describe('lifting a brood frame', () => {
     expect(harness.overlay.shown).toBeNull();
     expect(harness.camera.position.distanceTo(cameraStart)).toBeLessThan(1e-9);
     expect(harness.controls.target.distanceTo(targetStart)).toBeLessThan(1e-9);
+  });
+});
+
+describe('lifting a super frame', () => {
+  it('lifts a central super frame with fresh nectar and capped honey, then puts it back (R3, R8.a)', () => {
+    const harness = createHarness({ kind: 'super', frameNumber: 5 });
+    const slot = harness.frame.position.clone();
+
+    liftFrame(harness);
+    advanceAnimationTime(LIFT_SECONDS);
+
+    expect(harness.inspection.isHeld).toBe(true);
+    expect(harness.frame.parent?.name).toBe('HeldSuperFrame');
+
+    const comb = harness.frame.getObjectByName('Comb');
+    expect(comb, 'the super frame shows its comb').toBeDefined();
+    expect(comb?.getObjectByName('Comb_nectar_front')).toBeDefined();
+    expect(comb?.getObjectByName('Comb_honey_front')).toBeDefined();
+    for (const brood of [
+      'egg',
+      'youngLarva',
+      'matureLarva',
+      'cappedBrood',
+      'droneBrood',
+      'queenCup',
+    ]) {
+      expect(comb?.getObjectByName(`Comb_${brood}_front`), `super frame has no ${brood}`).toBe(
+        undefined,
+      );
+    }
+
+    harness.overlay.trigger();
+    advanceAnimationTime(UPRIGHT_SECONDS + RETURN_SECONDS);
+
+    expect(harness.inspection.isHeld).toBe(false);
+    expect(harness.frame.parent).toBe(harness.root);
+    expect(harness.frame.position.distanceTo(slot)).toBeLessThan(1e-9);
+    expect(harness.frame.getObjectByName('Comb')).toBeUndefined();
+  });
+
+  it('does not lift a super frame while the inner cover is on (R8)', () => {
+    const harness = createHarness({ kind: 'super', canLiftSuper: false });
+
+    liftFrame(harness);
+    advanceAnimationTime(LIFT_SECONDS);
+
+    expect(harness.inspection.isHeld).toBe(false);
+    expect(harness.inspection.isAnimating).toBe(false);
+  });
+});
+
+describe('extraction order between boxes', () => {
+  it('does not lift a brood frame while the super is still on the hive (R8.b)', () => {
+    const harness = createHarness({ kind: 'brood', canLiftBrood: false });
+
+    liftFrame(harness);
+    advanceAnimationTime(LIFT_SECONDS);
+
+    expect(harness.inspection.isHeld).toBe(false);
+    expect(harness.inspection.isAnimating).toBe(false);
   });
 });

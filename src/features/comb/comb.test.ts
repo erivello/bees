@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { InstancedMesh, Mesh } from 'three';
 import { CELL_CONTENTS, springFrameRole } from '../../domain/comb';
 import { dimensions, millimetresToMetres } from '../../domain/dimensions';
-import { createComb } from './comb';
+import { createComb, createSuperComb } from './comb';
 
 describe('instanced comb rendering', () => {
   it('builds both faces as instanced cells, never one mesh per cell (ADR 0005)', () => {
@@ -137,6 +137,48 @@ describe('instanced comb rendering', () => {
 
       comb.dispose();
     }
+  });
+});
+
+describe('instanced super comb rendering', () => {
+  it('draws the super comb as instanced cells with nectar and honey, never brood (R3)', () => {
+    const comb = createSuperComb(5);
+    const instanced: InstancedMesh[] = [];
+    const singles: Mesh[] = [];
+
+    comb.group.traverse((child) => {
+      if (child instanceof InstancedMesh) {
+        instanced.push(child);
+      } else if (child instanceof Mesh) {
+        singles.push(child);
+      }
+    });
+
+    expect(instanced.length).toBeGreaterThan(0);
+    expect(instanced.length).toBeLessThanOrEqual(CELL_CONTENTS.length * 2);
+    expect(singles).toHaveLength(0);
+
+    for (const face of ['front', 'back'] as const) {
+      const has = (content: string): boolean =>
+        comb.group.getObjectByName(`Comb_${content}_${face}`) !== undefined;
+
+      expect(has('empty'), `super comb ${face} has cells`).toBe(true);
+      expect(has('nectar'), `super comb ${face} has fresh nectar`).toBe(true);
+      expect(has('honey'), `super comb ${face} has capped honey`).toBe(true);
+      for (const brood of [
+        'egg',
+        'youngLarva',
+        'matureLarva',
+        'cappedBrood',
+        'droneBrood',
+        'queenCup',
+        'undrawnFoundation',
+      ]) {
+        expect(has(brood), `super comb ${face} has no ${brood}`).toBe(false);
+      }
+    }
+
+    comb.dispose();
   });
 });
 
