@@ -190,15 +190,21 @@ export async function createApp(
       console.error('[bees] Could not load the PBR textures.', error);
     }
     scene.add(hive.root);
-    inspection = createHiveInspection(hive, camera, renderer.domElement);
-    slidingTray = createSlidingTray(hive.root, camera, renderer.domElement);
+    const frameBusy = (): boolean =>
+      frameInspection?.isHeld === true || frameInspection?.isAnimating === true;
+    inspection = createHiveInspection(hive, camera, renderer.domElement, {
+      canInteract: () => !frameBusy(),
+    });
+    slidingTray = createSlidingTray(hive.root, camera, renderer.domElement, {
+      canInteract: () => !frameBusy(),
+    });
     frameInspection = createFrameInspection({
       hive,
       camera,
       controls,
       domElement: renderer.domElement,
       overlay,
-      canLift: () => inspection?.isFullyOpen ?? false,
+      canLift: () => (inspection?.isFullyOpen ?? false) && !(inspection?.isAnimating ?? false),
       requestRender,
     });
     loaded = true;
@@ -275,8 +281,10 @@ export async function createApp(
     }
 
     // Advancing the controls only while drawing keeps their damping tail
-    // running frame by frame, and stops the clock once it settles.
-    damping = controls.update();
+    // running frame by frame, and stops the clock once it settles. While a
+    // frame is held the inspection drives the camera itself, so leave the
+    // controls alone: their minDistance would clamp the close-up.
+    damping = frameInspection?.isHeld === true ? false : controls.update();
     // The focus follows the frame in hand, or else the lifted component as it
     // moves, so read it each frame.
     effects.setFocusPoint(frameInspection?.focusPoint ?? inspection?.focusPoint ?? null);

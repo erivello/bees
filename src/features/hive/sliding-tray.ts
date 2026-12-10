@@ -30,6 +30,11 @@ function isPartOf(object: Object3D, ancestor: Object3D): boolean {
   return false;
 }
 
+export interface SlidingTrayOptions {
+  /** Whether taps should be handled, e.g. false while a frame is held. */
+  canInteract?(): boolean;
+}
+
 /**
  * Pulls the tray out of the screened bottom board and pushes it back in with
  * clicks or taps. The tray is only picked when it is the nearest object under
@@ -40,6 +45,7 @@ export function createSlidingTray(
   root: Object3D,
   camera: Camera,
   domElement: HTMLElement,
+  options: SlidingTrayOptions = {},
 ): SlidingTray {
   const trayNode = root.getObjectByName(TRAY_NODES.root);
   if (!trayNode) {
@@ -90,7 +96,7 @@ export function createSlidingTray(
   }
 
   function handleTap(event: PointerEvent): void {
-    if (!pickTray(event)) {
+    if (options.canInteract?.() === false || !pickTray(event)) {
       return;
     }
     state = toggleTray(state);

@@ -306,7 +306,17 @@ describe('dimensions.json', () => {
     expect(dimensions.inspection.restClearance).toBeGreaterThan(0);
     expect(dimensions.inspection.restSpacing).toBeGreaterThan(0);
     expect(dimensions.inspection.liftHeight).toBeGreaterThan(0);
+    expect(dimensions.inspection.frameLiftHeight).toBeGreaterThan(0);
     expect(dimensions.inspection.closeUpDistance).toBeGreaterThan(0);
+  });
+
+  it('lifts a brood frame clear of the rim by half its diagonal (R8)', () => {
+    const { broodBox, frameRest, inspection } = dimensions;
+    const halfDiagonal = Math.hypot(broodBox.frameHeight, broodBox.topBarLength) / 2;
+    const frameCentreInBox = frameBottomInBox(broodBox, frameRest) + broodBox.frameHeight / 2;
+    const liftedCentre = frameCentreInBox + inspection.frameLiftHeight;
+
+    expect(liftedCentre - halfDiagonal).toBeGreaterThanOrEqual(broodBox.wallHeight);
   });
 
   it('loads the comb cell measurements from the shared file', () => {

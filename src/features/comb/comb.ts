@@ -9,7 +9,13 @@ import {
   Vector3,
 } from 'three';
 import { MeshStandardNodeMaterial } from 'three/webgpu';
-import { broodComb, type CellContent, type Comb, type FrameFace } from '../../domain/comb';
+import {
+  broodComb,
+  combRowSpacing,
+  type CellContent,
+  type Comb,
+  type FrameFace,
+} from '../../domain/comb';
 import { dimensions, millimetresToMetres } from '../../domain/dimensions';
 
 /** Face and back colours of the three cell kinds of this first slice. */
@@ -21,6 +27,7 @@ const CONTENT_COLOURS: Record<CellContent, number> = {
 
 const WALL_COLOUR: readonly number[] = [0.96, 0.9, 0.78];
 const FLOOR_COLOUR: readonly number[] = [0.34, 0.26, 0.18];
+const WAX_ROUGHNESS = 0.9;
 
 /** A built comb face, ready to hang on a frame, plus its GPU resources. */
 export interface CombMesh {
@@ -165,7 +172,7 @@ function createFaceResources(
     geometries.set(content, buildCellGeometry(content, cellSize, cellDepth, wallThickness));
     const material = new MeshStandardNodeMaterial();
     material.color = new Color(CONTENT_COLOURS[content]);
-    material.roughness = 0.9;
+    material.roughness = WAX_ROUGHNESS;
     material.metalness = 0;
     material.side = DoubleSide;
     material.vertexColors = true;
@@ -193,7 +200,7 @@ function createFace(
     buckets.set(content, []);
   }
 
-  const rowSpacing = cellSize * (Math.sqrt(3) / 2);
+  const rowSpacing = combRowSpacing(cellSize);
   for (let row = 0; row < rows; row += 1) {
     const y = ((rows - 1) / 2 - row) * rowSpacing;
     const rowOffset = (row % 2) * 0.5;
@@ -271,6 +278,14 @@ export function createComb(frameNumber: number): CombMesh {
   return {
     group,
     dispose(): void {
+      // InstancedMesh.dispose() releases the per-instance matrix buffer; the
+      // geometries and materials are shared between the two faces, so free
+      // them once afterwards.
+      group.traverse((child) => {
+        if (child instanceof InstancedMesh) {
+          child.dispose();
+        }
+      });
       for (const geometry of resources.geometries.values()) {
         geometry.dispose();
       }

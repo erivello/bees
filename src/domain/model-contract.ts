@@ -1,6 +1,8 @@
 /** Stable GLB file names and node names shared by the app and the model tests. */
 export const BROOD_BOX_MODEL_FILE = 'brood-box.glb';
 export const BROOD_FRAME_MODEL_FILE = 'brood-frame.glb';
+/** Name prefix of the numbered brood-frame instances in the assembled hive. */
+export const BROOD_FRAME_NAME_PREFIX = 'BroodFrame_';
 export const BOTTOM_BOARD_MODEL_FILE = 'bottom-board.glb';
 export const TRAY_MODEL_FILE = 'tray.glb';
 export const LANDING_BOARD_MODEL_FILE = 'landing-board.glb';

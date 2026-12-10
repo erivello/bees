@@ -148,6 +148,7 @@
     "restClearance": 150,
     "restSpacing": 80,
     "liftHeight": 300,
+    "frameLiftHeight": 450,
     "closeUpDistance": 650
   }
 }

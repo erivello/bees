@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { BoxGeometry, Group, Mesh, MeshBasicMaterial, PerspectiveCamera, Vector3 } from 'three';
 import type { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { advanceAnimationTime, resetAnimationTime } from '../../../tests/support/gsap-clock';
+import { dimensions, frameBottomInBox, millimetresToMetres } from '../../domain/dimensions';
 import { BROOD_FRAME_NODES } from '../../domain/model-contract';
 import type { Overlay } from '../ui/overlay';
 import type { LoadedHive } from '../hive/hive';
@@ -13,6 +14,8 @@ interface Harness {
   inspection: FrameInspection;
   root: Group;
   frame: Group;
+  camera: PerspectiveCamera;
+  controls: OrbitControls;
   overlay: { shown: string | null; trigger(): void };
   fire(type: 'pointerdown' | 'pointermove' | 'pointerup', event: PointerEvent): void;
 }
@@ -32,9 +35,12 @@ function createHarness(canLift = true): Harness {
   const root = new Group();
   root.name = 'Hive';
 
+  const slotY = millimetresToMetres(frameBottomInBox(dimensions.broodBox, dimensions.frameRest));
+
   const frame = new Group();
   frame.name = 'BroodFrame_4';
   frame.userData.frameNumber = 4;
+  frame.position.set(0, slotY, 0);
 
   const topBar = new Mesh(new BoxGeometry(0.05, 0.05, 0.4), new MeshBasicMaterial());
   topBar.name = BROOD_FRAME_NODES.topBar;
@@ -43,8 +49,8 @@ function createHarness(canLift = true): Harness {
   root.add(frame);
 
   const camera = new PerspectiveCamera(45, 800 / 600, 0.01, 100);
-  camera.position.set(0, 0.14, 2);
-  camera.lookAt(0, 0.14, 0);
+  camera.position.set(0, slotY + 0.14, 2);
+  camera.lookAt(0, slotY + 0.14, 0);
   camera.updateMatrixWorld(true);
   root.updateWorldMatrix(true, true);
 
@@ -72,7 +78,7 @@ function createHarness(canLift = true): Harness {
 
   const controls = {
     enabled: true,
-    target: new Vector3(0, 0.14, 0),
+    target: new Vector3(0, slotY + 0.14, 0),
     update: () => true,
   } as unknown as OrbitControls;
 
@@ -111,6 +117,8 @@ function createHarness(canLift = true): Harness {
     inspection,
     root,
     frame,
+    camera,
+    controls,
     overlay: {
       get shown(): string | null {
         return overlayState.shown;
@@ -128,6 +136,10 @@ function createHarness(canLift = true): Harness {
 function liftFrame(harness: Harness): void {
   harness.fire('pointerdown', pointer({}));
   harness.fire('pointerup', pointer({}));
+}
+
+function rotationAxis(value: { x: number; y: number; z: number }): Vector3 {
+  return new Vector3(value.x, value.y, value.z).normalize();
 }
 
 const LIFT_SECONDS = 0.8;
@@ -149,6 +161,22 @@ describe('lifting a brood frame', () => {
     expect(harness.frame.getObjectByName('Comb')).toBeDefined();
   });
 
+  it('raises the frame clear of the rim by half its diagonal (R8)', () => {
+    const harness = createHarness();
+    liftFrame(harness);
+    advanceAnimationTime(LIFT_SECONDS);
+
+    const pivot = harness.frame.parent;
+    if (!pivot) {
+      throw new Error('The frame is not held.');
+    }
+    const halfDiagonal =
+      Math.hypot(dimensions.broodBox.frameHeight, dimensions.broodBox.topBarLength) / 2;
+    const rim = millimetresToMetres(dimensions.broodBox.wallHeight);
+
+    expect(pivot.position.y - millimetresToMetres(halfDiagonal)).toBeGreaterThanOrEqual(rim);
+  });
+
   it('does not lift a frame until the box is open', () => {
     const harness = createHarness(false);
 
@@ -159,7 +187,7 @@ describe('lifting a brood frame', () => {
     expect(harness.inspection.isAnimating).toBe(false);
   });
 
-  it('rotates the held frame while dragging', () => {
+  it('tips the held frame around the camera right vector on a vertical drag (R9.a)', () => {
     const harness = createHarness();
     liftFrame(harness);
     advanceAnimationTime(LIFT_SECONDS);
@@ -171,19 +199,48 @@ describe('lifting a brood frame', () => {
     const before = pivot.quaternion.clone();
 
     harness.fire('pointerdown', pointer({ clientX: 400, clientY: 300 }));
-    harness.fire('pointermove', pointer({ clientX: 480, clientY: 360 }));
-    harness.fire('pointerup', pointer({ clientX: 480, clientY: 360 }));
+    harness.fire('pointermove', pointer({ clientX: 400, clientY: 360 }));
+    harness.fire('pointerup', pointer({ clientX: 400, clientY: 360 }));
 
     expect(pivot.quaternion.equals(before)).toBe(false);
+    // The close-up camera looks along -X, so its right vector is -Z: a vertical
+    // drag must rotate about Z, not about the old bogus X (view) axis.
+    const axis = rotationAxis(pivot.quaternion);
+    expect(Math.abs(axis.z)).toBeGreaterThan(Math.abs(axis.x));
   });
 
-  it('puts the frame back in its own slot and returns to the hive view', () => {
+  it('yaws the held frame around the world up axis on a horizontal drag', () => {
+    const harness = createHarness();
+    liftFrame(harness);
+    advanceAnimationTime(LIFT_SECONDS);
+
+    const pivot = harness.frame.parent;
+    if (!pivot) {
+      throw new Error('The frame is not held.');
+    }
+
+    harness.fire('pointerdown', pointer({ clientX: 400, clientY: 300 }));
+    harness.fire('pointermove', pointer({ clientX: 460, clientY: 300 }));
+    harness.fire('pointerup', pointer({ clientX: 460, clientY: 300 }));
+
+    const axis = rotationAxis(pivot.quaternion);
+    expect(Math.abs(axis.y)).toBeGreaterThan(Math.abs(axis.x));
+  });
+
+  it('puts the frame back in its own slot, upright, and restores the camera (R12.a)', () => {
     const harness = createHarness();
     const slot = harness.frame.position.clone();
+    const cameraStart = harness.camera.position.clone();
+    const targetStart = harness.controls.target.clone();
 
     liftFrame(harness);
     advanceAnimationTime(LIFT_SECONDS);
     expect(harness.frame.parent?.name).toBe('HeldBroodFrame');
+
+    // Turn it away from upright before putting it back.
+    harness.fire('pointerdown', pointer({ clientX: 400, clientY: 300 }));
+    harness.fire('pointermove', pointer({ clientX: 470, clientY: 360 }));
+    harness.fire('pointerup', pointer({ clientX: 470, clientY: 360 }));
 
     harness.overlay.trigger();
     advanceAnimationTime(LIFT_SECONDS);
@@ -194,7 +251,12 @@ describe('lifting a brood frame', () => {
     expect(harness.frame.position.x).toBeCloseTo(slot.x, 9);
     expect(harness.frame.position.y).toBeCloseTo(slot.y, 9);
     expect(harness.frame.position.z).toBeCloseTo(slot.z, 9);
+    expect(harness.frame.quaternion.x).toBeCloseTo(0, 9);
+    expect(harness.frame.quaternion.y).toBeCloseTo(0, 9);
+    expect(harness.frame.quaternion.z).toBeCloseTo(0, 9);
     expect(harness.frame.getObjectByName('Comb')).toBeUndefined();
     expect(harness.overlay.shown).toBeNull();
+    expect(harness.camera.position.distanceTo(cameraStart)).toBeLessThan(1e-9);
+    expect(harness.controls.target.distanceTo(targetStart)).toBeLessThan(1e-9);
   });
 });

@@ -217,6 +217,11 @@ export interface InspectionDimensions {
   restSpacing: number;
   /** How high a component is lifted while it is moved on or off the hive. */
   liftHeight: number;
+  /**
+   * How high a brood frame's centre is lifted out of the box, enough to clear
+   * the rim by half the frame diagonal so it can turn without touching.
+   */
+  frameLiftHeight: number;
   /** How far the close-up view stands from a frame held for inspection. */
   closeUpDistance: number;
 }
@@ -428,6 +433,7 @@ function readInspection(source: Record<string, unknown>): InspectionDimensions {
     restClearance: readPositiveNumber(source, 'restClearance'),
     restSpacing: readPositiveNumber(source, 'restSpacing'),
     liftHeight: readPositiveNumber(source, 'liftHeight'),
+    frameLiftHeight: readPositiveNumber(source, 'frameLiftHeight'),
     closeUpDistance: readPositiveNumber(source, 'closeUpDistance'),
   };
 }

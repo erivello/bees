@@ -42,6 +42,11 @@ export interface HiveInspection {
   dispose(): void;
 }
 
+export interface HiveInspectionOptions {
+  /** Whether taps should be handled, e.g. false while a frame is held. */
+  canInteract?(): boolean;
+}
+
 /**
  * Lets the user open and close the hive with clicks or taps, in inspection
  * order: roof, inner cover, super and queen excluder come off from the top
@@ -52,6 +57,7 @@ export function createHiveInspection(
   hive: LoadedHive,
   camera: Camera,
   domElement: HTMLElement,
+  options: HiveInspectionOptions = {},
 ): HiveInspection {
   const raycaster = new Raycaster();
   const pointer = new Vector2();
@@ -149,7 +155,7 @@ export function createHiveInspection(
   }
 
   function handleTap(event: PointerEvent): void {
-    if (motion) {
+    if (motion || options.canInteract?.() === false) {
       return;
     }
 

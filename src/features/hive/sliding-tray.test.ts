@@ -24,7 +24,7 @@ function pointer(overrides: Partial<PointerEvent>): PointerEvent {
   } as PointerEvent;
 }
 
-function createHarness(blocked = false): Harness {
+function createHarness(blocked = false, canInteract: () => boolean = () => true): Harness {
   const trayGroup = new Group();
   trayGroup.name = TRAY_NODES.root;
 
@@ -53,7 +53,7 @@ function createHarness(blocked = false): Harness {
     removeEventListener: (type: string) => listeners.delete(type),
   } as unknown as HTMLElement;
 
-  const tray = createSlidingTray(root, camera, domElement);
+  const tray = createSlidingTray(root, camera, domElement, { canInteract });
 
   return {
     tray,
@@ -161,6 +161,22 @@ describe('sliding tray input', () => {
 
     expect(trayGroup.position.z).toBeCloseTo(0, 9);
     expect(tray.isAnimating).toBe(false);
+  });
+
+  it('ignores taps while interaction is disabled', () => {
+    let allowed = false;
+    const { tray, trayGroup, fire } = createHarness(false, () => allowed);
+
+    fire('pointerdown', pointer({}));
+    fire('pointerup', pointer({}));
+    advanceAnimationTime(durationSeconds());
+    expect(trayGroup.position.z).toBeCloseTo(0, 9);
+    expect(tray.isAnimating).toBe(false);
+
+    allowed = true;
+    fire('pointerdown', pointer({}));
+    fire('pointerup', pointer({}));
+    expect(tray.isAnimating).toBe(true);
   });
 
   it('does not pick the tray through the hive above it', () => {

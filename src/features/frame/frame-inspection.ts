@@ -10,19 +10,21 @@ import {
 } from 'three';
 import type { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { t } from '../../core/i18n';
-import { createComb, type CombMesh } from '../comb/comb';
 import { dimensions, millimetresToMetres } from '../../domain/dimensions';
-import { BROOD_FRAME_NODES } from '../../domain/model-contract';
-import type { Overlay } from '../ui/overlay';
+import { BROOD_FRAME_NAME_PREFIX, BROOD_FRAME_NODES } from '../../domain/model-contract';
+import { createComb, type CombMesh } from '../comb/comb';
 import type { LoadedHive } from '../hive/hive';
+import type { Overlay } from '../ui/overlay';
 
 const LIFT_DURATION_SECONDS = 0.8;
 const RETURN_DURATION_SECONDS = 0.8;
 const TAP_TOLERANCE_PIXELS = 8;
 const DRAG_RADIANS_PER_PIXEL = 0.008;
-const FRAME_NAME_PREFIX = 'BroodFrame_';
-const HORIZONTAL_AXIS = new Vector3(0, 1, 0);
-const VERTICAL_AXIS = new Vector3(1, 0, 0);
+/** How far the close-up camera rises above the held frame, per metre of distance. */
+const CAMERA_RISE_RATIO = 0.08;
+/** How far the close-up camera stands in front of the held frame, per metre. */
+const CAMERA_FORWARD_RATIO = 0.12;
+const WORLD_UP = new Vector3(0, 1, 0);
 
 export interface FrameInspectionOptions {
   readonly hive: LoadedHive;
@@ -85,12 +87,20 @@ function isTopBarHit(object: Object3D, frame: Object3D): boolean {
   return false;
 }
 
-/** The thin slice of the frame's jaw that shows the comb up close. */
+/**
+ * Lifts a brood frame out of the open box and holds it in a close-up view: the
+ * top bar is tapped, the frame rises clear of the rim with a GSAP tween, the
+ * camera follows, dragging turns the frame freely and a button puts it back in
+ * its own slot. Only runs once the queen excluder and everything above it are
+ * off, and only while no other hive animation is running.
+ */
 export function createFrameInspection(options: FrameInspectionOptions): FrameInspection {
   const { hive, camera, controls, domElement, overlay } = options;
   const raycaster = new Raycaster();
   const pointer = new Vector2();
   const rotation = new Quaternion();
+  const cameraForward = new Vector3();
+  const cameraRight = new Vector3();
 
   const frameHeight = millimetresToMetres(dimensions.broodBox.frameHeight);
   const halfFrame = frameHeight / 2;
@@ -100,7 +110,7 @@ export function createFrameInspection(options: FrameInspectionOptions): FrameIns
       dimensions.broodFrame.topBarThickness) /
       2,
   );
-  const liftHeight = millimetresToMetres(dimensions.inspection.liftHeight);
+  const frameLiftHeight = millimetresToMetres(dimensions.inspection.frameLiftHeight);
   const closeUpDistance = millimetresToMetres(dimensions.inspection.closeUpDistance);
 
   let held: HeldFrame | null = null;
@@ -130,11 +140,21 @@ export function createFrameInspection(options: FrameInspectionOptions): FrameIns
       return null;
     }
 
-    const frame = hive.root.getObjectByName(`${FRAME_NAME_PREFIX}${frameNumber}`);
+    const frame = hive.root.getObjectByName(`${BROOD_FRAME_NAME_PREFIX}${frameNumber}`);
     if (!frame || !isTopBarHit(nearest.object, frame)) {
       return null;
     }
     return frame;
+  }
+
+  /** Puts the frame tree back exactly where it came from, without animation. */
+  function remountFrame(returning: HeldFrame): void {
+    returning.comb.group.removeFromParent();
+    returning.comb.dispose();
+    returning.pivot.removeFromParent();
+    returning.parent.add(returning.frame);
+    returning.frame.position.copy(returning.originalPosition);
+    returning.frame.quaternion.copy(returning.originalQuaternion);
   }
 
   function lift(frame: Object3D, frameNumber: number): boolean {
@@ -167,10 +187,16 @@ export function createFrameInspection(options: FrameInspectionOptions): FrameIns
     controls.enabled = false;
 
     const focus = pivot.position.clone();
-    focus.y += liftHeight;
+    focus.y += frameLiftHeight;
     const cameraEnd = focus
       .clone()
-      .add(new Vector3(closeUpDistance, closeUpDistance * 0.08, closeUpDistance * 0.12));
+      .add(
+        new Vector3(
+          closeUpDistance,
+          closeUpDistance * CAMERA_RISE_RATIO,
+          closeUpDistance * CAMERA_FORWARD_RATIO,
+        ),
+      );
 
     held = {
       frame,
@@ -183,10 +209,6 @@ export function createFrameInspection(options: FrameInspectionOptions): FrameIns
       savedCameraPosition,
       savedTarget,
     };
-
-    overlay.showAction(t('frame.putBack'), () => {
-      putBack();
-    });
 
     const timeline = gsap.timeline();
     timeline.to(
@@ -221,7 +243,11 @@ export function createFrameInspection(options: FrameInspectionOptions): FrameIns
       if (motion === timeline) {
         motion = null;
       }
-      controls.update();
+      // Offer the way back only once the frame has arrived, so the button
+      // never ignores the first click during the lift.
+      overlay.showAction(t('frame.putBack'), () => {
+        putBack();
+      });
     });
     motion = timeline;
     return true;
@@ -234,7 +260,29 @@ export function createFrameInspection(options: FrameInspectionOptions): FrameIns
     const returning = held;
     overlay.hideAction();
 
+    const startQuaternion = returning.pivot.quaternion.clone();
+    const neutralQuaternion = new Quaternion();
+    const turn = { progress: 0 };
+
     const timeline = gsap.timeline();
+    // Slerp the frame upright again while it goes down, so it never descends
+    // through the box still tilted.
+    timeline.to(
+      turn,
+      {
+        progress: 1,
+        duration: RETURN_DURATION_SECONDS,
+        ease: 'sine.inOut',
+        onUpdate: () => {
+          returning.pivot.quaternion.slerpQuaternions(
+            startQuaternion,
+            neutralQuaternion,
+            turn.progress,
+          );
+        },
+      },
+      0,
+    );
     timeline.to(
       returning.pivot.position,
       { y: returning.slotCentreY, duration: RETURN_DURATION_SECONDS, ease: 'sine.inOut' },
@@ -264,13 +312,8 @@ export function createFrameInspection(options: FrameInspectionOptions): FrameIns
       0,
     );
     timeline.eventCallback('onComplete', () => {
-      returning.comb.group.removeFromParent();
-      returning.comb.dispose();
-      returning.pivot.removeFromParent();
-
-      returning.parent.add(returning.frame);
-      returning.frame.position.copy(returning.originalPosition);
-      returning.frame.quaternion.copy(returning.originalQuaternion);
+      returning.pivot.quaternion.copy(neutralQuaternion);
+      remountFrame(returning);
 
       controls.enabled = true;
       controls.update();
@@ -291,10 +334,23 @@ export function createFrameInspection(options: FrameInspectionOptions): FrameIns
     if (held === null) {
       return;
     }
-    rotation.setFromAxisAngle(VERTICAL_AXIS, deltaY * DRAG_RADIANS_PER_PIXEL);
+
+    // Horizontal drag turns the frame around the world up axis; vertical drag
+    // tips it around the camera's right vector, so up and down move the comb
+    // toward and away from the viewer instead of rolling it in the screen plane.
+    rotation.setFromAxisAngle(WORLD_UP, deltaX * DRAG_RADIANS_PER_PIXEL);
     held.pivot.quaternion.premultiply(rotation);
-    rotation.setFromAxisAngle(HORIZONTAL_AXIS, deltaX * DRAG_RADIANS_PER_PIXEL);
+
+    camera.getWorldDirection(cameraForward);
+    cameraRight.crossVectors(cameraForward, WORLD_UP);
+    if (cameraRight.lengthSq() < 1e-6) {
+      cameraRight.set(1, 0, 0);
+    } else {
+      cameraRight.normalize();
+    }
+    rotation.setFromAxisAngle(cameraRight, deltaY * DRAG_RADIANS_PER_PIXEL);
     held.pivot.quaternion.premultiply(rotation);
+
     options.requestRender();
   }
 
@@ -381,8 +437,7 @@ export function createFrameInspection(options: FrameInspectionOptions): FrameIns
       if (held === null) {
         return null;
       }
-      const centre = held.pivot.getWorldPosition(new Vector3());
-      return centre;
+      return held.pivot.getWorldPosition(new Vector3());
     },
 
     dispose(): void {
@@ -394,6 +449,21 @@ export function createFrameInspection(options: FrameInspectionOptions): FrameIns
       motion = null;
       rotating = false;
       pressPointerId = null;
+
+      if (held !== null) {
+        const returning = held;
+        remountFrame(returning);
+        camera.position.copy(returning.savedCameraPosition);
+        controls.target.copy(returning.savedTarget);
+        camera.lookAt(controls.target);
+        controls.enabled = true;
+        controls.update();
+        overlay.hideAction();
+        if (held === returning) {
+          held = null;
+        }
+        options.requestRender();
+      }
     },
   };
 }

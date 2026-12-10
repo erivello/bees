@@ -48,6 +48,15 @@ function mulberry32(seed: number): () => number {
 }
 
 /**
+ * Vertical pitch between honeycomb rows for a cell of the given size, in the
+ * same unit as the size. Shared by the domain grid and the renderer so the two
+ * cannot drift apart.
+ */
+export function combRowSpacing(cellSize: number): number {
+  return cellSize * (Math.sqrt(3) / 2);
+}
+
+/**
  * The strong expanding spring colony of the brood box, side to side (R2): a
  * side frame being drawn, a stores frame, six brood frames in the centre, a
  * stores frame and the other side frame being drawn. Numbered from the left
@@ -93,8 +102,7 @@ export function combGrid(dimensionsInUse: HiveDimensions = dimensions): {
     broodFrame.topBarThickness -
     broodFrame.bottomBarThickness -
     2 * comb.margin;
-  const rowSpacing = comb.cellSize * (Math.sqrt(3) / 2);
-
+  const rowSpacing = combRowSpacing(comb.cellSize);
   return {
     columns: Math.max(1, Math.floor(width / comb.cellSize)),
     rows: Math.max(1, Math.floor(height / rowSpacing)),
