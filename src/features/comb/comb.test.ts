@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { InstancedMesh, Mesh } from 'three';
 import { CELL_CONTENTS, springFrameRole } from '../../domain/comb';
-import { dimensions } from '../../domain/dimensions';
+import { dimensions, millimetresToMetres } from '../../domain/dimensions';
 import { createComb } from './comb';
 
 describe('instanced comb rendering', () => {
@@ -60,16 +60,27 @@ describe('instanced comb rendering', () => {
     comb.dispose();
   });
 
-  it('raises flat cappings over worker brood and domes drone cappings (R5.a)', () => {
+  it('raises flat cappings, domes drone cappings and hangs queen cups proud (R2.c, R5.a)', () => {
     const comb = createComb(5);
     const capped = comb.group.getObjectByName('Comb_cappedBrood_front') as
       InstancedMesh | undefined;
     const drone = comb.group.getObjectByName('Comb_droneBrood_front') as InstancedMesh | undefined;
+    const cup = comb.group.getObjectByName('Comb_queenCup_front') as InstancedMesh | undefined;
 
     expect(capped).toBeDefined();
     expect(drone).toBeDefined();
-    // A drone capping rises further from the opening than a flat worker cap.
+    expect(cup).toBeDefined();
+
+    const opening = millimetresToMetres(dimensions.comb.cellDepth);
+    // Worker brood and honey caps rise past the opening, drone domes rise further.
+    expect(maxAlongX(capped)).toBeGreaterThan(opening);
     expect(maxAlongX(drone)).toBeGreaterThan(maxAlongX(capped));
+    // The cup stands proud of the comb face instead of sinking into it.
+    expect(maxAlongX(cup)).toBeGreaterThan(
+      opening + millimetresToMetres(dimensions.comb.queenCupDepth) * 0.8,
+    );
+    // Drone brood is built on the larger drone cells.
+    expect(zExtent(drone)).toBeGreaterThan(zExtent(capped));
 
     comb.dispose();
   });
@@ -139,4 +150,19 @@ function maxAlongX(mesh: InstancedMesh | undefined): number {
     max = Math.max(max, positions.getX(index));
   }
   return max;
+}
+
+function zExtent(mesh: InstancedMesh | undefined): number {
+  const positions = mesh?.geometry.getAttribute('position');
+  if (!positions) {
+    return 0;
+  }
+  let min = Number.POSITIVE_INFINITY;
+  let max = Number.NEGATIVE_INFINITY;
+  for (let index = 0; index < positions.count; index += 1) {
+    const z = positions.getZ(index);
+    min = Math.min(min, z);
+    max = Math.max(max, z);
+  }
+  return max - min;
 }

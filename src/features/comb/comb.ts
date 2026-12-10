@@ -29,7 +29,8 @@ const WAX_ROUGHNESS = 0.9;
 
 /**
  * The colour of every content, baked into the cell geometry as vertex colours.
- * Capped brood and honey also use theirs for the cap near the opening.
+ * Capped brood and honey use theirs for the cap, drone brood for its dome and
+ * queen cups for the cup standing proud of the comb face.
  */
 const CONTENT_COLOURS: Record<CellContent, Rgb> = {
   empty: WALL_COLOUR,
@@ -38,7 +39,7 @@ const CONTENT_COLOURS: Record<CellContent, Rgb> = {
   matureLarva: [0.95, 0.9, 0.72],
   cappedBrood: [0.55, 0.37, 0.21],
   droneBrood: [0.5, 0.34, 0.2],
-  queenCup: [0.92, 0.82, 0.57],
+  queenCup: [0.76, 0.58, 0.32],
   pollenAmber: [0.82, 0.6, 0.15],
   pollenOlive: [0.6, 0.55, 0.2],
   pollenRust: [0.64, 0.32, 0.12],
@@ -413,67 +414,49 @@ function capNormalAt(point: Vector3, t: number): Vector3 {
     .normalize();
 }
 
-/** An empty queen cup: a small round cup hanging from the lower comb edge. */
+/**
+ * An empty queen cup: the cell walls continue into a wax cup that stands proud
+ * of the comb face and tilts down over the lower edge (R2.c).
+ */
 function pushQueenCup(
   positions: number[],
   normals: number[],
   colors: number[],
+  ring: readonly Vector3[],
+  baseX: number,
+  cellSize: number,
   width: number,
   depth: number,
-  openingX: number,
   colour: Rgb,
 ): void {
-  const radius = width / Math.sqrt(3);
-  const rings = [
-    { x: openingX, scale: 1 },
-    { x: openingX - depth * 0.35, scale: 0.85 },
-    { x: openingX - depth * 0.7, scale: 0.55 },
-    { x: openingX - depth, scale: 0.22 },
-  ];
+  // The cup starts at the cell opening and flares out to the queen-cup width.
+  const widthScale = Math.max(1, width / cellSize);
+  const hang = width * 0.3;
+  const levels = 4;
+  let previous = ring.map((corner) => new Vector3(baseX, corner.y, corner.z));
 
-  const points = rings.map((ring) => {
-    const corners: Vector3[] = [];
-    for (let corner = 0; corner < 6; corner += 1) {
-      const angle = Math.PI / 6 + (corner * Math.PI) / 3;
-      corners.push(
-        new Vector3(
-          ring.x,
-          radius * ring.scale * Math.sin(angle),
-          radius * ring.scale * Math.cos(angle),
-        ),
-      );
-    }
-    return corners;
-  });
+  for (let level = 1; level <= levels; level += 1) {
+    const u = level / levels;
+    const x = baseX + depth * u;
+    const scale = 1 + (widthScale - 1) * Math.sin((Math.PI / 2) * u);
+    const drop = -hang * u;
+    const next = ring.map((corner) => new Vector3(x, corner.y * scale + drop, corner.z * scale));
 
-  for (let ring = 0; ring < points.length - 1; ring += 1) {
-    const current = points[ring];
-    const next = points[ring + 1];
-    if (!current || !next) continue;
     for (let corner = 0; corner < 6; corner += 1) {
-      const a = current[corner];
-      const b = current[(corner + 1) % 6];
+      const a = previous[corner];
+      const b = previous[(corner + 1) % 6];
       const c = next[corner];
       const d = next[(corner + 1) % 6];
       if (!a || !b || !c || !d) continue;
-      const length = Math.hypot((a.y + b.y) / 2, (a.z + b.z) / 2) || 1;
-      const normal = new Vector3(0, (a.y + b.y) / 2 / length, (a.z + b.z) / 2 / length);
+      const midpointY = (a.y + b.y + c.y + d.y) / 4;
+      const midpointZ = (a.z + b.z + c.z + d.z) / 4;
+      const length = Math.hypot(midpointY, midpointZ) || 1;
+      const normal = new Vector3(0, midpointY / length, midpointZ / length);
       pushTriangle(positions, normals, colors, a, b, d, normal, colour);
       pushTriangle(positions, normals, colors, a, d, c, normal, colour);
     }
-  }
 
-  // The rounded bottom of the cup.
-  const last = points[points.length - 1];
-  if (last) {
-    const bottom = new Vector3(openingX - depth * 1.15, 0, 0);
-    const bottomNormal = new Vector3(-1, 0, 0);
-    for (let corner = 0; corner < 6; corner += 1) {
-      const a = last[corner];
-      const b = last[(corner + 1) % 6];
-      if (!a || !b) continue;
-      pushTriangle(positions, normals, colors, bottom, b, a, bottomNormal, colour);
-    }
+    previous = next;
   }
 }
 
@@ -546,20 +529,6 @@ function buildCellGeometry(content: CellContent, shape: CellShape): BufferGeomet
     return finishGeometry(positions, normals, colors);
   }
 
-  // An empty queen cup hangs from the lower edge as a small round cup (R2.c).
-  if (content === 'queenCup') {
-    pushQueenCup(
-      positions,
-      normals,
-      colors,
-      shape.queenCupWidth,
-      shape.queenCupDepth,
-      front,
-      CONTENT_COLOURS.queenCup,
-    );
-    return finishGeometry(positions, normals, colors);
-  }
-
   // Six wax walls, each a quad from the back ring to the front ring.
   for (let corner = 0; corner < 6; corner += 1) {
     const a = ring[corner];
@@ -595,6 +564,22 @@ function buildCellGeometry(content: CellContent, shape: CellShape): BufferGeomet
       new Vector3(back, b.y, b.z),
       floorNormal,
       FLOOR_COLOUR,
+    );
+  }
+
+  // An empty queen cup continues the cell into a cup that stands proud of the
+  // comb face and tilts down over the lower edge (R2.c).
+  if (content === 'queenCup') {
+    pushQueenCup(
+      positions,
+      normals,
+      colors,
+      ring,
+      front,
+      cellSize,
+      shape.queenCupWidth,
+      shape.queenCupDepth,
+      CONTENT_COLOURS.queenCup,
     );
   }
 
@@ -817,7 +802,6 @@ export function createComb(frameNumber: number): CombMesh {
     queenCupWidth: millimetresToMetres(combDimensions.queenCupWidth),
     queenCupDepth: millimetresToMetres(combDimensions.queenCupDepth),
   };
-  const cellSizeMetres = shape.cellSize;
   const midribOffset = millimetresToMetres(MIDRIB_OFFSET_MM);
 
   const resources = createFaceResources(shape);
@@ -827,9 +811,9 @@ export function createComb(frameNumber: number): CombMesh {
   const group = new Group();
   group.name = 'Comb';
 
-  const frontFace = createFace('front', front, resources, cellSizeMetres);
+  const frontFace = createFace('front', front, resources, shape.cellSize);
   frontFace.position.x = midribOffset;
-  const backFace = createFace('back', back, resources, cellSizeMetres);
+  const backFace = createFace('back', back, resources, shape.cellSize);
   backFace.position.x = -midribOffset;
 
   group.add(frontFace, backFace);

@@ -81,6 +81,17 @@ export interface SpringColony {
  */
 export const SPRING_COLONY_SEED = 0x51a9c0de;
 
+// Layout tuning for the spring combs. These are not hive measures, so they stay
+// in code next to the other nest boundaries they shape.
+const QUEEN_CUP_COUNT = 3;
+const QUEEN_CUP_BAND = 0.06;
+const DRONE_MAX_VERTICAL = -0.3;
+const DRONE_MIN_HORIZONTAL = 0.45;
+const DRONE_EDGE_THRESHOLD = 0.62;
+const DRONE_SIDE_WEIGHT = 0.8;
+const DRONE_JITTER = 0.12;
+const FOUNDATION_JITTER = 0.08;
+
 /** A deterministic pseudo-random generator, so a seed always gives one comb. */
 function mulberry32(seed: number): () => number {
   let state = seed >>> 0;
@@ -221,7 +232,7 @@ export function broodComb(
 
 /** The cells on the bottom edge of a brood comb that carry an empty queen cup. */
 function queenCupCells(rows: number, columns: number, random: () => number): Set<number> {
-  const bottomRows = Math.max(2, Math.round(rows * 0.06));
+  const bottomRows = Math.max(2, Math.round(rows * QUEEN_CUP_BAND));
   const firstRow = Math.max(0, rows - bottomRows);
   const candidates: number[] = [];
   for (let row = firstRow; row < rows; row += 1) {
@@ -232,7 +243,7 @@ function queenCupCells(rows: number, columns: number, random: () => number): Set
 
   // A seeded shuffle picks a handful of bottom-edge cells without repeating.
   const picks = new Set<number>();
-  const wanted = Math.min(candidates.length, 3);
+  const wanted = Math.min(candidates.length, QUEEN_CUP_COUNT);
   for (let pick = 0; pick < wanted; pick += 1) {
     const at = Math.floor(random() * candidates.length);
     const [chosen] = candidates.splice(at, 1);
@@ -263,7 +274,7 @@ function cellContent(
 
   if (role === 'side') {
     // New comb above, smooth undrawn foundation below (R2.b).
-    return vertical < foundationTop + jitter * 0.08 ? 'undrawnFoundation' : 'empty';
+    return vertical < foundationTop + jitter * FOUNDATION_JITTER ? 'undrawnFoundation' : 'empty';
   }
 
   if (role === 'stores') {
@@ -284,9 +295,12 @@ function cellContent(
 
   // Drone brood with domed cappings fills the lower outer edges (R2.a).
   if (
-    vertical < -0.3 &&
-    Math.abs(horizontal) > 0.45 &&
-    -vertical + (Math.abs(horizontal) - 0.45) * 0.8 + jitter * 0.12 > 0.62
+    vertical < DRONE_MAX_VERTICAL &&
+    Math.abs(horizontal) > DRONE_MIN_HORIZONTAL &&
+    -vertical +
+      (Math.abs(horizontal) - DRONE_MIN_HORIZONTAL) * DRONE_SIDE_WEIGHT +
+      jitter * DRONE_JITTER >
+      DRONE_EDGE_THRESHOLD
   ) {
     return 'droneBrood';
   }

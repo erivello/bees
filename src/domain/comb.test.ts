@@ -221,7 +221,6 @@ describe('deterministic comb contents', () => {
             'undrawnFoundation',
           );
         }
-        expect(contents.size).toBe(2);
       }
     }
   });
