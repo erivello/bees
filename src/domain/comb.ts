@@ -151,7 +151,8 @@ function cellContent(
   const noise = random() - 0.5;
 
   if (role === 'side') {
-    // New, near-white comb upper down, smooth undrawn foundation below.
+    // Partly drawn comb (new wax above, foundation below) arrives in a later
+    // phase 2 ticket; in this slice the side frames stay empty.
     return 'empty';
   }
 
