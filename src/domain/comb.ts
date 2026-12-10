@@ -60,10 +60,38 @@ export type BroodCellKind = 'worker' | 'drone';
 /** The two faces of a comb, seen from either side of the frame. */
 export type FrameFace = 'front' | 'back';
 
+/**
+ * How old the wax of a comb face is (R7), from 0 to 1. Fresh new comb is still
+ * near white; the oldest comb has been darkened to brown by generations of
+ * cocoons. The colony state decides the age and the renderer only turns it into
+ * a colour (ADR 0004).
+ */
+export type WaxAge = number;
+
+/**
+ * Named points on the wax-age scale the spring colony and, later, the supers
+ * use (R7). They order the wax from fresh to old: new comb near white, young
+ * super comb light yellow, older brood-box wax amber and the oldest brood wax
+ * brown. The renderer maps them to RGB and tunes the actual colours in one
+ * place.
+ */
+export const WAX_AGE = {
+  /** New comb on the side frames being drawn: still near white. */
+  newComb: 0,
+  /** Young comb in a super: light yellow (used once supers carry comb). */
+  superComb: 0.25,
+  /** Older brood-box wax away from the nest centre: amber. */
+  outerBrood: 0.6,
+  /** The oldest, cocoon-stained brood combs at the nest centre: brown. */
+  oldBrood: 1,
+} as const;
+
 /** One face of a comb, row-major from the top row down. */
 export interface Comb {
   readonly columns: number;
   readonly rows: number;
+  /** How old the wax on this face is (R7), from the colony state. */
+  readonly waxAge: WaxAge;
   /** `columns × rows` cells, top row first, left to right. */
   readonly cells: readonly CellContent[];
 }
@@ -159,6 +187,37 @@ export function springFrameRole(
   return role;
 }
 
+/**
+ * The age of the wax on a brood-box comb face, from the colony layout (R7): the
+ * side frames being drawn carry fresh new comb, the stores frames older amber
+ * wax and the brood frames range from amber at their edges to the oldest brown
+ * at the nest centre, where cocoons have stained the wax. Deterministic from the
+ * frame number alone, like the rest of the colony state (ADR 0004).
+ */
+export function broodBoxWaxAge(
+  frameNumber: number,
+  dimensionsInUse: HiveDimensions = dimensions,
+): WaxAge {
+  const role = springFrameRole(frameNumber, dimensionsInUse);
+  if (role === 'side') {
+    return WAX_AGE.newComb;
+  }
+  if (role === 'stores') {
+    return WAX_AGE.outerBrood;
+  }
+
+  // Spread the brood frames across the scale so the ones nearest the nest
+  // centre, where the oldest cocoons sit, are the darkest.
+  const broodNumbers = springColony(dimensionsInUse)
+    .roles.map((frameRole, index) => (frameRole === 'brood' ? index + 1 : 0))
+    .filter((number) => number > 0);
+  const first = broodNumbers[0] ?? frameNumber;
+  const last = broodNumbers[broodNumbers.length - 1] ?? frameNumber;
+  const halfSpan = (last - first) / 2;
+  const distance = halfSpan <= 0 ? 0 : Math.abs(frameNumber - (first + last) / 2) / halfSpan;
+  return WAX_AGE.oldBrood + (WAX_AGE.outerBrood - WAX_AGE.oldBrood) * distance;
+}
+
 /** How many cells one comb face holds, from the frame and comb measures. */
 export function combGrid(dimensionsInUse: HiveDimensions = dimensions): {
   columns: number;
@@ -227,7 +286,7 @@ export function broodComb(
     }
   }
 
-  return { columns, rows, cells };
+  return { columns, rows, waxAge: broodBoxWaxAge(frameNumber, dimensionsInUse), cells };
 }
 
 /** The cells on the bottom edge of a brood comb that carry an empty queen cup. */
