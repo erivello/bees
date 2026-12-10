@@ -139,6 +139,7 @@
   },
   "comb": {
     "cellSize": 5.4,
+    "droneCellSize": 6.4,
     "cellDepth": 12,
     "wallThickness": 0.4,
     "midribThickness": 1,

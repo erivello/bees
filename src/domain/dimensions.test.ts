@@ -321,6 +321,8 @@ describe('dimensions.json', () => {
 
   it('loads the comb cell measurements from the shared file', () => {
     expect(dimensions.comb.cellSize).toBeCloseTo(5.4);
+    expect(dimensions.comb.droneCellSize).toBeCloseTo(6.4);
+    expect(dimensions.comb.droneCellSize).toBeGreaterThan(dimensions.comb.cellSize);
     expect(dimensions.comb.cellDepth).toBeGreaterThan(0);
     expect(dimensions.comb.wallThickness).toBeGreaterThan(0);
     expect(dimensions.comb.wallThickness).toBeLessThan(dimensions.comb.cellSize);

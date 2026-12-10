@@ -1,15 +1,46 @@
 import { dimensions, type HiveDimensions } from './dimensions';
 
 /**
- * What a single cell shows in this first spring slice. The full set of
- * contents (eggs, larvae, pollen, nectar, drone brood, queen cups) arrives in
- * the later phase 2 tickets; here only the simplest kinds need to be told
- * apart (empty, capped brood, capped honey).
+ * What a single open cell shows, or how its opening is closed. Brood frames
+ * carry eggs and larvae lying at the bottom of open cells, cells packed with
+ * pollen in several colours, nectar, capped worker brood and capped honey.
+ * Drone brood and queen cups arrive in a later phase 2 ticket.
  */
-export type CellContent = 'empty' | 'capped' | 'honey';
+export type CellContent =
+  | 'empty'
+  | 'egg'
+  | 'youngLarva'
+  | 'matureLarva'
+  | 'cappedBrood'
+  | 'pollenAmber'
+  | 'pollenOlive'
+  | 'pollenRust'
+  | 'nectar'
+  | 'honey';
+
+/** Every cell content the renderer must be able to draw. */
+export const CELL_CONTENTS: readonly CellContent[] = [
+  'empty',
+  'egg',
+  'youngLarva',
+  'matureLarva',
+  'cappedBrood',
+  'pollenAmber',
+  'pollenOlive',
+  'pollenRust',
+  'nectar',
+  'honey',
+];
+
+/** The pollen colours the bees store around the brood nest. */
+export const POLLEN_CONTENTS = ['pollenAmber', 'pollenOlive', 'pollenRust'] as const;
+export type PollenContent = (typeof POLLEN_CONTENTS)[number];
 
 /** The job a brood-box frame has in the spring colony layout (PRD #50, R2). */
 export type FrameRole = 'brood' | 'stores' | 'side';
+
+/** Whether a cell is built to the worker or the drone size (SPEC §3.2). */
+export type BroodCellKind = 'worker' | 'drone';
 
 /** The two faces of a comb, seen from either side of the frame. */
 export type FrameFace = 'front' | 'back';
@@ -57,6 +88,18 @@ export function combRowSpacing(cellSize: number): number {
 }
 
 /**
+ * Across-the-flats size of a worker or drone cell, read from the shared
+ * dimensions (SPEC §3.2, R5.b). Worker cells are about 5.4 mm and drone cells
+ * about 6.4 mm; the grid uses worker cells, drone brood arrives with #53.
+ */
+export function combCellSize(
+  kind: BroodCellKind,
+  dimensionsInUse: HiveDimensions = dimensions,
+): number {
+  return kind === 'drone' ? dimensionsInUse.comb.droneCellSize : dimensionsInUse.comb.cellSize;
+}
+
+/**
  * The strong expanding spring colony of the brood box, side to side (R2): a
  * side frame being drawn, a stores frame, six brood frames in the centre, a
  * stores frame and the other side frame being drawn. Numbered from the left
@@ -96,15 +139,16 @@ export function combGrid(dimensionsInUse: HiveDimensions = dimensions): {
   rows: number;
 } {
   const { broodBox, broodFrame, comb } = dimensionsInUse;
+  const cellSize = combCellSize('worker', dimensionsInUse);
   const width = broodBox.frameWidth - 2 * broodFrame.sideBarThickness - 2 * comb.margin;
   const height =
     broodBox.frameHeight -
     broodFrame.topBarThickness -
     broodFrame.bottomBarThickness -
     2 * comb.margin;
-  const rowSpacing = combRowSpacing(comb.cellSize);
+  const rowSpacing = combRowSpacing(cellSize);
   return {
-    columns: Math.max(1, Math.floor(width / comb.cellSize)),
+    columns: Math.max(1, Math.floor(width / cellSize)),
     rows: Math.max(1, Math.floor(height / rowSpacing)),
   };
 }
@@ -113,9 +157,11 @@ export function combGrid(dimensionsInUse: HiveDimensions = dimensions): {
  * The content of every cell of one brood frame face (R1, ADR 0004). Pure and
  * deterministic: it depends only on the frame number, the face and the single
  * spring seed, never on the selected month or weather. The six central brood
- * frames show capped brood in the centre, honey in the upper part and empty
- * cells around and below; the stores frames hold honey above empty cells; the
- * side frames being drawn are still almost entirely empty.
+ * frames show the brood nest in the centre, from eggs outwards through young
+ * and mature larvae to capped worker brood, a ring of pollen in several
+ * colours around it, nectar under the honey in the upper part and empty cells
+ * around the nest; the stores frames hold honey above empty cells; the side
+ * frames being drawn are still almost entirely empty.
  */
 export function broodComb(
   frameNumber: number,
@@ -141,6 +187,12 @@ export function broodComb(
   return { columns, rows, cells };
 }
 
+/** One of the pollen colours stored around the brood nest. */
+function pollenContent(random: () => number): PollenContent {
+  const index = Math.floor(random() * POLLEN_CONTENTS.length);
+  return POLLEN_CONTENTS[index] ?? 'pollenAmber';
+}
+
 /** The content of one cell from its normalised position on the comb face. */
 function cellContent(
   role: FrameRole,
@@ -148,7 +200,9 @@ function cellContent(
   vertical: number,
   random: () => number,
 ): CellContent {
-  const noise = random() - 0.5;
+  // A seeded jitter roughens every boundary, so the two faces of a comb are
+  // similar but never identical cell by cell (R4).
+  const jitter = random() - 0.5;
 
   if (role === 'side') {
     // Partly drawn comb (new wax above, foundation below) arrives in a later
@@ -157,19 +211,39 @@ function cellContent(
   }
 
   if (role === 'stores') {
-    return vertical > -0.1 + noise * 0.2 ? 'honey' : 'empty';
+    return vertical > -0.05 + jitter * 0.2 ? 'honey' : 'empty';
   }
 
-  // Brood frames: honey along the top, capped brood in a central oval whose
-  // edge is roughened by the seeded noise, empty cells in the rest.
-  if (vertical > 0.55 + noise * 0.12) {
+  // Brood frames. Honey closes the top of the comb, open nectar sits just
+  // below it, and the brood nest is an oval with the youngest stages at the
+  // centre, surrounded by a ring of pollen in several colours.
+  if (vertical > 0.7 + jitter * 0.08) {
     return 'honey';
   }
+  if (vertical > 0.58 + jitter * 0.08) {
+    return 'nectar';
+  }
 
-  const brood =
-    (horizontal * horizontal) / (0.62 * 0.62) +
-    ((vertical + 0.08) * (vertical + 0.08)) / (0.5 * 0.5);
-  return brood < 1 + noise * 0.3 ? 'capped' : 'empty';
+  const nestX = horizontal / 0.6;
+  const nestY = (vertical + 0.02) / 0.5;
+  const radius = Math.hypot(nestX, nestY) + jitter * 0.05;
+
+  if (radius < 0.26) {
+    return 'egg';
+  }
+  if (radius < 0.44) {
+    return 'youngLarva';
+  }
+  if (radius < 0.63) {
+    return 'matureLarva';
+  }
+  if (radius < 0.86) {
+    return 'cappedBrood';
+  }
+  if (radius < 1.16 + jitter * 0.1) {
+    return pollenContent(random);
+  }
+  return 'empty';
 }
 
 /** The content at a cell, row-major from the top, throwing when out of range. */

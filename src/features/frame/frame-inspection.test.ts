@@ -31,15 +31,15 @@ function pointer(overrides: Partial<PointerEvent>): PointerEvent {
   } as PointerEvent;
 }
 
-function createHarness(canLift = true): Harness {
+function createHarness(canLift = true, frameNumber = 4): Harness {
   const root = new Group();
   root.name = 'Hive';
 
   const slotY = millimetresToMetres(frameBottomInBox(dimensions.broodBox, dimensions.frameRest));
 
   const frame = new Group();
-  frame.name = `${BROOD_FRAME_NAME_PREFIX}4`;
-  frame.userData.frameNumber = 4;
+  frame.name = `${BROOD_FRAME_NAME_PREFIX}${frameNumber}`;
+  frame.userData.frameNumber = frameNumber;
   frame.position.set(0, slotY, 0);
 
   const topBar = new Mesh(new BoxGeometry(0.05, 0.05, 0.4), new MeshBasicMaterial());
@@ -147,6 +147,23 @@ const UPRIGHT_SECONDS = 0.3;
 const RETURN_SECONDS = 0.7;
 
 beforeEach(resetAnimationTime);
+
+describe('lifting each of the ten brood frames', () => {
+  for (let frameNumber = 1; frameNumber <= dimensions.broodBox.frameCount; frameNumber += 1) {
+    it(`shows the comb of frame ${frameNumber} (R2, end to end)`, () => {
+      const harness = createHarness(true, frameNumber);
+
+      liftFrame(harness);
+      advanceAnimationTime(LIFT_SECONDS);
+
+      expect(harness.inspection.isHeld).toBe(true);
+      expect(harness.frame.parent?.name).toBe('HeldBroodFrame');
+      expect(harness.frame.getObjectByName('Comb')).toBeDefined();
+
+      harness.inspection.dispose();
+    });
+  }
+});
 
 describe('lifting a brood frame', () => {
   it('lifts a frame by tapping its top bar and shows the put-back button', () => {

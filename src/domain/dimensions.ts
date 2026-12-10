@@ -200,6 +200,8 @@ export interface HardwareDimensions {
 export interface CombDimensions {
   /** Across-the-flats size of one worker cell, the honeycomb pitch. */
   cellSize: number;
+  /** Across-the-flats size of one drone cell, larger than a worker cell. */
+  droneCellSize: number;
   /** Depth of one cell cavity from the comb midrib to its opening. */
   cellDepth: number;
   /**
@@ -444,6 +446,7 @@ function readInspection(source: Record<string, unknown>): InspectionDimensions {
 function readComb(source: Record<string, unknown>): CombDimensions {
   return {
     cellSize: readPositiveNumber(source, 'cellSize'),
+    droneCellSize: readPositiveNumber(source, 'droneCellSize'),
     cellDepth: readPositiveNumber(source, 'cellDepth'),
     wallThickness: readPositiveNumber(source, 'wallThickness'),
     midribThickness: readPositiveNumber(source, 'midribThickness'),

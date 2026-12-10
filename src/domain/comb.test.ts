@@ -1,6 +1,34 @@
 import { describe, expect, it } from 'vitest';
-import { broodComb, cellAt, combGrid, springColony, springFrameRole } from './comb';
+import {
+  broodComb,
+  cellAt,
+  CELL_CONTENTS,
+  combCellSize,
+  combGrid,
+  POLLEN_CONTENTS,
+  springColony,
+  springFrameRole,
+  type CellContent,
+  type Comb,
+} from './comb';
 import { dimensions } from './dimensions';
+
+/** The frames carrying brood in the fixed spring layout, numbered from the left. */
+const BROOD_FRAMES = [3, 4, 5, 6, 7, 8] as const;
+
+function containsPollen(cells: readonly CellContent[]): number {
+  return cells.filter((content) => (POLLEN_CONTENTS as readonly string[]).includes(content)).length;
+}
+
+function columnsOf(comb: Comb, matches: (content: CellContent) => boolean): number[] {
+  const columns: number[] = [];
+  comb.cells.forEach((content, index) => {
+    if (matches(content)) {
+      columns.push(index % comb.columns);
+    }
+  });
+  return columns;
+}
 
 describe('fixed spring colony', () => {
   it('lays out the brood box side to side as R2 describes', () => {
@@ -32,13 +60,21 @@ describe('fixed spring colony', () => {
   });
 });
 
-describe('comb grid', () => {
+describe('comb grid and cell sizes', () => {
   it('fills the frame with whole worker cells', () => {
     const { columns, rows } = combGrid();
 
     expect(columns).toBeGreaterThan(0);
     expect(rows).toBeGreaterThan(0);
     expect(columns * rows).toBeGreaterThan(1000);
+  });
+
+  it('reads the worker and drone cell sizes from the shared dimensions (R5.b)', () => {
+    expect(combCellSize('worker')).toBeCloseTo(5.4);
+    expect(combCellSize('drone')).toBeCloseTo(6.4);
+    expect(combCellSize('worker')).toBe(dimensions.comb.cellSize);
+    expect(combCellSize('drone')).toBe(dimensions.comb.droneCellSize);
+    expect(combCellSize('drone')).toBeGreaterThan(combCellSize('worker'));
   });
 });
 
@@ -66,32 +102,72 @@ describe('deterministic comb contents', () => {
 
     expect(front.cells).toHaveLength(back.cells.length);
     expect(front.cells).not.toEqual(back.cells);
+    // They are similar, not just different: the same colony layout on both.
+    for (const comb of [front, back]) {
+      const contents = new Set(comb.cells);
+      expect(contents).toContain('egg');
+      expect(contents).toContain('youngLarva');
+      expect(contents).toContain('matureLarva');
+      expect(contents).toContain('cappedBrood');
+      expect(contents).toContain('honey');
+      expect(containsPollen(comb.cells)).toBeGreaterThan(0);
+    }
   });
 
-  it('shows capped brood, honey and empty cells on a central brood frame', () => {
-    const comb = broodComb(5, 'front');
-    const contents = new Set(comb.cells);
+  it('fills every central brood frame with the whole spring nest (R2.a)', () => {
+    for (const frameNumber of BROOD_FRAMES) {
+      for (const face of ['front', 'back'] as const) {
+        const comb = broodComb(frameNumber, face);
+        const contents = new Set(comb.cells);
 
-    expect(contents).toContain('capped');
-    expect(contents).toContain('honey');
-    expect(contents).toContain('empty');
+        for (const expected of [
+          'egg',
+          'youngLarva',
+          'matureLarva',
+          'cappedBrood',
+          'nectar',
+          'honey',
+          'empty',
+        ] as const) {
+          expect(contents, `frame ${frameNumber} ${face} misses ${expected}`).toContain(expected);
+        }
+
+        const pollen = POLLEN_CONTENTS.filter((content) => contents.has(content));
+        expect(pollen.length, `frame ${frameNumber} ${face} needs several pollen colours`).toBe(
+          POLLEN_CONTENTS.length,
+        );
+      }
+    }
   });
 
-  it('keeps the capped brood in the middle and the honey along the top', () => {
+  it('puts the eggs at the centre and the honey along the top', () => {
     const comb = broodComb(5, 'front');
-    const middle = Math.floor(comb.rows / 2);
-    const top = 0;
-    const centreCell = cellAt(comb, Math.floor(comb.columns / 2), middle);
-    const topCell = cellAt(comb, Math.floor(comb.columns / 2), top);
+    const middleColumn = Math.floor(comb.columns / 2);
+    const middleRow = Math.floor(comb.rows / 2);
 
-    expect(centreCell).toBe('capped');
-    expect(topCell).toBe('honey');
+    expect(cellAt(comb, middleColumn, middleRow)).toBe('egg');
+    expect(cellAt(comb, middleColumn, 0)).toBe('honey');
+  });
+
+  it('rings the brood nest with pollen on both sides (R2.a)', () => {
+    const comb = broodComb(6, 'front');
+    const pollenColumns = columnsOf(comb, (content) =>
+      (POLLEN_CONTENTS as readonly string[]).includes(content),
+    );
+
+    expect(pollenColumns.length).toBeGreaterThan(0);
+    expect(Math.min(...pollenColumns)).toBeLessThan(comb.columns / 2);
+    expect(Math.max(...pollenColumns)).toBeGreaterThan(comb.columns / 2);
   });
 
   it('never puts brood in a stores frame', () => {
     for (const face of ['front', 'back'] as const) {
       const comb = broodComb(2, face);
-      expect(comb.cells).not.toContain('capped');
+      for (const content of ['egg', 'youngLarva', 'matureLarva', 'cappedBrood'] as const) {
+        expect(comb.cells).not.toContain(content);
+      }
+      expect(comb.cells).toContain('honey');
+      expect(comb.cells).toContain('empty');
     }
   });
 
@@ -101,6 +177,19 @@ describe('deterministic comb contents', () => {
         const comb = broodComb(frameNumber, face);
         expect(new Set(comb.cells)).toEqual(new Set(['empty']));
       }
+    }
+  });
+
+  it('draws every content of the spring colony', () => {
+    const contents = new Set<CellContent>();
+    for (const frameNumber of BROOD_FRAMES) {
+      for (const content of broodComb(frameNumber, 'front').cells) {
+        contents.add(content);
+      }
+    }
+
+    for (const content of CELL_CONTENTS) {
+      expect(contents).toContain(content);
     }
   });
 
