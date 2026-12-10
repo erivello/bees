@@ -27,31 +27,35 @@ const WALL_COLOUR: Rgb = [0.93, 0.85, 0.66];
 const FLOOR_COLOUR: Rgb = [0.32, 0.24, 0.15];
 const WAX_ROUGHNESS = 0.9;
 
-/** The colour that closes a capped cell near its opening. */
-const CAP_COLOURS: Partial<Record<CellContent, Rgb>> = {
-  cappedBrood: [0.55, 0.37, 0.21],
-  honey: [0.86, 0.58, 0.16],
-};
-
-/** The contents of open cells, baked as vertex colours. */
-const CONTENT_COLOURS: Partial<Record<CellContent, Rgb>> = {
+/**
+ * The colour of every content, baked into the cell geometry as vertex colours.
+ * Capped brood and honey also use theirs for the cap near the opening.
+ */
+const CONTENT_COLOURS: Record<CellContent, Rgb> = {
+  empty: WALL_COLOUR,
   egg: [0.99, 0.97, 0.88],
   youngLarva: [0.98, 0.95, 0.84],
   matureLarva: [0.95, 0.9, 0.72],
+  cappedBrood: [0.55, 0.37, 0.21],
   pollenAmber: [0.82, 0.6, 0.15],
   pollenOlive: [0.6, 0.55, 0.2],
   pollenRust: [0.64, 0.32, 0.12],
   nectar: [0.83, 0.56, 0.12],
+  honey: [0.86, 0.58, 0.16],
 };
 
 /** How glossy each content is; nectar catches the light like a liquid. */
-const CONTENT_ROUGHNESS: Partial<Record<CellContent, number>> = {
+const CONTENT_ROUGHNESS: Record<CellContent, number> = {
+  empty: WAX_ROUGHNESS,
   egg: 0.55,
   youngLarva: 0.6,
   matureLarva: 0.65,
+  cappedBrood: 0.85,
+  pollenAmber: 0.95,
+  pollenOlive: 0.95,
+  pollenRust: 0.95,
   nectar: 0.25,
   honey: 0.5,
-  cappedBrood: 0.85,
 };
 
 /** A built comb face, ready to hang on a frame, plus its GPU resources. */
@@ -83,12 +87,10 @@ function pushTriangle(
   normal: Vector3,
   colour: Rgb,
 ): void {
-  pushVertex(positions, normals, colors, a, normal, colour);
-  pushVertex(positions, normals, colors, b, normal, colour);
-  pushVertex(positions, normals, colors, c, normal, colour);
+  pushShadedTriangle(positions, normals, colors, a, normal, b, normal, c, normal, colour);
 }
 
-/** A flat shaded triangle where every corner carries its own normal. */
+/** A triangle whose three corners carry their own normals, giving smooth shading. */
 function pushShadedTriangle(
   positions: number[],
   normals: number[],
@@ -255,7 +257,7 @@ function pushLarva(
       new Vector3(radius, Math.sin(angle) * arcRadius, Math.cos(angle) * arcRadius),
       new Vector3(radius, radius, radius),
       colour,
-      3,
+      2,
       6,
     );
   }
@@ -328,7 +330,8 @@ function buildCellGeometry(
   }
 
   // Capped brood and capped honey close the cell near the opening.
-  const capColour = CAP_COLOURS[content];
+  const capColour =
+    content === 'cappedBrood' || content === 'honey' ? CONTENT_COLOURS[content] : null;
   if (capColour) {
     const capX = Math.max(back, front - wallThickness);
     const capCentre = new Vector3(capX, 0, 0);
@@ -360,7 +363,7 @@ function buildCellGeometry(
         colors,
         new Vector3(eggRadius * 0.5, 0, 0),
         new Vector3(eggRadius * 0.5, eggRadius * 0.7, eggRadius * 1.6),
-        CONTENT_COLOURS.egg ?? WALL_COLOUR,
+        CONTENT_COLOURS.egg,
         3,
         8,
       );
@@ -375,7 +378,7 @@ function buildCellGeometry(
         cellSize * 0.075,
         cellSize * 0.22,
         Math.PI * 1.1,
-        CONTENT_COLOURS.youngLarva ?? WALL_COLOUR,
+        CONTENT_COLOURS.youngLarva,
       );
       break;
     case 'matureLarva':
@@ -387,7 +390,7 @@ function buildCellGeometry(
         cellSize * 0.11,
         cellSize * 0.28,
         Math.PI * 0.95,
-        CONTENT_COLOURS.matureLarva ?? WALL_COLOUR,
+        CONTENT_COLOURS.matureLarva,
       );
       break;
     case 'pollenAmber':
@@ -398,10 +401,10 @@ function buildCellGeometry(
         normals,
         colors,
         radius,
-        0.72,
+        0.92,
         back,
         cellDepth * 0.36,
-        CONTENT_COLOURS[content] ?? WALL_COLOUR,
+        CONTENT_COLOURS[content],
       );
       break;
     case 'nectar':
@@ -410,10 +413,10 @@ function buildCellGeometry(
         normals,
         colors,
         radius,
-        0.8,
+        0.9,
         back,
         cellDepth * 0.22,
-        CONTENT_COLOURS.nectar ?? WALL_COLOUR,
+        CONTENT_COLOURS.nectar,
       );
       break;
     default:

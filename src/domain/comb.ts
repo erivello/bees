@@ -18,19 +18,27 @@ export type CellContent =
   | 'nectar'
   | 'honey';
 
-/** Every cell content the renderer must be able to draw. */
-export const CELL_CONTENTS: readonly CellContent[] = [
-  'empty',
-  'egg',
-  'youngLarva',
-  'matureLarva',
-  'cappedBrood',
-  'pollenAmber',
-  'pollenOlive',
-  'pollenRust',
-  'nectar',
-  'honey',
-];
+/**
+ * Every cell content the renderer must be able to draw. The Record makes the
+ * list exhaustive: adding a `CellContent` without a colour here fails to
+ * compile instead of silently dropping the content.
+ */
+const CELL_CONTENTS_BY_NAME: Record<CellContent, true> = {
+  empty: true,
+  egg: true,
+  youngLarva: true,
+  matureLarva: true,
+  cappedBrood: true,
+  pollenAmber: true,
+  pollenOlive: true,
+  pollenRust: true,
+  nectar: true,
+  honey: true,
+};
+
+export const CELL_CONTENTS: readonly CellContent[] = Object.keys(
+  CELL_CONTENTS_BY_NAME,
+) as CellContent[];
 
 /** The pollen colours the bees store around the brood nest. */
 export const POLLEN_CONTENTS = ['pollenAmber', 'pollenOlive', 'pollenRust'] as const;
@@ -157,11 +165,12 @@ export function combGrid(dimensionsInUse: HiveDimensions = dimensions): {
  * The content of every cell of one brood frame face (R1, ADR 0004). Pure and
  * deterministic: it depends only on the frame number, the face and the single
  * spring seed, never on the selected month or weather. The six central brood
- * frames show the brood nest in the centre, from eggs outwards through young
- * and mature larvae to capped worker brood, a ring of pollen in several
- * colours around it, nectar under the honey in the upper part and empty cells
- * around the nest; the stores frames hold honey above empty cells; the side
- * frames being drawn are still almost entirely empty.
+ * frames show the brood nest in the centre, with capped worker brood in the
+ * middle and, moving outwards as the queen lays, mature and young larvae and
+ * then the eggs, a ring of pollen in several colours around it, nectar under
+ * the honey in the upper part and empty cells around the nest; the stores
+ * frames hold honey above empty cells; the side frames being drawn are still
+ * almost entirely empty.
  */
 export function broodComb(
   frameNumber: number,
@@ -215,8 +224,10 @@ function cellContent(
   }
 
   // Brood frames. Honey closes the top of the comb, open nectar sits just
-  // below it, and the brood nest is an oval with the youngest stages at the
-  // centre, surrounded by a ring of pollen in several colours.
+  // below it, and the brood nest is an oval with the oldest stage, capped
+  // worker brood, in the middle; the queen lays outwards, so mature and young
+  // larvae and then the eggs ring it. A ring of pollen in several colours
+  // surrounds the nest.
   if (vertical > 0.7 + jitter * 0.08) {
     return 'honey';
   }
@@ -224,23 +235,23 @@ function cellContent(
     return 'nectar';
   }
 
-  const nestX = horizontal / 0.6;
-  const nestY = (vertical + 0.02) / 0.5;
+  const nestX = horizontal / 0.66;
+  const nestY = (vertical + 0.02) / 0.54;
   const radius = Math.hypot(nestX, nestY) + jitter * 0.05;
 
-  if (radius < 0.26) {
-    return 'egg';
-  }
-  if (radius < 0.44) {
-    return 'youngLarva';
-  }
-  if (radius < 0.63) {
-    return 'matureLarva';
-  }
-  if (radius < 0.86) {
+  if (radius < 0.72) {
     return 'cappedBrood';
   }
-  if (radius < 1.16 + jitter * 0.1) {
+  if (radius < 0.82) {
+    return 'matureLarva';
+  }
+  if (radius < 0.9) {
+    return 'youngLarva';
+  }
+  if (radius < 1.0) {
+    return 'egg';
+  }
+  if (radius < 1.22 + jitter * 0.1) {
     return pollenContent(random);
   }
   return 'empty';

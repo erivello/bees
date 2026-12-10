@@ -16,8 +16,14 @@ import { dimensions } from './dimensions';
 /** The frames carrying brood in the fixed spring layout, numbered from the left. */
 const BROOD_FRAMES = [3, 4, 5, 6, 7, 8] as const;
 
-function containsPollen(cells: readonly CellContent[]): number {
-  return cells.filter((content) => (POLLEN_CONTENTS as readonly string[]).includes(content)).length;
+const POLLEN_SET: ReadonlySet<CellContent> = new Set(POLLEN_CONTENTS);
+
+function isPollen(content: CellContent): boolean {
+  return POLLEN_SET.has(content);
+}
+
+function countCells(cells: readonly CellContent[], content: CellContent): number {
+  return cells.filter((cell) => cell === content).length;
 }
 
 function columnsOf(comb: Comb, matches: (content: CellContent) => boolean): number[] {
@@ -110,7 +116,7 @@ describe('deterministic comb contents', () => {
       expect(contents).toContain('matureLarva');
       expect(contents).toContain('cappedBrood');
       expect(contents).toContain('honey');
-      expect(containsPollen(comb.cells)).toBeGreaterThan(0);
+      expect(comb.cells.filter(isPollen).length).toBeGreaterThan(0);
     }
   });
 
@@ -140,20 +146,29 @@ describe('deterministic comb contents', () => {
     }
   });
 
-  it('puts the eggs at the centre and the honey along the top', () => {
+  it('puts capped brood at the centre and the honey along the top', () => {
     const comb = broodComb(5, 'front');
     const middleColumn = Math.floor(comb.columns / 2);
     const middleRow = Math.floor(comb.rows / 2);
 
-    expect(cellAt(comb, middleColumn, middleRow)).toBe('egg');
+    expect(cellAt(comb, middleColumn, middleRow)).toBe('cappedBrood');
     expect(cellAt(comb, middleColumn, 0)).toBe('honey');
+  });
+
+  it('makes capped brood the bulk of the brood nest', () => {
+    for (const frameNumber of BROOD_FRAMES) {
+      const cells = broodComb(frameNumber, 'front').cells;
+      const capped = countCells(cells, 'cappedBrood');
+      const larvae = countCells(cells, 'youngLarva') + countCells(cells, 'matureLarva');
+
+      expect(capped, `frame ${frameNumber}`).toBeGreaterThan(larvae);
+      expect(capped).toBeGreaterThan(countCells(cells, 'egg'));
+    }
   });
 
   it('rings the brood nest with pollen on both sides (R2.a)', () => {
     const comb = broodComb(6, 'front');
-    const pollenColumns = columnsOf(comb, (content) =>
-      (POLLEN_CONTENTS as readonly string[]).includes(content),
-    );
+    const pollenColumns = columnsOf(comb, isPollen);
 
     expect(pollenColumns.length).toBeGreaterThan(0);
     expect(Math.min(...pollenColumns)).toBeLessThan(comb.columns / 2);

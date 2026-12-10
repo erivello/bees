@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { InstancedMesh, Mesh } from 'three';
-import { CELL_CONTENTS } from '../../domain/comb';
+import { CELL_CONTENTS, springFrameRole } from '../../domain/comb';
+import { dimensions } from '../../domain/dimensions';
 import { createComb } from './comb';
 
 describe('instanced comb rendering', () => {
@@ -59,19 +60,44 @@ describe('instanced comb rendering', () => {
     comb.dispose();
   });
 
-  it('shows the comb of every one of the ten brood frames', () => {
-    for (let frameNumber = 1; frameNumber <= 10; frameNumber += 1) {
-      const comb = createComb(frameNumber);
-      const cellMeshes: InstancedMesh[] = [];
-      comb.group.traverse((child) => {
-        if (child instanceof InstancedMesh) {
-          cellMeshes.push(child);
-        }
-      });
+  it('lays out side / stores / six brood / stores / side across the ten frames', () => {
+    const broodContents = [
+      'egg',
+      'youngLarva',
+      'matureLarva',
+      'cappedBrood',
+      'pollenAmber',
+      'pollenOlive',
+      'pollenRust',
+      'nectar',
+      'honey',
+    ] as const;
+    const noBrood = ['egg', 'youngLarva', 'matureLarva', 'cappedBrood', 'nectar'] as const;
 
-      expect(cellMeshes.length, `frame ${frameNumber}`).toBeGreaterThan(0);
-      expect(comb.group.getObjectByName('Comb_front')).toBeDefined();
-      expect(comb.group.getObjectByName('Comb_back')).toBeDefined();
+    for (let frameNumber = 1; frameNumber <= dimensions.broodBox.frameCount; frameNumber += 1) {
+      const role = springFrameRole(frameNumber);
+      const comb = createComb(frameNumber);
+
+      for (const face of ['front', 'back'] as const) {
+        const has = (content: string): boolean =>
+          comb.group.getObjectByName(`Comb_${content}_${face}`) !== undefined;
+
+        expect(has('empty'), `frame ${frameNumber} ${face} needs cells`).toBe(true);
+
+        if (role === 'side') {
+          expect(has('honey'), `side frame ${frameNumber} must stay empty`).toBe(false);
+          expect(has('cappedBrood')).toBe(false);
+        } else if (role === 'stores') {
+          expect(has('honey'), `stores frame ${frameNumber} stores honey`).toBe(true);
+          for (const content of noBrood) {
+            expect(has(content), `stores frame ${frameNumber} has no ${content}`).toBe(false);
+          }
+        } else {
+          for (const content of broodContents) {
+            expect(has(content), `brood frame ${frameNumber} ${face} misses ${content}`).toBe(true);
+          }
+        }
+      }
 
       comb.dispose();
     }
