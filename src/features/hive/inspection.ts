@@ -23,6 +23,8 @@ const TAP_TOLERANCE_PIXELS = 8;
 export interface HiveInspection {
   /** Whether a component is currently being lifted or returned. */
   readonly isAnimating: boolean;
+  /** Whether every removable component is off, so the brood frames are reachable. */
+  readonly isFullyOpen: boolean;
   /**
    * The centre in world space of the component the renderer's depth of field
    * focuses on: the one lifted most recently while it is held or resting, or
@@ -241,6 +243,10 @@ export function createHiveInspection(
   return {
     get isAnimating(): boolean {
       return motion !== null;
+    },
+
+    get isFullyOpen(): boolean {
+      return nextToRemove(state) === null;
     },
 
     get focusPoint(): Vector3 | null {

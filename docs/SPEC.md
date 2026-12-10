@@ -137,11 +137,20 @@ Legno con venature e usura, propoli e cera sui bordi e sui portafavi, lamiera zi
 - Lo stato della colonia (popolazione di operaie e fuchi, estensione e fase della covata, scorte di miele e polline, celle reali, glomere) è **derivato dal mese e dal meteo scelti** con una simulazione semplice.
 - Esempi: in primavera covata in espansione e presenza di fuchi; d'estate melario pieno; in inverno niente covata o quasi, api raccolte in glomere.
 - Lo stato si calcola con **funzioni pure e deterministiche**, con un seme casuale fisso per ogni combinazione di mese e meteo, così la stessa scelta produce sempre la stessa arnia *(tecnica)*.
+- **Fino alla fase 6 (11.4) la colonia è una primavera fissa** (decisione dell'utente, PRD #50): mese e meteo cambiano solo cielo e luce. Il modello stagionale di questo paragrafo arriva con la fase 6.
 
 ### 4.2 Contenuto dei favi
 - Celle esagonali su entrambe le facce, con questi contenuti: vuota, **uova**, **larve** (giovani e mature), **covata opercolata**, **covata maschile** (opercoli a cupola), **polline** (in diversi colori), **nettare**, **miele opercolato**, **celle reali**.
 - Distribuzione tipica: covata al centro dei telaini centrali, corona di polline attorno, miele nella parte alta e nei telaini laterali; covata maschile verso i bordi bassi.
 - I telaini da melario contengono miele e nettare, mai covata (la regina non passa l'escludiregina).
+
+### 4.3 Colonia di primavera della fase 2
+- Nella fase 2 la colonia del nido è **una primavera fissa**, calcolata da **funzioni pure e deterministiche** in `src/domain/` con **un unico seme** (ADR 0004). Non dipende dal mese né dal meteo scelti: aprendo lo stesso telaino con due selezioni diverse, le celle sono identiche una per una.
+- Il nido è una colonia forte in espansione, da un lato all'altro: **telaino laterale in costruzione, telaino di scorte, sei telaini di covata al centro, telaino di scorte, telaino laterale in costruzione** (numerate da sinistra guardando la porticina).
+- I sei telaini centrali mostrano covata opercolata al centro, una corona attorno e miele nella parte alta; i telaini di scorte hanno miele sopra celle vuote; i telaini laterali sono in gran parte vuoti (favo nuovo in alto, foglio cereo sotto). I melari contengono miele e nettare, **mai covata**.
+- Ogni faccia del favo ha il proprio contenuto, generato dallo stesso stato della colonia.
+- In questa prima fetta della fase 2 il contenuto delle celle distingue solo **vuota, opercolata e miele**; uova, larve, polline, covata maschile e celle reali arrivano con gli altri ticket della fase 2.
+- Il contenuto delle celle arriva dal dominio: il rendering legge lo stato e non decide mai cosa contiene una cella (ADR 0004). Le celle si disegnano con istanziazione (ADR 0005).
 
 ---
 
@@ -268,6 +277,8 @@ Ordine pensato per vedere presto l'arnia e un telaino ispezionabile. Le fasi 1�
 | 6 | Apiario, vegetazione e fioriture per mese, pioggia visibile, stato della colonia per stagione (il selettore arriva nella fase 1b) | La stessa arnia a marzo e a dicembre |
 | 7 | Nervosismo, volo dalla porticina, fumo, audio spaziale | Api che reagiscono a come si lavora |
 | 8 | Comandi touch, rifinitura delle prestazioni su mobile | Simulatore usabile da tablet e telefono |
+
+**Fase 2** è sviluppata a fette verticali (PRD #50). La prima fetta porta il percorso completo dominio → favo istanziato → estrazione → vista ravvicinata → ritorno: la colonia di primavera fissa di §4.3, le celle esagonali 3D del telaino in mano (vuota, opercolata, miele), il sollevamento di un telaino del nido con animazione GSAP quando melario ed escludiregina sono tolti, la rotazione libera nel close-up e il ritorno al proprio posto con un pulsante. Le fette successive aggiungono gli altri contenuti delle celle, la scheda di identificazione, il telaino «Gira», il cavalletto e il resto del PRD.
 
 ---
 

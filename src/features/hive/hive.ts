@@ -130,6 +130,7 @@ export async function loadHive(): Promise<LoadedHive> {
   layout.frames.forEach((position, index) => {
     const clone = frame.clone(true);
     clone.name = `BroodFrame_${index + 1}`;
+    clone.userData.frameNumber = index + 1;
     place(clone, position);
     frames.add(clone);
   });

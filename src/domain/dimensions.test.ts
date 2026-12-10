@@ -306,6 +306,16 @@ describe('dimensions.json', () => {
     expect(dimensions.inspection.restClearance).toBeGreaterThan(0);
     expect(dimensions.inspection.restSpacing).toBeGreaterThan(0);
     expect(dimensions.inspection.liftHeight).toBeGreaterThan(0);
+    expect(dimensions.inspection.closeUpDistance).toBeGreaterThan(0);
+  });
+
+  it('loads the comb cell measurements from the shared file', () => {
+    expect(dimensions.comb.cellSize).toBeCloseTo(5.4);
+    expect(dimensions.comb.cellDepth).toBeGreaterThan(0);
+    expect(dimensions.comb.wallThickness).toBeGreaterThan(0);
+    expect(dimensions.comb.wallThickness).toBeLessThan(dimensions.comb.cellSize);
+    expect(dimensions.comb.midribThickness).toBeGreaterThan(0);
+    expect(dimensions.comb.margin).toBeGreaterThan(0);
   });
 
   it('keeps the inner cover feeder hole inside the tray board and the roof over the boxes', () => {
