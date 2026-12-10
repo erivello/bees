@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { InstancedMesh, Mesh } from 'three';
+import { InstancedMesh, Mesh, type Material } from 'three';
 import { CELL_CONTENTS, springFrameRole } from '../../domain/comb';
 import { dimensions, millimetresToMetres } from '../../domain/dimensions';
+import { skipsScreenSpaceAO } from '../environment/screen-space-ao';
 import { createComb } from './comb';
 
 describe('instanced comb rendering', () => {
@@ -24,6 +25,24 @@ describe('instanced comb rendering', () => {
     expect(singles).toHaveLength(0);
     for (const mesh of instanced) {
       expect(mesh.count).toBeGreaterThan(0);
+    }
+
+    comb.dispose();
+  });
+
+  it('keeps every comb material out of the High-tier GTAO, which would turn the cells black', () => {
+    const comb = createComb(5);
+    const materials: Material[] = [];
+
+    comb.group.traverse((child) => {
+      if (child instanceof InstancedMesh) {
+        materials.push(...(Array.isArray(child.material) ? child.material : [child.material]));
+      }
+    });
+
+    expect(materials.length).toBeGreaterThan(0);
+    for (const material of materials) {
+      expect(skipsScreenSpaceAO(material)).toBe(true);
     }
 
     comb.dispose();
