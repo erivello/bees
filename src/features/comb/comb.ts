@@ -32,17 +32,22 @@ interface WaxStop {
   readonly wall: Rgb;
 }
 
+/** Fresh new comb on the side frames being drawn: near white (R7). */
+const NEW_WAX: Rgb = [0.96, 0.94, 0.84];
+
 /**
  * The wax colours along the age scale, from fresh new comb to old brood wax
- * (R7). Fresh new comb on the side frames is near white, young super comb light
- * yellow, older brood-box wax amber and the oldest brood wax brown. Tune the
- * wax look here and nowhere else.
+ * (R7): near-white new comb, light-yellow super comb, amber brood-box wax and
+ * the oldest brown brood wax, darkened by cocoons. Linear values like every
+ * vertex colour; on screen they read about sRGB (250, 249, 237),
+ * (246, 226, 149), (199, 145, 63) and (118, 74, 39). Tune the wax look here and
+ * nowhere else.
  */
 const WAX_STOPS: readonly WaxStop[] = [
-  { age: WAX_AGE.newComb, wall: [0.96, 0.94, 0.84] },
-  { age: WAX_AGE.superComb, wall: [0.94, 0.86, 0.52] },
-  { age: WAX_AGE.outerBrood, wall: [0.8, 0.6, 0.28] },
-  { age: WAX_AGE.oldBrood, wall: [0.42, 0.26, 0.12] },
+  { age: WAX_AGE.newComb, wall: NEW_WAX },
+  { age: WAX_AGE.superComb, wall: [0.92, 0.76, 0.3] },
+  { age: WAX_AGE.outerBrood, wall: [0.58, 0.28, 0.05] },
+  { age: WAX_AGE.oldBrood, wall: [0.18, 0.07, 0.02] },
 ];
 
 /** The wall, floor and foundation colours of one age, all in linear space. */
@@ -60,7 +65,7 @@ interface WaxPalette {
  * entries for `empty` and `undrawnFoundation` only keep the record exhaustive.
  */
 const CONTENT_COLOURS: Record<CellContent, Rgb> = {
-  empty: [0.96, 0.94, 0.84],
+  empty: NEW_WAX,
   egg: [0.99, 0.97, 0.88],
   youngLarva: [0.98, 0.95, 0.84],
   matureLarva: [0.95, 0.9, 0.72],
@@ -72,7 +77,7 @@ const CONTENT_COLOURS: Record<CellContent, Rgb> = {
   pollenRust: [0.64, 0.32, 0.12],
   nectar: [0.83, 0.56, 0.12],
   honey: [0.86, 0.58, 0.16],
-  undrawnFoundation: [0.96, 0.94, 0.84],
+  undrawnFoundation: NEW_WAX,
 };
 
 function mix(from: number, to: number, t: number): number {
@@ -96,7 +101,7 @@ function waxWallColour(age: WaxAge): Rgb {
       return mixColour(previous.wall, next.wall, t);
     }
   }
-  return WAX_STOPS[WAX_STOPS.length - 1]?.wall ?? [0.96, 0.94, 0.84];
+  return WAX_STOPS[WAX_STOPS.length - 1]?.wall ?? NEW_WAX;
 }
 
 /**
