@@ -15,6 +15,10 @@ describe('i18n', () => {
     expect(t('benchmark.phaseOrbit')).not.toBe('');
     expect(t('benchmark.budget30')).not.toBe('');
     expect(t('frame.putBack')).not.toBe('');
+    expect(t('frame.turn')).toBe('Gira');
+    expect(t('frame.boxBrood')).toBe('Nido');
+    expect(t('frame.boxSuper')).toBe('Melario');
+    expect(t('frame.held')).not.toBe('');
   });
 
   it('fails loudly when a translation key is missing', () => {

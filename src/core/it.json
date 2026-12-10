@@ -8,6 +8,10 @@
     "error": "Impossibile caricare il modello dell'arnia."
   },
   "frame": {
+    "boxBrood": "Nido",
+    "boxSuper": "Melario",
+    "held": "{box} — telaino {number} di {total}",
+    "turn": "Gira",
     "putBack": "Rimetti il telaino"
   },
   "debug": {

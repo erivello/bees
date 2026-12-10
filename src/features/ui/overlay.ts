@@ -1,11 +1,20 @@
 import { t } from '../../core/i18n';
 
+/** One button of the held-frame controls. */
+export interface OverlayAction {
+  readonly text: string;
+  readonly onAction: () => void;
+}
+
 export interface Overlay {
   setStatus(text: string): void;
-  /** Shows a single action button above the scene, e.g. to put a frame back. */
-  showAction(text: string, onAction: () => void): void;
-  /** Hides the action button. */
-  hideAction(): void;
+  /**
+   * Shows the discreet label and the action buttons of the frame held in the
+   * close-up view, e.g. to turn it over or put it back.
+   */
+  showFrameControls(label: string, actions: readonly OverlayAction[]): void;
+  /** Hides the held-frame label and its action buttons. */
+  hideFrameControls(): void;
 }
 
 /** Minimal Italian overlay above the 3D scene. All text comes from the translation file. */
@@ -16,32 +25,44 @@ export function createOverlay(root: HTMLElement): Overlay {
   const status = document.createElement('p');
   status.textContent = t('scene.loading');
 
-  const action = document.createElement('button');
-  action.type = 'button';
-  action.className = 'action-button';
-  action.hidden = true;
+  const controls = document.createElement('div');
+  controls.className = 'frame-controls';
+  controls.hidden = true;
 
-  let actionHandler: (() => void) | null = null;
-  action.addEventListener('click', () => {
-    actionHandler?.();
-  });
+  const label = document.createElement('p');
+  label.className = 'frame-controls__label';
+  label.setAttribute('role', 'status');
 
-  root.append(title, status, action);
+  const buttons = document.createElement('div');
+  buttons.className = 'frame-controls__buttons';
+
+  controls.append(label, buttons);
+  root.append(title, status, controls);
 
   return {
     setStatus(text: string): void {
       status.textContent = text;
     },
 
-    showAction(text: string, onAction: () => void): void {
-      action.textContent = text;
-      actionHandler = onAction;
-      action.hidden = false;
+    showFrameControls(text: string, actions: readonly OverlayAction[]): void {
+      label.textContent = text;
+      buttons.replaceChildren(
+        ...actions.map((action) => {
+          const button = document.createElement('button');
+          button.type = 'button';
+          button.className = 'action-button';
+          button.textContent = action.text;
+          button.addEventListener('click', action.onAction);
+          return button;
+        }),
+      );
+      controls.hidden = false;
     },
 
-    hideAction(): void {
-      action.hidden = true;
-      actionHandler = null;
+    hideFrameControls(): void {
+      controls.hidden = true;
+      label.textContent = '';
+      buttons.replaceChildren();
     },
   };
 }
