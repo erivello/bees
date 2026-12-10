@@ -3,7 +3,7 @@ import { BoxGeometry, Group, Mesh, MeshBasicMaterial, PerspectiveCamera, Vector3
 import type { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { advanceAnimationTime, resetAnimationTime } from '../../../tests/support/gsap-clock';
 import { dimensions, frameBottomInBox, millimetresToMetres } from '../../domain/dimensions';
-import { BROOD_FRAME_NODES } from '../../domain/model-contract';
+import { BROOD_FRAME_NAME_PREFIX, BROOD_FRAME_NODES } from '../../domain/model-contract';
 import type { Overlay } from '../ui/overlay';
 import type { LoadedHive } from '../hive/hive';
 import { createFrameInspection, type FrameInspection } from './frame-inspection';
@@ -38,7 +38,7 @@ function createHarness(canLift = true): Harness {
   const slotY = millimetresToMetres(frameBottomInBox(dimensions.broodBox, dimensions.frameRest));
 
   const frame = new Group();
-  frame.name = 'BroodFrame_4';
+  frame.name = `${BROOD_FRAME_NAME_PREFIX}4`;
   frame.userData.frameNumber = 4;
   frame.position.set(0, slotY, 0);
 
@@ -143,6 +143,8 @@ function rotationAxis(value: { x: number; y: number; z: number }): Vector3 {
 }
 
 const LIFT_SECONDS = 0.8;
+const UPRIGHT_SECONDS = 0.3;
+const RETURN_SECONDS = 0.7;
 
 beforeEach(resetAnimationTime);
 
@@ -227,6 +229,48 @@ describe('lifting a brood frame', () => {
     expect(Math.abs(axis.y)).toBeGreaterThan(Math.abs(axis.x));
   });
 
+  it('turns the frame upright before it descends past the rim (R12.a)', () => {
+    const harness = createHarness();
+    const rim = millimetresToMetres(dimensions.broodBox.wallHeight);
+    const halfDiagonal = millimetresToMetres(
+      Math.hypot(dimensions.broodBox.frameHeight, dimensions.broodBox.topBarLength) / 2,
+    );
+
+    liftFrame(harness);
+    advanceAnimationTime(LIFT_SECONDS);
+
+    const pivot = harness.frame.parent;
+    if (!pivot) {
+      throw new Error('The frame is not held.');
+    }
+    const heldCentre = pivot.position.y;
+
+    // Turn it well away from upright before putting it back.
+    harness.fire('pointerdown', pointer({ clientX: 400, clientY: 300 }));
+    harness.fire('pointermove', pointer({ clientX: 500, clientY: 420 }));
+    harness.fire('pointerup', pointer({ clientX: 500, clientY: 420 }));
+
+    harness.overlay.trigger();
+    // The upright turn happens first, with the frame still at the held height.
+    advanceAnimationTime(UPRIGHT_SECONDS);
+
+    expect(pivot.quaternion.x).toBeCloseTo(0, 6);
+    expect(pivot.quaternion.y).toBeCloseTo(0, 6);
+    expect(pivot.quaternion.z).toBeCloseTo(0, 6);
+    expect(pivot.position.y).toBeCloseTo(heldCentre, 6);
+    expect(pivot.position.y - halfDiagonal).toBeGreaterThanOrEqual(rim);
+
+    // Halfway through the descent it is still upright and has cleared the rim.
+    advanceAnimationTime(RETURN_SECONDS / 2);
+    expect(pivot.quaternion.x).toBeCloseTo(0, 6);
+    expect(pivot.quaternion.y).toBeCloseTo(0, 6);
+    expect(pivot.quaternion.z).toBeCloseTo(0, 6);
+    expect(pivot.position.y).toBeLessThan(heldCentre);
+
+    advanceAnimationTime(RETURN_SECONDS);
+    expect(harness.inspection.isHeld).toBe(false);
+  });
+
   it('puts the frame back in its own slot, upright, and restores the camera (R12.a)', () => {
     const harness = createHarness();
     const slot = harness.frame.position.clone();
@@ -243,7 +287,7 @@ describe('lifting a brood frame', () => {
     harness.fire('pointerup', pointer({ clientX: 470, clientY: 360 }));
 
     harness.overlay.trigger();
-    advanceAnimationTime(LIFT_SECONDS);
+    advanceAnimationTime(UPRIGHT_SECONDS + RETURN_SECONDS);
 
     expect(harness.inspection.isHeld).toBe(false);
     expect(harness.inspection.isAnimating).toBe(false);

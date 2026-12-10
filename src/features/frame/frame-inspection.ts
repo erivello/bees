@@ -17,7 +17,9 @@ import type { LoadedHive } from '../hive/hive';
 import type { Overlay } from '../ui/overlay';
 
 const LIFT_DURATION_SECONDS = 0.8;
-const RETURN_DURATION_SECONDS = 0.8;
+/** Time spent turning a held frame upright before it starts to descend. */
+const UPRIGHT_DURATION_SECONDS = 0.3;
+const RETURN_DURATION_SECONDS = 0.7;
 const TAP_TOLERANCE_PIXELS = 8;
 const DRAG_RADIANS_PER_PIXEL = 0.008;
 /** How far the close-up camera rises above the held frame, per metre of distance. */
@@ -265,13 +267,14 @@ export function createFrameInspection(options: FrameInspectionOptions): FrameIns
     const turn = { progress: 0 };
 
     const timeline = gsap.timeline();
-    // Slerp the frame upright again while it goes down, so it never descends
-    // through the box still tilted.
+    // Turn the frame upright first, while it is still above the rim, and only
+    // then lower it and pull the camera back. Doing both at once would drag a
+    // tilted frame through the box walls and the neighbouring frames.
     timeline.to(
       turn,
       {
         progress: 1,
-        duration: RETURN_DURATION_SECONDS,
+        duration: UPRIGHT_DURATION_SECONDS,
         ease: 'sine.inOut',
         onUpdate: () => {
           returning.pivot.quaternion.slerpQuaternions(
@@ -285,8 +288,12 @@ export function createFrameInspection(options: FrameInspectionOptions): FrameIns
     );
     timeline.to(
       returning.pivot.position,
-      { y: returning.slotCentreY, duration: RETURN_DURATION_SECONDS, ease: 'sine.inOut' },
-      0,
+      {
+        y: returning.slotCentreY,
+        duration: RETURN_DURATION_SECONDS,
+        ease: 'sine.inOut',
+      },
+      UPRIGHT_DURATION_SECONDS,
     );
     timeline.to(
       camera.position,
@@ -297,7 +304,7 @@ export function createFrameInspection(options: FrameInspectionOptions): FrameIns
         duration: RETURN_DURATION_SECONDS,
         ease: 'sine.inOut',
       },
-      0,
+      UPRIGHT_DURATION_SECONDS,
     );
     timeline.to(
       controls.target,
@@ -309,7 +316,7 @@ export function createFrameInspection(options: FrameInspectionOptions): FrameIns
         ease: 'sine.inOut',
         onUpdate: () => camera.lookAt(controls.target),
       },
-      0,
+      UPRIGHT_DURATION_SECONDS,
     );
     timeline.eventCallback('onComplete', () => {
       returning.pivot.quaternion.copy(neutralQuaternion);
@@ -371,6 +378,7 @@ export function createFrameInspection(options: FrameInspectionOptions): FrameIns
   function onPointerDown(event: PointerEvent): void {
     if (!event.isPrimary || event.button !== 0) {
       pressPointerId = null;
+      rotating = false;
       return;
     }
     pressX = event.clientX;

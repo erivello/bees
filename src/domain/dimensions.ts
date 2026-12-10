@@ -202,7 +202,10 @@ export interface CombDimensions {
   cellSize: number;
   /** Depth of one cell cavity from the comb midrib to its opening. */
   cellDepth: number;
-  /** Thickness of the wax wall that forms the cells. */
+  /**
+   * Distance the cap sits back from the cell opening. The wax walls
+   * themselves are drawn as single quads, without a modelled thickness.
+   */
   wallThickness: number;
   /** Thickness of the shared midrib between the two comb faces. */
   midribThickness: number;
