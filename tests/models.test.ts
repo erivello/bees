@@ -12,6 +12,7 @@ import {
   rebateShelfInBox,
   type Size3,
 } from '../src/domain/dimensions';
+import { frameRackExternalSize } from '../src/domain/frame-rack';
 import {
   BOTTOM_BOARD_MODEL_FILE,
   BOTTOM_BOARD_NODES,
@@ -21,6 +22,8 @@ import {
   BROOD_FRAME_NODES,
   ENTRANCE_REDUCER_MODEL_FILE,
   ENTRANCE_REDUCER_NODES,
+  FRAME_RACK_MODEL_FILE,
+  FRAME_RACK_NODES,
   INNER_COVER_MODEL_FILE,
   INNER_COVER_NODES,
   LANDING_BOARD_MODEL_FILE,
@@ -297,6 +300,7 @@ function modelSpecs(): ModelSpec[] {
     entranceCanopy,
   } = dimensions;
   const broodBoxModel = broodBoxExternalSizeMetres(broodBox);
+  const rack = frameRackExternalSize();
 
   return [
     {
@@ -404,6 +408,15 @@ function modelSpecs(): ModelSpec[] {
         length: mm(roof.length),
         width: mm(roof.width),
         height: mm(roof.height),
+      },
+    },
+    {
+      fileName: FRAME_RACK_MODEL_FILE,
+      nodes: Object.values(FRAME_RACK_NODES),
+      size: {
+        length: mm(rack.length),
+        width: mm(rack.width),
+        height: mm(rack.height),
       },
     },
   ];
@@ -583,6 +596,17 @@ describe('materials', () => {
     }
     expect(nodeMaterialNames(superBox, SUPER_BOX_NODES.handHoldLeft)).not.toContain('HivePaint');
     expect(nodeMaterialNames(superBox, SUPER_BOX_NODES.handHoldRight)).not.toContain('HivePaint');
+  });
+
+  it('builds the frame rack from bare fir', () => {
+    const rack = readGlb(FRAME_RACK_MODEL_FILE).json;
+    const names = (rack.materials ?? []).map((material) => material.name);
+
+    expect(names).toContain('HiveWood');
+    expect(names).not.toContain('HivePaint');
+    for (const node of [FRAME_RACK_NODES.rails, FRAME_RACK_NODES.legs, FRAME_RACK_NODES.braces]) {
+      expect(nodeMaterialNames(rack, node)).toContain('HiveWood');
+    }
   });
 });
 

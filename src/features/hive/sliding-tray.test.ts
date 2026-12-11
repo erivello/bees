@@ -24,7 +24,11 @@ function pointer(overrides: Partial<PointerEvent>): PointerEvent {
   } as PointerEvent;
 }
 
-function createHarness(blocked = false, canInteract: () => boolean = () => true): Harness {
+function createHarness(
+  blocked = false,
+  canInteract: () => boolean = () => true,
+  occluder?: Group,
+): Harness {
   const trayGroup = new Group();
   trayGroup.name = TRAY_NODES.root;
 
@@ -53,7 +57,10 @@ function createHarness(blocked = false, canInteract: () => boolean = () => true)
     removeEventListener: (type: string) => listeners.delete(type),
   } as unknown as HTMLElement;
 
-  const tray = createSlidingTray(root, camera, domElement, { canInteract });
+  const tray = createSlidingTray(root, camera, domElement, {
+    canInteract,
+    pickRoots: occluder ? [root, occluder] : [root],
+  });
 
   return {
     tray,
@@ -181,6 +188,23 @@ describe('sliding tray input', () => {
 
   it('does not pick the tray through the hive above it', () => {
     const { tray, trayGroup, fire } = createHarness(true);
+
+    fire('pointerdown', pointer({}));
+    fire('pointerup', pointer({}));
+    advanceAnimationTime(durationSeconds());
+
+    expect(trayGroup.position.z).toBeCloseTo(0, 9);
+    expect(tray.isAnimating).toBe(false);
+  });
+
+  it('does not pick the tray through a rack object in front of it (R11)', () => {
+    const occluder = new Group();
+    const blocker = new Mesh(new BoxGeometry(2, 2, 0.2), new MeshBasicMaterial());
+    blocker.position.set(0, 0, 1);
+    occluder.add(blocker);
+    occluder.updateWorldMatrix(true, true);
+
+    const { tray, trayGroup, fire } = createHarness(false, () => true, occluder);
 
     fire('pointerdown', pointer({}));
     fire('pointerup', pointer({}));

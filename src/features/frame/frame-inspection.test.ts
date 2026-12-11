@@ -1,9 +1,21 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { BoxGeometry, Group, Mesh, MeshBasicMaterial, PerspectiveCamera, Vector3 } from 'three';
+import {
+  BoxGeometry,
+  Group,
+  InstancedMesh,
+  Mesh,
+  MeshBasicMaterial,
+  PerspectiveCamera,
+  Raycaster,
+  Vector3,
+  type Intersection,
+  type Object3D,
+} from 'three';
 import type { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { advanceAnimationTime, resetAnimationTime } from '../../../tests/support/gsap-clock';
 import { springFrameRole, type FrameKind } from '../../domain/comb';
 import { dimensions, frameBottomInBox, millimetresToMetres } from '../../domain/dimensions';
+import { frameRackSlotOffsets } from '../../domain/frame-rack';
 import { hiveLayout } from '../../domain/hive';
 import {
   BROOD_FRAME_NAME_PREFIX,
@@ -18,7 +30,10 @@ import { createFrameInspection, type FrameInspection } from './frame-inspection'
 interface Harness {
   inspection: FrameInspection;
   root: Group;
+  rack: Group;
   frame: Group;
+  /** Additional frames in the box, for extracting more than one. */
+  extraFrames: Group[];
   camera: PerspectiveCamera;
   controls: OrbitControls;
   overlay: {
@@ -27,6 +42,9 @@ interface Harness {
     press(text: string): void;
   };
   readonly renderRequests: number;
+  setCanLiftBrood(value: boolean): void;
+  setCanLiftSuper(value: boolean): void;
+  setCanPutBack(value: boolean): void;
   fire(type: 'pointerdown' | 'pointermove' | 'pointerup', event: PointerEvent): void;
   wheel(deltaY: number): void;
 }
@@ -46,11 +64,19 @@ function wheelEvent(deltaY: number): WheelEvent {
   return { deltaY, preventDefault: () => {} } as WheelEvent;
 }
 
+interface ExtraFrame {
+  kind: FrameKind;
+  frameNumber: number;
+  /** Where the frame sits across the box, to keep it clear of the first one. */
+  x?: number;
+}
+
 interface HarnessOptions {
   canLiftBrood?: boolean;
   canLiftSuper?: boolean;
   kind?: FrameKind;
   frameNumber?: number;
+  extraFrames?: ExtraFrame[];
 }
 
 function createHarness(options: HarnessOptions = {}): Harness {
@@ -59,27 +85,45 @@ function createHarness(options: HarnessOptions = {}): Harness {
     canLiftSuper = true,
     kind = 'brood',
     frameNumber = kind === 'super' ? 5 : 4,
+    extraFrames: extraSpecs = [],
   } = options;
+
+  let canBrood = canLiftBrood;
+  let canSuper = canLiftSuper;
+  let putBackBrood = canLiftBrood;
+  let putBackSuper = canLiftSuper;
+
+  const slotYFor = (frameKind: FrameKind, number: number): number =>
+    frameKind === 'super'
+      ? (hiveLayout().superFrames[number - 1]?.y ?? 0)
+      : millimetresToMetres(frameBottomInBox(dimensions.broodBox, dimensions.frameRest));
+
+  const makeFrame = (frameKind: FrameKind, number: number, x: number, z: number): Group => {
+    const created = new Group();
+    created.name = `${frameKind === 'super' ? SUPER_FRAME_NAME_PREFIX : BROOD_FRAME_NAME_PREFIX}${number}`;
+    created.userData.frameNumber = number;
+    created.userData.frameKind = frameKind;
+    created.position.set(x, slotYFor(frameKind, number), z);
+
+    const bar = new Mesh(new BoxGeometry(0.05, 0.05, 0.4), new MeshBasicMaterial());
+    bar.name = frameKind === 'super' ? SUPER_FRAME_NODES.topBar : BROOD_FRAME_NODES.topBar;
+    bar.position.set(0, 0.14, 0);
+    created.add(bar);
+    return created;
+  };
 
   const root = new Group();
   root.name = 'Hive';
 
-  const slotY =
-    kind === 'super'
-      ? (hiveLayout().superFrames[frameNumber - 1]?.y ?? 0)
-      : millimetresToMetres(frameBottomInBox(dimensions.broodBox, dimensions.frameRest));
-
-  const frame = new Group();
-  frame.name = `${kind === 'super' ? SUPER_FRAME_NAME_PREFIX : BROOD_FRAME_NAME_PREFIX}${frameNumber}`;
-  frame.userData.frameNumber = frameNumber;
-  frame.userData.frameKind = kind;
-  frame.position.set(0, slotY, 0);
-
-  const topBar = new Mesh(new BoxGeometry(0.05, 0.05, 0.4), new MeshBasicMaterial());
-  topBar.name = kind === 'super' ? SUPER_FRAME_NODES.topBar : BROOD_FRAME_NODES.topBar;
-  topBar.position.set(0, 0.14, 0);
-  frame.add(topBar);
+  const slotY = slotYFor(kind, frameNumber);
+  const frame = makeFrame(kind, frameNumber, 0, 0);
   root.add(frame);
+
+  const extraFrames = extraSpecs.map((spec) => {
+    const extra = makeFrame(spec.kind, spec.frameNumber, spec.x ?? 0.1, 0.25);
+    root.add(extra);
+    return extra;
+  });
 
   const camera = new PerspectiveCamera(45, 800 / 600, 0.01, 100);
   camera.position.set(0, slotY + 0.14, 2);
@@ -92,6 +136,10 @@ function createHarness(options: HarnessOptions = {}): Harness {
   hijack.add(new Mesh(new BoxGeometry(0.2, 0.2, 0.2), new MeshBasicMaterial()));
   hijack.position.set(10, 0, 0);
   root.add(hijack);
+
+  const rack = new Group();
+  rack.name = 'FrameRackStand';
+  rack.position.set(1.2, 0, 0);
 
   const hive = {
     root,
@@ -140,12 +188,14 @@ function createHarness(options: HarnessOptions = {}): Harness {
   let renderRequests = 0;
   const inspection = createFrameInspection({
     hive,
+    rack,
     camera,
     controls,
     domElement,
     overlay,
-    canLiftBrood: () => canLiftBrood,
-    canLiftSuper: () => canLiftSuper,
+    canLiftBrood: () => canBrood,
+    canLiftSuper: () => canSuper,
+    canPutBack: (frameKind) => (frameKind === 'super' ? putBackSuper : putBackBrood),
     requestRender: () => {
       renderRequests += 1;
     },
@@ -154,9 +204,21 @@ function createHarness(options: HarnessOptions = {}): Harness {
   return {
     inspection,
     root,
+    rack,
     frame,
+    extraFrames,
     camera,
     controls,
+    setCanLiftBrood(value: boolean): void {
+      canBrood = value;
+    },
+    setCanLiftSuper(value: boolean): void {
+      canSuper = value;
+    },
+    setCanPutBack(value: boolean): void {
+      putBackBrood = value;
+      putBackSuper = value;
+    },
     overlay: {
       get label(): string | null {
         return label;
@@ -259,7 +321,11 @@ describe('lifting a brood frame', () => {
     advanceAnimationTime(LIFT_SECONDS);
     expect(harness.inspection.isAnimating).toBe(false);
     expect(harness.overlay.label).toBe('Nido — telaino 4 di 10');
-    expect(harness.overlay.actions).toEqual(['Gira', 'Rimetti il telaino']);
+    expect(harness.overlay.actions).toEqual([
+      'Gira',
+      'Appendi al cavalletto',
+      'Rimetti il telaino',
+    ]);
     expect(harness.frame.parent?.name).toBe('HeldBroodFrame');
     expect(harness.frame.getObjectByName('Comb')).toBeDefined();
   });
@@ -567,6 +633,267 @@ describe('lifting a super frame', () => {
   it('does not lift a super frame while the inner cover is on (R8)', () => {
     const harness = createHarness({ kind: 'super', canLiftSuper: false });
 
+    liftFrame(harness);
+    advanceAnimationTime(LIFT_SECONDS);
+
+    expect(harness.inspection.isHeld).toBe(false);
+    expect(harness.inspection.isAnimating).toBe(false);
+  });
+});
+
+describe('the frame rack', () => {
+  const HANG_SECONDS = UPRIGHT_SECONDS + RETURN_SECONDS;
+
+  /** Aims the close-up camera at one object so a tap ray hits it in the centre. */
+  function aimAt(harness: Harness, object: Object3D): void {
+    harness.root.updateWorldMatrix(true, true);
+    harness.rack.updateWorldMatrix(true, true);
+    object.updateWorldMatrix(true, false);
+    const world = object.getWorldPosition(new Vector3());
+    harness.camera.position.copy(world).add(new Vector3(0, 0.05, 1));
+    harness.camera.lookAt(world);
+    harness.camera.updateMatrixWorld(true);
+  }
+
+  function aimAtFrame(harness: Harness, frame: Group): void {
+    const topBar = frame.getObjectByName(
+      frame.userData.frameKind === 'super' ? SUPER_FRAME_NODES.topBar : BROOD_FRAME_NODES.topBar,
+    );
+    if (!topBar) {
+      throw new Error('The frame has no top bar.');
+    }
+    aimAt(harness, topBar);
+  }
+
+  function hangHeldFrame(harness: Harness): void {
+    harness.overlay.press('Appendi al cavalletto');
+    advanceAnimationTime(HANG_SECONDS);
+  }
+
+  it('hangs a held frame on the rack so another frame can be extracted (R11.a)', () => {
+    const harness = createHarness({
+      extraFrames: [{ kind: 'brood', frameNumber: 7, x: -0.15 }],
+    });
+
+    liftFrame(harness);
+    advanceAnimationTime(LIFT_SECONDS);
+    expect(harness.overlay.actions).toContain('Appendi al cavalletto');
+
+    harness.overlay.press('Appendi al cavalletto');
+    expect(harness.inspection.isAnimating).toBe(true);
+    advanceAnimationTime(HANG_SECONDS);
+
+    expect(harness.inspection.isHeld).toBe(false);
+    expect(harness.inspection.isAnimating).toBe(false);
+    expect(harness.overlay.label).toBeNull();
+    expect(harness.frame.parent).toBe(harness.rack);
+    // The hanging frame keeps its comb on show (R11).
+    expect(harness.frame.getObjectByName('Comb')).toBeDefined();
+    // It hangs in the first free slot.
+    expect(harness.frame.position.z).toBeCloseTo(
+      millimetresToMetres(frameRackSlotOffsets()[0] ?? 0),
+      9,
+    );
+
+    // With the hand free, a second frame of the same box comes out.
+    const second = harness.extraFrames[0];
+    if (!second) {
+      throw new Error('The harness has no second frame.');
+    }
+    aimAtFrame(harness, second);
+    liftFrame(harness);
+    advanceAnimationTime(LIFT_SECONDS);
+
+    expect(harness.inspection.isHeld).toBe(true);
+    expect(second.parent?.name).toBe('HeldBroodFrame');
+  });
+
+  it('takes a frame off the rack back into the hand and returns it to its own slot (R11.b, R12.a)', () => {
+    const harness = createHarness();
+    const slot = harness.frame.position.clone();
+
+    liftFrame(harness);
+    advanceAnimationTime(LIFT_SECONDS);
+    hangHeldFrame(harness);
+    expect(harness.frame.parent).toBe(harness.rack);
+
+    aimAtFrame(harness, harness.frame);
+    liftFrame(harness);
+    advanceAnimationTime(LIFT_SECONDS);
+
+    expect(harness.inspection.isHeld).toBe(true);
+    expect(harness.frame.parent?.name).toBe('HeldBroodFrame');
+
+    harness.overlay.press('Rimetti il telaino');
+    advanceAnimationTime(UPRIGHT_SECONDS + RETURN_SECONDS);
+
+    expect(harness.inspection.isHeld).toBe(false);
+    expect(harness.frame.parent).toBe(harness.root);
+    expect(harness.frame.position.distanceTo(slot)).toBeLessThan(1e-9);
+    expect(harness.frame.quaternion.y).toBeCloseTo(0, 9);
+  });
+
+  it('keeps the comb on a hanging frame, picked through one invisible box (R11.b)', () => {
+    const harness = createHarness();
+
+    liftFrame(harness);
+    advanceAnimationTime(LIFT_SECONDS);
+    const comb = harness.frame.getObjectByName('Comb');
+    hangHeldFrame(harness);
+
+    expect(harness.frame.getObjectByName('Comb')).toBe(comb);
+    const picker = harness.frame.getObjectByName('RackCombPicker');
+    expect(picker).toBeInstanceOf(Mesh);
+    expect(picker?.visible).toBe(false);
+    // The cells answer no rays while the frame hangs, so a tap stays cheap.
+    const raycaster = new Raycaster(new Vector3(0, 0, 0), new Vector3(1, 0, 0));
+    comb?.traverse((object) => {
+      if (object instanceof InstancedMesh) {
+        const hits: Intersection[] = [];
+        object.raycast(raycaster, hits);
+        expect(hits).toHaveLength(0);
+      }
+    });
+
+    // A tap in the middle of the comb takes the frame back with the same comb.
+    if (!picker) {
+      throw new Error('The hanging frame has no comb picker.');
+    }
+    aimAt(harness, picker);
+    liftFrame(harness);
+    advanceAnimationTime(LIFT_SECONDS);
+
+    expect(harness.inspection.isHeld).toBe(true);
+    expect(harness.frame.getObjectByName('Comb')).toBe(comb);
+    expect(harness.frame.getObjectByName('RackCombPicker')).toBeUndefined();
+
+    // Back in its box, the frame shows no comb again.
+    harness.overlay.press('Rimetti il telaino');
+    advanceAnimationTime(UPRIGHT_SECONDS + RETURN_SECONDS);
+    expect(harness.frame.getObjectByName('Comb')).toBeUndefined();
+  });
+
+  it('hangs both a super frame and a brood frame on the rack (R11.c)', () => {
+    const harness = createHarness({
+      extraFrames: [{ kind: 'super', frameNumber: 5, x: -0.2 }],
+    });
+
+    liftFrame(harness);
+    advanceAnimationTime(LIFT_SECONDS);
+    hangHeldFrame(harness);
+
+    const superFrame = harness.extraFrames[0];
+    if (!superFrame) {
+      throw new Error('The harness has no super frame.');
+    }
+    aimAtFrame(harness, superFrame);
+    liftFrame(harness);
+    advanceAnimationTime(LIFT_SECONDS);
+    expect(harness.inspection.isHeld).toBe(true);
+    hangHeldFrame(harness);
+
+    expect(harness.frame.parent).toBe(harness.rack);
+    expect(superFrame.parent).toBe(harness.rack);
+    // Each takes its own slot.
+    expect(harness.frame.position.z).not.toBeCloseTo(superFrame.position.z, 6);
+  });
+
+  it('keeps put-back available when extraction is only paused by an animation (R12)', () => {
+    const harness = createHarness();
+
+    liftFrame(harness);
+    advanceAnimationTime(LIFT_SECONDS);
+    hangHeldFrame(harness);
+
+    // Extraction is paused (as the live app does while a component animates),
+    // but the box state still allows the frame to go back.
+    harness.setCanLiftBrood(false);
+    aimAtFrame(harness, harness.frame);
+    liftFrame(harness);
+    advanceAnimationTime(LIFT_SECONDS);
+
+    expect(harness.inspection.isHeld).toBe(true);
+    expect(harness.overlay.actions).toContain('Rimetti il telaino');
+  });
+
+  it("does not offer put-back while the frame's own box is closed (R8, R12)", () => {
+    const harness = createHarness();
+
+    liftFrame(harness);
+    advanceAnimationTime(LIFT_SECONDS);
+    hangHeldFrame(harness);
+
+    // The box has been closed again while the frame was on the rack.
+    harness.setCanPutBack(false);
+    aimAtFrame(harness, harness.frame);
+    liftFrame(harness);
+    advanceAnimationTime(LIFT_SECONDS);
+
+    expect(harness.inspection.isHeld).toBe(true);
+    expect(harness.overlay.actions).toContain('Gira');
+    expect(harness.overlay.actions).toContain('Appendi al cavalletto');
+    expect(harness.overlay.actions).not.toContain('Rimetti il telaino');
+  });
+
+  it('does not offer put-back while the frame super is on the ground (R8, R12)', () => {
+    const harness = createHarness({ kind: 'super' });
+
+    liftFrame(harness);
+    advanceAnimationTime(LIFT_SECONDS);
+    hangHeldFrame(harness);
+
+    // The super has been taken off the hive while its frame was on the rack.
+    harness.setCanPutBack(false);
+    aimAtFrame(harness, harness.frame);
+    liftFrame(harness);
+    advanceAnimationTime(LIFT_SECONDS);
+
+    expect(harness.inspection.isHeld).toBe(true);
+    expect(harness.overlay.actions).not.toContain('Rimetti il telaino');
+  });
+
+  /** Puts a big opaque box in `root`, centred on a world point. */
+  function addBlocker(root: Group, worldPosition: Vector3): void {
+    const blocker = new Mesh(new BoxGeometry(0.6, 0.6, 0.2), new MeshBasicMaterial());
+    root.updateWorldMatrix(true, true);
+    root.add(blocker);
+    blocker.position.copy(root.worldToLocal(worldPosition.clone()));
+    root.updateWorldMatrix(true, true);
+  }
+
+  it('does not open the hive through a rack object in front of it (R11)', () => {
+    const harness = createHarness();
+    const topBar = harness.frame.getObjectByName(BROOD_FRAME_NODES.topBar);
+    if (!topBar) {
+      throw new Error('The frame has no top bar.');
+    }
+    harness.root.updateWorldMatrix(true, true);
+    const world = topBar.getWorldPosition(new Vector3());
+    addBlocker(harness.rack, world.clone().add(new Vector3(0, 0, 0.4)));
+
+    aimAt(harness, topBar);
+    liftFrame(harness);
+    advanceAnimationTime(LIFT_SECONDS);
+
+    expect(harness.inspection.isHeld).toBe(false);
+    expect(harness.inspection.isAnimating).toBe(false);
+  });
+
+  it('does not pick a rack frame through the hive in front of it (R11)', () => {
+    const harness = createHarness();
+    liftFrame(harness);
+    advanceAnimationTime(LIFT_SECONDS);
+    hangHeldFrame(harness);
+
+    const topBar = harness.frame.getObjectByName(BROOD_FRAME_NODES.topBar);
+    if (!topBar) {
+      throw new Error('The frame has no top bar.');
+    }
+    harness.rack.updateWorldMatrix(true, true);
+    const world = topBar.getWorldPosition(new Vector3());
+    addBlocker(harness.root, world.clone().add(new Vector3(0, 0, 0.4)));
+
+    aimAt(harness, topBar);
     liftFrame(harness);
     advanceAnimationTime(LIFT_SECONDS);
 

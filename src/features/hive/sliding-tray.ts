@@ -1,5 +1,6 @@
 import { gsap } from 'gsap';
-import { Raycaster, Vector2, type Camera, type Object3D } from 'three';
+import type { Camera, Object3D } from 'three';
+import { ScenePicker, isPartOf } from '../../core/pick';
 import { TRAY_NODES } from '../../domain/model-contract';
 import {
   createTrayState,
@@ -19,20 +20,14 @@ export interface SlidingTray {
   dispose(): void;
 }
 
-function isPartOf(object: Object3D, ancestor: Object3D): boolean {
-  let current: Object3D | null = object;
-  while (current) {
-    if (current === ancestor) {
-      return true;
-    }
-    current = current.parent;
-  }
-  return false;
-}
-
 export interface SlidingTrayOptions {
   /** Whether taps should be handled, e.g. false while a frame is held. */
   canInteract?(): boolean;
+  /**
+   * Every scene root a tap ray can hit, so the tray is not picked through the
+   * hive or the rack in front of it. Defaults to the hive root.
+   */
+  pickRoots?: readonly Object3D[];
 }
 
 /**
@@ -54,8 +49,8 @@ export function createSlidingTray(
 
   const tray: Object3D = trayNode;
   const closedPosition = tray.position.clone();
-  const raycaster = new Raycaster();
-  const pointer = new Vector2();
+  const picker = new ScenePicker();
+  const pickRoots = options.pickRoots ?? [root];
 
   let state: TrayState = createTrayState();
   let slide: gsap.core.Tween | null = null;
@@ -64,15 +59,8 @@ export function createSlidingTray(
   let pressPointerId: number | null = null;
 
   function pickTray(event: PointerEvent): boolean {
-    const rect = domElement.getBoundingClientRect();
-    pointer.set(
-      ((event.clientX - rect.left) / rect.width) * 2 - 1,
-      -((event.clientY - rect.top) / rect.height) * 2 + 1,
-    );
-    raycaster.setFromCamera(pointer, camera);
-
-    const [nearest] = raycaster.intersectObject(root, true);
-    return nearest !== undefined && isPartOf(nearest.object, tray);
+    const nearest = picker.nearest(event, camera, domElement, pickRoots);
+    return nearest !== null && isPartOf(nearest.object, tray);
   }
 
   function slideTo(targetState: TrayState): void {

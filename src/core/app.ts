@@ -28,6 +28,7 @@ import {
 import { DEFAULT_SKY_SETTINGS, type SkySettings } from '../domain/sky';
 import type { TextureResolution } from '../domain/texture-sets';
 import { loadHive } from '../features/hive/hive';
+import { loadFrameRack } from '../features/frame/rack';
 import { createHiveInspection, type HiveInspection } from '../features/hive/inspection';
 import { createSlidingTray, type SlidingTray } from '../features/hive/sliding-tray';
 import { createFrameInspection, type FrameInspection } from '../features/frame/frame-inspection';
@@ -170,6 +171,7 @@ export async function createApp(
   let slidingTray: SlidingTray | null = null;
   let frameInspection: FrameInspection | null = null;
   let hiveRoot: Group | null = null;
+  let rackRoot: Group | null = null;
 
   // PBR texture sets (ADR 0009): one shared KTX2 loader, the set for the active
   // tier, and a token so a slow load cannot overwrite a newer tier's textures.
@@ -180,33 +182,45 @@ export async function createApp(
 
   let loaded = false;
   try {
-    const hive = await loadHive();
+    const [hive, rack] = await Promise.all([loadHive(), loadFrameRack()]);
     hiveRoot = hive.root;
+    rackRoot = rack;
     applyMetalEnvironment(hive.root, metalEnvironment);
     try {
       hiveTextures = await loadHiveTextureSets(textureLoader, textureResolution);
       applyHiveTextureSets(hive.root, hiveTextures);
+      applyHiveTextureSets(rack, hiveTextures);
     } catch (error) {
       console.error('[bees] Could not load the PBR textures.', error);
     }
     scene.add(hive.root);
+    scene.add(rack);
+    const pickRoots = [hive.root, rack];
     const frameBusy = (): boolean =>
       frameInspection?.isHeld === true || frameInspection?.isAnimating === true;
     inspection = createHiveInspection(hive, camera, renderer.domElement, {
       canInteract: () => !frameBusy(),
+      pickRoots,
     });
     slidingTray = createSlidingTray(hive.root, camera, renderer.domElement, {
       canInteract: () => !frameBusy(),
+      pickRoots,
     });
     frameInspection = createFrameInspection({
       hive,
+      rack,
       camera,
       controls,
       domElement: renderer.domElement,
       overlay,
-      canLiftBrood: () => (inspection?.isFullyOpen ?? false) && !(inspection?.isAnimating ?? false),
+      canLiftBrood: () =>
+        (inspection?.canExtractFrames('brood') ?? false) && !(inspection?.isAnimating ?? false),
       canLiftSuper: () =>
-        (inspection?.canExtractSuperFrames ?? false) && !(inspection?.isAnimating ?? false),
+        (inspection?.canExtractFrames('super') ?? false) && !(inspection?.isAnimating ?? false),
+      // Putting a frame back uses the pure box state only, so it is not hidden
+      // for the whole hold if a component happened to be animating at the end
+      // of the lift.
+      canPutBack: (kind) => inspection?.canExtractFrames(kind) ?? false,
       requestRender,
     });
     loaded = true;
@@ -312,6 +326,9 @@ export async function createApp(
 
       if (hiveRoot) {
         applyHiveTextureSets(hiveRoot, next);
+      }
+      if (rackRoot) {
+        applyHiveTextureSets(rackRoot, next);
       }
       if (hiveTextures) {
         disposeHiveTextureSets(hiveTextures);

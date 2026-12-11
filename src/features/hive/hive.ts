@@ -29,7 +29,11 @@ import {
 } from '../../domain/model-contract';
 import { loadBroodBox } from './brood-box';
 
-async function loadComponent(fileName: string, rootName: string): Promise<Group> {
+/**
+ * Loads one GLB and checks it has the root node the code looks up, marking its
+ * meshes as shadow casters and receivers. Shared by the hive and the rack.
+ */
+export async function loadComponent(fileName: string, rootName: string): Promise<Group> {
   const model = await loadModel(fileName);
 
   if (!model.getObjectByName(rootName)) {

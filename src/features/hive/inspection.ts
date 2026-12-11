@@ -1,7 +1,10 @@
 import { gsap } from 'gsap';
-import { Raycaster, Vector2, Vector3, type Camera, type Object3D } from 'three';
+import { Vector3, type Camera, type Object3D } from 'three';
+import { ScenePicker, isPartOf } from '../../core/pick';
+import type { FrameKind } from '../../domain/comb';
 import { dimensions, millimetresToMetres } from '../../domain/dimensions';
 import {
+  canExtractFrames as canExtractBoxFrames,
   canRemove,
   canReturn,
   createHiveOpeningState,
@@ -23,13 +26,12 @@ const TAP_TOLERANCE_PIXELS = 8;
 export interface HiveInspection {
   /** Whether a component is currently being lifted or returned. */
   readonly isAnimating: boolean;
-  /** Whether every removable component is off, so the brood frames are reachable. */
-  readonly isFullyOpen: boolean;
   /**
-   * Whether the super frames are reachable: the inner cover is off and the
-   * super is still in place on the hive (PRD #50, R8).
+   * Whether frames of a box can be extracted, or put back, right now: the box
+   * must still be in place on the hive and opened as far as that frame kind
+   * requires (PRD #50, R8). A box set down on the ground keeps its frames.
    */
-  readonly canExtractSuperFrames: boolean;
+  canExtractFrames(kind: FrameKind): boolean;
   /**
    * The centre in world space of the component the renderer's depth of field
    * focuses on: the one lifted most recently while it is held or resting, or
@@ -50,6 +52,11 @@ export interface HiveInspection {
 export interface HiveInspectionOptions {
   /** Whether taps should be handled, e.g. false while a frame is held. */
   canInteract?(): boolean;
+  /**
+   * Every scene root a tap ray can hit, so the hive is not opened through the
+   * rack in front of it. Defaults to the hive root.
+   */
+  pickRoots?: readonly Object3D[];
 }
 
 /**
@@ -64,8 +71,8 @@ export function createHiveInspection(
   domElement: HTMLElement,
   options: HiveInspectionOptions = {},
 ): HiveInspection {
-  const raycaster = new Raycaster();
-  const pointer = new Vector2();
+  const picker = new ScenePicker();
+  const pickRoots = options.pickRoots ?? [hive.root];
   const focusPoint = new Vector3();
   const resting = restingPositions();
   const liftHeight = millimetresToMetres(dimensions.inspection.liftHeight);
@@ -108,17 +115,11 @@ export function createHiveInspection(
   }
 
   function pick(event: PointerEvent): RemovableComponent | null {
-    const rect = domElement.getBoundingClientRect();
-    pointer.set(
-      ((event.clientX - rect.left) / rect.width) * 2 - 1,
-      -((event.clientY - rect.top) / rect.height) * 2 + 1,
-    );
-    raycaster.setFromCamera(pointer, camera);
-
-    const [nearest] = raycaster.intersectObject(hive.root, true);
-    if (!nearest || belongsToFrame(nearest.object)) {
+    const nearest = picker.nearest(event, camera, domElement, pickRoots);
+    if (!nearest || !isPartOf(nearest.object, hive.root) || belongsToFrame(nearest.object)) {
       // A frame is picked by its own inspection, not by the component below it,
-      // so tapping a super frame does not take the whole super off the hive.
+      // so tapping a super frame does not take the whole super off the hive. A
+      // rack object in front of the hive hides it instead of opening it.
       return null;
     }
     return componentFrom(nearest.object);
@@ -273,12 +274,8 @@ export function createHiveInspection(
       return motion !== null;
     },
 
-    get isFullyOpen(): boolean {
-      return nextToRemove(state) === null;
-    },
-
-    get canExtractSuperFrames(): boolean {
-      return isRemoved(state, 'innerCover') && !isRemoved(state, 'super');
+    canExtractFrames(kind: FrameKind): boolean {
+      return canExtractBoxFrames(state, kind);
     },
 
     get focusPoint(): Vector3 | null {

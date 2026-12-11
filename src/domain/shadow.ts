@@ -1,4 +1,5 @@
 import { dimensions, millimetresToMetres, type HiveDimensions, type Point3 } from './dimensions';
+import { frameRackExternalSize, frameRackPlacement } from './frame-rack';
 import { hiveCentreMetres, hiveExternalSizeMetres } from './hive';
 import { REMOVAL_ORDER, removableComponentSizes, restingPositions } from './hive-opening';
 import type { ShadowQuality } from './quality';
@@ -41,6 +42,16 @@ export function shadowCastersBoundsMetres(
     y: hiveSize.height + liftHeight,
     z: hiveCentre.z + hiveSize.width / 2,
   };
+
+  // The rack stands beside the hive and is always in the scene, so its shadow
+  // must fit the sun's shadow camera too.
+  const rack = frameRackExternalSize(dimensionsInUse);
+  const rackPosition = frameRackPlacement(dimensionsInUse);
+  min.x = Math.min(min.x, rackPosition.x - millimetresToMetres(rack.length) / 2);
+  max.x = Math.max(max.x, rackPosition.x + millimetresToMetres(rack.length) / 2);
+  min.z = Math.min(min.z, rackPosition.z - millimetresToMetres(rack.width) / 2);
+  max.z = Math.max(max.z, rackPosition.z + millimetresToMetres(rack.width) / 2);
+  max.y = Math.max(max.y, rackPosition.y + millimetresToMetres(rack.height));
 
   const sizes = removableComponentSizes(dimensionsInUse);
   const resting = restingPositions(dimensionsInUse);
