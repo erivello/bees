@@ -2,10 +2,13 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import {
   BoxGeometry,
   Group,
+  InstancedMesh,
   Mesh,
   MeshBasicMaterial,
   PerspectiveCamera,
+  Raycaster,
   Vector3,
+  type Intersection,
   type Object3D,
 } from 'three';
 import type { OrbitControls } from 'three/addons/controls/OrbitControls.js';
@@ -684,7 +687,8 @@ describe('the frame rack', () => {
     expect(harness.inspection.isAnimating).toBe(false);
     expect(harness.overlay.label).toBeNull();
     expect(harness.frame.parent).toBe(harness.rack);
-    expect(harness.frame.getObjectByName('Comb')).toBeUndefined();
+    // The hanging frame keeps its comb on show (R11).
+    expect(harness.frame.getObjectByName('Comb')).toBeDefined();
     // It hangs in the first free slot.
     expect(harness.frame.position.z).toBeCloseTo(
       millimetresToMetres(frameRackSlotOffsets()[0] ?? 0),
@@ -727,6 +731,46 @@ describe('the frame rack', () => {
     expect(harness.frame.parent).toBe(harness.root);
     expect(harness.frame.position.distanceTo(slot)).toBeLessThan(1e-9);
     expect(harness.frame.quaternion.y).toBeCloseTo(0, 9);
+  });
+
+  it('keeps the comb on a hanging frame, picked through one invisible box (R11.b)', () => {
+    const harness = createHarness();
+
+    liftFrame(harness);
+    advanceAnimationTime(LIFT_SECONDS);
+    const comb = harness.frame.getObjectByName('Comb');
+    hangHeldFrame(harness);
+
+    expect(harness.frame.getObjectByName('Comb')).toBe(comb);
+    const picker = harness.frame.getObjectByName('RackCombPicker');
+    expect(picker).toBeInstanceOf(Mesh);
+    expect(picker?.visible).toBe(false);
+    // The cells answer no rays while the frame hangs, so a tap stays cheap.
+    const raycaster = new Raycaster(new Vector3(0, 0, 0), new Vector3(1, 0, 0));
+    comb?.traverse((object) => {
+      if (object instanceof InstancedMesh) {
+        const hits: Intersection[] = [];
+        object.raycast(raycaster, hits);
+        expect(hits).toHaveLength(0);
+      }
+    });
+
+    // A tap in the middle of the comb takes the frame back with the same comb.
+    if (!picker) {
+      throw new Error('The hanging frame has no comb picker.');
+    }
+    aimAt(harness, picker);
+    liftFrame(harness);
+    advanceAnimationTime(LIFT_SECONDS);
+
+    expect(harness.inspection.isHeld).toBe(true);
+    expect(harness.frame.getObjectByName('Comb')).toBe(comb);
+    expect(harness.frame.getObjectByName('RackCombPicker')).toBeUndefined();
+
+    // Back in its box, the frame shows no comb again.
+    harness.overlay.press('Rimetti il telaino');
+    advanceAnimationTime(UPRIGHT_SECONDS + RETURN_SECONDS);
+    expect(harness.frame.getObjectByName('Comb')).toBeUndefined();
   });
 
   it('hangs both a super frame and a brood frame on the rack (R11.c)', () => {

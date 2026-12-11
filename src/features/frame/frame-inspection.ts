@@ -1,5 +1,14 @@
 import { gsap } from 'gsap';
-import { Group, Quaternion, Vector2, Vector3, type Object3D, type PerspectiveCamera } from 'three';
+import {
+  BoxGeometry,
+  Group,
+  Mesh,
+  Quaternion,
+  Vector2,
+  Vector3,
+  type Object3D,
+  type PerspectiveCamera,
+} from 'three';
 import type { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { t } from '../../core/i18n';
 import { ScenePicker, isPartOf } from '../../core/pick';
@@ -32,6 +41,53 @@ const CAMERA_FORWARD_RATIO = 0.12;
 const WORLD_UP = new Vector3(0, 1, 0);
 /** A frame on the rack is turned a quarter turn, so it hangs across the rails. */
 const RACK_ROTATION_Y = Math.PI / 2;
+
+/** Name of the invisible box that stands in for a hanging comb when picking. */
+const RACK_COMB_PICKER_NAME = 'RackCombPicker';
+
+/** A raycast that never hits, for comb cells while their frame hangs on the rack. */
+function skipRaycast(): void {}
+
+/**
+ * Makes a hanging frame's comb cheap to pick: its thousands of instanced cells
+ * stop answering rays, and one invisible box the size of the comb answers for
+ * them, so a tap on the comb still takes the frame back (R11.b).
+ */
+function addRackCombPicker(comb: CombMesh, kind: FrameKind): void {
+  const box = kind === 'super' ? dimensions.superBox : dimensions.broodBox;
+  const frameDims = kind === 'super' ? dimensions.superFrame : dimensions.broodFrame;
+  comb.group.traverse((object) => {
+    if (object instanceof Mesh) {
+      object.raycast = skipRaycast;
+    }
+  });
+  const picker = new Mesh(
+    new BoxGeometry(
+      millimetresToMetres(frameDims.sideBarDepth),
+      millimetresToMetres(
+        box.frameHeight - frameDims.topBarThickness - frameDims.bottomBarThickness,
+      ),
+      millimetresToMetres(box.frameWidth - 2 * frameDims.sideBarThickness),
+    ),
+  );
+  picker.name = RACK_COMB_PICKER_NAME;
+  picker.visible = false;
+  comb.group.add(picker);
+}
+
+/** Gives the comb cells their rays back when the frame is in hand again. */
+function removeRackCombPicker(comb: CombMesh): void {
+  const picker = comb.group.getObjectByName(RACK_COMB_PICKER_NAME);
+  if (picker instanceof Mesh) {
+    picker.removeFromParent();
+    picker.geometry.dispose();
+  }
+  comb.group.traverse((object) => {
+    if (object instanceof Mesh) {
+      Reflect.deleteProperty(object, 'raycast');
+    }
+  });
+}
 
 /** The top-bar node whose tap lifts a frame of each kind. */
 const FRAME_TOP_BARS: Record<FrameKind, string> = {
@@ -173,6 +229,8 @@ export function createFrameInspection(options: FrameInspectionOptions): FrameIns
   });
   // Which rack slot each hanging frame takes.
   const racked = new Map<Object3D, number>();
+  // The comb each hanging frame keeps on show (R11).
+  const rackCombs = new Map<Object3D, CombMesh>();
 
   const frameLiftHeight = millimetresToMetres(dimensions.inspection.frameLiftHeight);
   const closeUpDistance = millimetresToMetres(dimensions.inspection.closeUpDistance);
@@ -301,12 +359,18 @@ export function createFrameInspection(options: FrameInspectionOptions): FrameIns
 
     racked.delete(frame);
 
-    const combCentreY = millimetresToMetres(
-      (frameDims.bottomBarThickness + box.frameHeight - frameDims.topBarThickness) / 2,
-    );
-    const comb = kind === 'super' ? createSuperComb(number) : createComb(number);
-    comb.group.position.y = combCentreY;
-    frame.add(comb.group);
+    // A frame from the rack brings its comb along; one from a box gets a new one.
+    let comb = rackCombs.get(frame);
+    rackCombs.delete(frame);
+    if (comb) {
+      removeRackCombPicker(comb);
+    } else {
+      comb = kind === 'super' ? createSuperComb(number) : createComb(number);
+      comb.group.position.y = millimetresToMetres(
+        (frameDims.bottomBarThickness + box.frameHeight - frameDims.topBarThickness) / 2,
+      );
+      frame.add(comb.group);
+    }
 
     const savedCameraPosition = camera.position.clone();
     const savedTarget = controls.target.clone();
@@ -427,9 +491,8 @@ export function createFrameInspection(options: FrameInspectionOptions): FrameIns
   /**
    * Hangs the held frame in the lowest free rack slot (R11.a), then returns the
    * camera to the hive so any other frame can be pulled out next. A frame on
-   * the rack keeps no instanced comb, like the frames left in the hive, to stay
-   * within the ADR 0010 budget; the comb is rebuilt when it comes back to the
-   * hand.
+   * the rack keeps its comb on show, as the user decided; only an invisible
+   * box answers taps on it, so picking stays cheap.
    */
   function hang(): boolean {
     if (held === null || motion !== null) {
@@ -501,8 +564,8 @@ export function createFrameInspection(options: FrameInspectionOptions): FrameIns
     );
     timeline.eventCallback('onComplete', () => {
       hanging.pivot.quaternion.copy(rackQuaternion);
-      hanging.comb.group.removeFromParent();
-      hanging.comb.dispose();
+      addRackCombPicker(hanging.comb, hanging.kind);
+      rackCombs.set(hanging.frame, hanging.comb);
       hanging.frame.removeFromParent();
       rack.add(hanging.frame);
       hanging.frame.position.set(slotPosition.x, slotPosition.y, slotPosition.z);
@@ -861,6 +924,13 @@ export function createFrameInspection(options: FrameInspectionOptions): FrameIns
         }
         options.requestRender();
       }
+
+      for (const comb of rackCombs.values()) {
+        removeRackCombPicker(comb);
+        comb.group.removeFromParent();
+        comb.dispose();
+      }
+      rackCombs.clear();
     },
   };
 }
