@@ -104,6 +104,21 @@ describe('instanced comb rendering', () => {
     comb.dispose();
   });
 
+  it('colours the wax by comb age, new side comb lighter than old brood (R7)', () => {
+    const side = createComb(1);
+    const oldBrood = createComb(5);
+    const newWax = side.group.getObjectByName('Comb_empty_front') as InstancedMesh | undefined;
+    const oldWax = oldBrood.group.getObjectByName('Comb_empty_front') as InstancedMesh | undefined;
+
+    expect(newWax).toBeDefined();
+    expect(oldWax).toBeDefined();
+    // New comb on the side frames is near white, the old brood wax brown.
+    expect(averageColour(newWax)).toBeGreaterThan(averageColour(oldWax));
+
+    side.dispose();
+    oldBrood.dispose();
+  });
+
   it('lays out side / stores / six brood / stores / side across the ten frames', () => {
     const broodContents = [
       'egg',
@@ -158,6 +173,18 @@ describe('instanced comb rendering', () => {
     }
   });
 });
+
+function averageColour(mesh: InstancedMesh | undefined): number {
+  const colours = mesh?.geometry.getAttribute('color');
+  if (!colours) {
+    return 0;
+  }
+  let total = 0;
+  for (let index = 0; index < colours.count; index += 1) {
+    total += colours.getX(index) + colours.getY(index) + colours.getZ(index);
+  }
+  return total / colours.count;
+}
 
 function maxAlongX(mesh: InstancedMesh | undefined): number {
   const positions = mesh?.geometry.getAttribute('position');
