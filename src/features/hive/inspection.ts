@@ -188,15 +188,16 @@ export function createHiveInspection(
     motion = timeline;
   }
 
-  function canReturnComponent(component: RemovableComponent): boolean {
-    return (
-      canReturn(state, component) &&
-      !isReturnBlockedByFrames(component, options.framesOut?.() ?? NO_FRAMES_OUT)
-    );
+  function framesOut(): ReadonlySet<FrameKind> {
+    return options.framesOut?.() ?? NO_FRAMES_OUT;
+  }
+
+  function isBlockedByFrames(component: RemovableComponent): boolean {
+    return isReturnBlockedByFrames(component, framesOut());
   }
 
   function handleTap(event: PointerEvent): void {
-    if (motion || options.canInteract?.() === false) {
+    if (motion) {
       return;
     }
 
@@ -209,8 +210,13 @@ export function createHiveInspection(
       if (!canReturn(state, component)) {
         return;
       }
-      if (!canReturnComponent(component)) {
+      // Explain a frames-out block even while a held frame pauses the rest of
+      // the hive interaction (R13.a): the tap still reaches this check.
+      if (isBlockedByFrames(component)) {
         options.onReturnBlocked?.(component);
+        return;
+      }
+      if (options.canInteract?.() === false) {
         return;
       }
       state = returnComponent(state, component);
@@ -223,6 +229,9 @@ export function createHiveInspection(
       return;
     }
 
+    if (options.canInteract?.() === false) {
+      return;
+    }
     if (!canRemove(state, component)) {
       return;
     }
@@ -248,7 +257,9 @@ export function createHiveInspection(
     if (motion !== null || component === null) {
       return false;
     }
-    if (!canReturnComponent(component)) {
+    // `component` is the last one removed, so the order alone would let it back;
+    // only a frame of its box still being out blocks it.
+    if (isBlockedByFrames(component)) {
       options.onReturnBlocked?.(component);
       return false;
     }

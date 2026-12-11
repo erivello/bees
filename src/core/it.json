@@ -8,7 +8,7 @@
     "error": "Impossibile caricare il modello dell'arnia."
   },
   "hive": {
-    "framesOut": "Rimetti prima i telaini al loro posto, poi richiudi l'arnia."
+    "framesOut": "Prima rimetti i telaini al loro posto: il componente non può tornare finché sono fuori."
   },
   "frame": {
     "boxBrood": "Nido",

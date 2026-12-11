@@ -99,7 +99,7 @@ export function canReturn(state: HiveOpeningState, component: RemovableComponent
  * and then take its frames from the rack, whereas a super stopped by its own
  * frames could never accept them while it lies on the ground.
  */
-export const COMPONENT_FRAME_BOX: Readonly<Partial<Record<RemovableComponent, FrameKind>>> = {
+const COMPONENT_FRAME_BOX: Readonly<Partial<Record<RemovableComponent, FrameKind>>> = {
   queenExcluder: 'brood',
   super: 'brood',
   innerCover: 'super',

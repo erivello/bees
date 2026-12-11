@@ -15,8 +15,8 @@ import { loadSkySettings, saveSkySettings } from './environment-store';
 import { createRenderScheduler } from './render-scheduler';
 import { backendLabel, createRenderer, waitForGpu, type RendererBackend } from './renderer';
 import { applyMetalEnvironment, createDaylightEnvironment } from '../features/environment/daylight';
-import { shadowCastersBoundsMetres } from '../domain/shadow';
 import type { FrameKind } from '../domain/comb';
+import { shadowCastersBoundsMetres } from '../domain/shadow';
 import { createQualityEffects } from '../features/environment/quality-effects';
 import { hiveCentreMetres, hiveExternalSizeMetres } from '../domain/hive';
 import {

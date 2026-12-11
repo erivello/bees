@@ -18,7 +18,6 @@ interface Harness {
   inspection: HiveInspection;
   roof: Group;
   queenExcluder: Group;
-  innerCover: Group;
   fire(type: 'pointerdown' | 'pointerup' | 'pointercancel', event: PointerEvent): void;
 }
 
@@ -33,13 +32,23 @@ function pointer(overrides: Partial<PointerEvent>): PointerEvent {
   } as PointerEvent;
 }
 
-function createHarness(
-  canInteract: () => boolean = () => true,
-  withSuperFrame = false,
-  occluder?: Group,
-  framesOut?: () => ReadonlySet<FrameKind>,
-  onReturnBlocked?: (component: RemovableComponent) => void,
-): Harness {
+interface HarnessOptions {
+  canInteract?: () => boolean;
+  withSuperFrame?: boolean;
+  occluder?: Group;
+  framesOut?: () => ReadonlySet<FrameKind>;
+  onReturnBlocked?: (component: RemovableComponent) => void;
+}
+
+function createHarness(options: HarnessOptions = {}): Harness {
+  const {
+    canInteract = () => true,
+    withSuperFrame = false,
+    occluder,
+    framesOut,
+    onReturnBlocked,
+  } = options;
+
   const roof = new Group();
   roof.name = 'RemovableRoof';
   roof.userData.component = 'roof';
@@ -107,7 +116,6 @@ function createHarness(
     inspection,
     roof,
     queenExcluder,
-    innerCover,
     fire(type, event): void {
       listeners.get(type)?.(event);
     },
@@ -143,7 +151,7 @@ describe('hive inspection input', () => {
 
   it('ignores taps while interaction is disabled', () => {
     let allowed = false;
-    const { inspection, fire } = createHarness(() => allowed);
+    const { inspection, fire } = createHarness({ canInteract: () => allowed });
 
     fire('pointerdown', pointer({}));
     fire('pointerup', pointer({}));
@@ -173,7 +181,7 @@ describe('hive inspection input', () => {
     occluder.add(blocker);
     occluder.updateWorldMatrix(true, true);
 
-    const { inspection, roof, fire } = createHarness(() => true, false, occluder);
+    const { inspection, roof, fire } = createHarness({ occluder });
 
     fire('pointerdown', pointer({}));
     fire('pointerup', pointer({}));
@@ -273,7 +281,7 @@ describe('hive inspection input', () => {
   });
 
   it('leaves a tap on a frame to the frame inspection instead of taking its box off (R8)', () => {
-    const { inspection, roof, fire } = createHarness(() => true, true);
+    const { inspection, roof, fire } = createHarness({ withSuperFrame: true });
 
     fire('pointerdown', pointer({}));
     fire('pointerup', pointer({}));
@@ -331,13 +339,10 @@ describe('closing a box while its frames are out (R13)', () => {
   it('keeps the queen excluder off while a brood frame is out (R13.a)', () => {
     let framesOut = new Set<FrameKind>(['brood']);
     const blocked: RemovableComponent[] = [];
-    const { inspection, queenExcluder } = createHarness(
-      undefined,
-      false,
-      undefined,
-      () => framesOut,
-      (component) => blocked.push(component),
-    );
+    const { inspection, queenExcluder } = createHarness({
+      framesOut: () => framesOut,
+      onReturnBlocked: (component) => blocked.push(component),
+    });
 
     for (let step = 0; step < 4; step += 1) {
       expect(inspection.removeNext()).toBe(true);
@@ -361,13 +366,10 @@ describe('closing a box while its frames are out (R13)', () => {
   it('keeps the inner cover off while a super frame is out (R13.a)', () => {
     let framesOut = new Set<FrameKind>(['super']);
     const blocked: RemovableComponent[] = [];
-    const { inspection } = createHarness(
-      undefined,
-      false,
-      undefined,
-      () => framesOut,
-      (component) => blocked.push(component),
-    );
+    const { inspection } = createHarness({
+      framesOut: () => framesOut,
+      onReturnBlocked: (component) => blocked.push(component),
+    });
 
     // Roof and inner cover off, with the super still on the hive for its frames.
     for (let step = 0; step < 2; step += 1) {
@@ -387,15 +389,12 @@ describe('closing a box while its frames are out (R13)', () => {
   });
 
   it('lets a component without frames of its own back in the same state', () => {
-    const { inspection } = createHarness(
-      undefined,
-      false,
-      undefined,
-      () => new Set<FrameKind>(['brood']),
-      () => {
+    const { inspection } = createHarness({
+      framesOut: () => new Set<FrameKind>(['brood']),
+      onReturnBlocked: () => {
         throw new Error('The roof is not blocked by frames.');
       },
-    );
+    });
 
     expect(inspection.removeNext()).toBe(true);
     advanceAnimationTime(1);
@@ -406,15 +405,12 @@ describe('closing a box while its frames are out (R13)', () => {
   });
 
   it('lets the super back empty while its own frames are still on the rack', () => {
-    const { inspection } = createHarness(
-      undefined,
-      false,
-      undefined,
-      () => new Set<FrameKind>(['super']),
-      () => {
+    const { inspection } = createHarness({
+      framesOut: () => new Set<FrameKind>(['super']),
+      onReturnBlocked: () => {
         throw new Error('The super is not blocked by its own frames.');
       },
-    );
+    });
 
     // Roof, inner cover and super off, with the queen excluder still in place.
     for (let step = 0; step < 3; step += 1) {
@@ -431,13 +427,10 @@ describe('closing a box while its frames are out (R13)', () => {
 
   it('closes the whole hive once the frames are back (end to end)', () => {
     let framesOut = new Set<FrameKind>(['brood']);
-    const { inspection } = createHarness(
-      undefined,
-      false,
-      undefined,
-      () => framesOut,
-      () => {},
-    );
+    const { inspection } = createHarness({
+      framesOut: () => framesOut,
+      onReturnBlocked: () => {},
+    });
 
     for (let step = 0; step < 4; step += 1) {
       expect(inspection.removeNext()).toBe(true);
