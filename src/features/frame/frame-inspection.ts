@@ -133,6 +133,12 @@ export interface FrameInspection {
    * null when no frame is held (SPEC §12.1).
    */
   readonly focusPoint: Vector3 | null;
+  /**
+   * The boxes with at least one frame out of place, in hand or on the rack. A
+   * component of such a box cannot be put back until its frames are in place
+   * (PRD #50, R13).
+   */
+  readonly framesOut: ReadonlySet<FrameKind>;
   /** Removes the pointer listeners and restores a held frame. */
   dispose(): void;
 }
@@ -895,6 +901,20 @@ export function createFrameInspection(options: FrameInspectionOptions): FrameIns
         return null;
       }
       return held.pivot.getWorldPosition(new Vector3());
+    },
+
+    get framesOut(): ReadonlySet<FrameKind> {
+      const out = new Set<FrameKind>();
+      if (held !== null) {
+        out.add(held.kind);
+      }
+      for (const frame of racked.keys()) {
+        const kind = frame.userData.frameKind;
+        if (kind === 'super' || kind === 'brood') {
+          out.add(kind);
+        }
+      }
+      return out;
     },
 
     dispose(): void {

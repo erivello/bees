@@ -167,6 +167,7 @@ function createHarness(options: HarnessOptions = {}): Harness {
   let label: string | null = null;
   const overlay: Overlay = {
     setStatus: () => {},
+    showMessage: () => {},
     showFrameControls(text, nextActions): void {
       label = text;
       actions = new Map(nextActions.map((action) => [action.text, action.onAction]));
@@ -911,5 +912,43 @@ describe('extraction order between boxes', () => {
 
     expect(harness.inspection.isHeld).toBe(false);
     expect(harness.inspection.isAnimating).toBe(false);
+  });
+});
+
+describe('boxes with frames out (R13)', () => {
+  const HANG_SECONDS = UPRIGHT_SECONDS + RETURN_SECONDS;
+
+  it('reports no box out when every frame is in its box', () => {
+    const harness = createHarness();
+
+    expect(harness.inspection.framesOut.size).toBe(0);
+    harness.inspection.dispose();
+  });
+
+  it('reports the box of a frame in hand until it is back', () => {
+    const harness = createHarness({ kind: 'super' });
+
+    liftFrame(harness);
+    advanceAnimationTime(LIFT_SECONDS);
+    expect(harness.inspection.framesOut.has('super')).toBe(true);
+    expect(harness.inspection.framesOut.has('brood')).toBe(false);
+
+    harness.overlay.press('Rimetti il telaino');
+    advanceAnimationTime(UPRIGHT_SECONDS + RETURN_SECONDS);
+    expect(harness.inspection.framesOut.size).toBe(0);
+    harness.inspection.dispose();
+  });
+
+  it('reports the box of a frame hanging on the rack', () => {
+    const harness = createHarness();
+
+    liftFrame(harness);
+    advanceAnimationTime(LIFT_SECONDS);
+    harness.overlay.press('Appendi al cavalletto');
+    advanceAnimationTime(HANG_SECONDS);
+
+    expect(harness.inspection.framesOut.has('brood')).toBe(true);
+    expect(harness.inspection.framesOut.has('super')).toBe(false);
+    harness.inspection.dispose();
   });
 });

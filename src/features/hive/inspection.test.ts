@@ -1,9 +1,14 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { BoxGeometry, Group, Mesh, MeshBasicMaterial, PerspectiveCamera } from 'three';
 import { advanceAnimationTime, resetAnimationTime } from '../../../tests/support/gsap-clock';
+import type { FrameKind } from '../../domain/comb';
 import { dimensions, millimetresToMetres } from '../../domain/dimensions';
 import { hiveLayout } from '../../domain/hive';
-import { removableComponentCentre, restingPositions } from '../../domain/hive-opening';
+import {
+  removableComponentCentre,
+  restingPositions,
+  type RemovableComponent,
+} from '../../domain/hive-opening';
 import { createHiveInspection, type HiveInspection } from './inspection';
 import type { LoadedHive } from './hive';
 
@@ -12,6 +17,8 @@ type PointerListener = (event: PointerEvent) => void;
 interface Harness {
   inspection: HiveInspection;
   roof: Group;
+  queenExcluder: Group;
+  innerCover: Group;
   fire(type: 'pointerdown' | 'pointerup' | 'pointercancel', event: PointerEvent): void;
 }
 
@@ -30,6 +37,8 @@ function createHarness(
   canInteract: () => boolean = () => true,
   withSuperFrame = false,
   occluder?: Group,
+  framesOut?: () => ReadonlySet<FrameKind>,
+  onReturnBlocked?: (component: RemovableComponent) => void,
 ): Harness {
   const roof = new Group();
   roof.name = 'RemovableRoof';
@@ -90,11 +99,15 @@ function createHarness(
   const inspection = createHiveInspection(hive, camera, domElement, {
     canInteract,
     pickRoots: occluder ? [root, occluder] : [root],
+    framesOut,
+    onReturnBlocked,
   });
 
   return {
     inspection,
     roof,
+    queenExcluder,
+    innerCover,
     fire(type, event): void {
       listeners.get(type)?.(event);
     },
@@ -311,5 +324,137 @@ describe('frame reachability (R8)', () => {
     expect(inspection.removeNext()).toBe(true);
     advanceAnimationTime(1);
     expect(inspection.canExtractFrames('brood')).toBe(true);
+  });
+});
+
+describe('closing a box while its frames are out (R13)', () => {
+  it('keeps the queen excluder off while a brood frame is out (R13.a)', () => {
+    let framesOut = new Set<FrameKind>(['brood']);
+    const blocked: RemovableComponent[] = [];
+    const { inspection, queenExcluder } = createHarness(
+      undefined,
+      false,
+      undefined,
+      () => framesOut,
+      (component) => blocked.push(component),
+    );
+
+    for (let step = 0; step < 4; step += 1) {
+      expect(inspection.removeNext()).toBe(true);
+      advanceAnimationTime(1);
+    }
+    const restingX = queenExcluder.position.x;
+
+    expect(inspection.returnNext()).toBe(false);
+    advanceAnimationTime(1);
+    expect(inspection.isAnimating).toBe(false);
+    expect(queenExcluder.position.x).toBeCloseTo(restingX, 9);
+    expect(blocked).toEqual(['queenExcluder']);
+
+    // With the frames back, the same attempt goes through as today (R13.b).
+    framesOut = new Set();
+    expect(inspection.returnNext()).toBe(true);
+    advanceAnimationTime(1);
+    expect(inspection.isAnimating).toBe(false);
+  });
+
+  it('keeps the inner cover off while a super frame is out (R13.a)', () => {
+    let framesOut = new Set<FrameKind>(['super']);
+    const blocked: RemovableComponent[] = [];
+    const { inspection } = createHarness(
+      undefined,
+      false,
+      undefined,
+      () => framesOut,
+      (component) => blocked.push(component),
+    );
+
+    // Roof and inner cover off, with the super still on the hive for its frames.
+    for (let step = 0; step < 2; step += 1) {
+      expect(inspection.removeNext()).toBe(true);
+      advanceAnimationTime(1);
+    }
+
+    expect(inspection.returnNext()).toBe(false);
+    advanceAnimationTime(1);
+    expect(inspection.isAnimating).toBe(false);
+    expect(blocked).toEqual(['innerCover']);
+
+    framesOut = new Set();
+    expect(inspection.returnNext()).toBe(true);
+    advanceAnimationTime(1);
+    expect(inspection.isAnimating).toBe(false);
+  });
+
+  it('lets a component without frames of its own back in the same state', () => {
+    const { inspection } = createHarness(
+      undefined,
+      false,
+      undefined,
+      () => new Set<FrameKind>(['brood']),
+      () => {
+        throw new Error('The roof is not blocked by frames.');
+      },
+    );
+
+    expect(inspection.removeNext()).toBe(true);
+    advanceAnimationTime(1);
+
+    expect(inspection.returnNext()).toBe(true);
+    advanceAnimationTime(1);
+    expect(inspection.isAnimating).toBe(false);
+  });
+
+  it('lets the super back empty while its own frames are still on the rack', () => {
+    const { inspection } = createHarness(
+      undefined,
+      false,
+      undefined,
+      () => new Set<FrameKind>(['super']),
+      () => {
+        throw new Error('The super is not blocked by its own frames.');
+      },
+    );
+
+    // Roof, inner cover and super off, with the queen excluder still in place.
+    for (let step = 0; step < 3; step += 1) {
+      expect(inspection.removeNext()).toBe(true);
+      advanceAnimationTime(1);
+    }
+
+    // It goes back empty, then takes its frames from the rack, then the inner
+    // cover; blocking it on its own frames would deadlock it on the ground.
+    expect(inspection.returnNext()).toBe(true);
+    advanceAnimationTime(1);
+    expect(inspection.isAnimating).toBe(false);
+  });
+
+  it('closes the whole hive once the frames are back (end to end)', () => {
+    let framesOut = new Set<FrameKind>(['brood']);
+    const { inspection } = createHarness(
+      undefined,
+      false,
+      undefined,
+      () => framesOut,
+      () => {},
+    );
+
+    for (let step = 0; step < 4; step += 1) {
+      expect(inspection.removeNext()).toBe(true);
+      advanceAnimationTime(1);
+    }
+
+    // Blocked on the queen excluder while brood frames are out.
+    expect(inspection.returnNext()).toBe(false);
+    advanceAnimationTime(1);
+
+    framesOut = new Set();
+    for (let step = 0; step < 4; step += 1) {
+      expect(inspection.returnNext()).toBe(true);
+      advanceAnimationTime(1);
+      expect(inspection.isAnimating).toBe(false);
+    }
+    // Nothing is left off the hive.
+    expect(inspection.returnNext()).toBe(false);
   });
 });

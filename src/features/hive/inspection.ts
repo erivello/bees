@@ -10,6 +10,7 @@ import {
   createHiveOpeningState,
   focusComponent,
   isRemoved,
+  isReturnBlockedByFrames,
   nextToRemove,
   nextToReturn,
   removableComponentCentre,
@@ -22,6 +23,8 @@ import type { LoadedHive } from './hive';
 
 const MOVE_DURATION_SECONDS = 0.6;
 const TAP_TOLERANCE_PIXELS = 8;
+/** No box has frames out, so frames never block a component's return. */
+const NO_FRAMES_OUT: ReadonlySet<FrameKind> = new Set();
 
 export interface HiveInspection {
   /** Whether a component is currently being lifted or returned. */
@@ -57,6 +60,14 @@ export interface HiveInspectionOptions {
    * rack in front of it. Defaults to the hive root.
    */
   pickRoots?: readonly Object3D[];
+  /**
+   * The boxes with at least one frame out of place, in hand or on the rack. A
+   * component of such a box cannot be put back until its frames are in place
+   * (PRD #50, R13). Defaults to no frames out.
+   */
+  framesOut?(): ReadonlySet<FrameKind>;
+  /** Called when a component cannot go back because a frame of its box is out. */
+  onReturnBlocked?(component: RemovableComponent): void;
 }
 
 /**
@@ -177,6 +188,13 @@ export function createHiveInspection(
     motion = timeline;
   }
 
+  function canReturnComponent(component: RemovableComponent): boolean {
+    return (
+      canReturn(state, component) &&
+      !isReturnBlockedByFrames(component, options.framesOut?.() ?? NO_FRAMES_OUT)
+    );
+  }
+
   function handleTap(event: PointerEvent): void {
     if (motion || options.canInteract?.() === false) {
       return;
@@ -189,6 +207,10 @@ export function createHiveInspection(
 
     if (isRemoved(state, component)) {
       if (!canReturn(state, component)) {
+        return;
+      }
+      if (!canReturnComponent(component)) {
+        options.onReturnBlocked?.(component);
         return;
       }
       state = returnComponent(state, component);
@@ -224,6 +246,10 @@ export function createHiveInspection(
   function returnNext(): boolean {
     const component = nextToReturn(state);
     if (motion !== null || component === null) {
+      return false;
+    }
+    if (!canReturnComponent(component)) {
+      options.onReturnBlocked?.(component);
       return false;
     }
 
