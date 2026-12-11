@@ -15,16 +15,20 @@ import type { Overlay } from '../ui/overlay';
 import type { LoadedHive } from '../hive/hive';
 import { createFrameInspection, type FrameInspection } from './frame-inspection';
 
-type Listener = (event: PointerEvent) => void;
-
 interface Harness {
   inspection: FrameInspection;
   root: Group;
   frame: Group;
   camera: PerspectiveCamera;
   controls: OrbitControls;
-  overlay: { shown: string | null; trigger(): void };
+  overlay: {
+    readonly label: string | null;
+    readonly actions: readonly string[];
+    press(text: string): void;
+  };
+  readonly renderRequests: number;
   fire(type: 'pointerdown' | 'pointermove' | 'pointerup', event: PointerEvent): void;
+  wheel(deltaY: number): void;
 }
 
 function pointer(overrides: Partial<PointerEvent>): PointerEvent {
@@ -36,6 +40,10 @@ function pointer(overrides: Partial<PointerEvent>): PointerEvent {
     clientY: 300,
     ...overrides,
   } as PointerEvent;
+}
+
+function wheelEvent(deltaY: number): WheelEvent {
+  return { deltaY, preventDefault: () => {} } as WheelEvent;
 }
 
 interface HarnessOptions {
@@ -107,27 +115,29 @@ function createHarness(options: HarnessOptions = {}): Harness {
     update: () => true,
   } as unknown as OrbitControls;
 
-  let action: (() => void) | null = null;
-  const overlayState = { shown: null as string | null };
+  let actions = new Map<string, () => void>();
+  let label: string | null = null;
   const overlay: Overlay = {
     setStatus: () => {},
-    showAction(text, onAction): void {
-      overlayState.shown = text;
-      action = onAction;
+    showFrameControls(text, nextActions): void {
+      label = text;
+      actions = new Map(nextActions.map((action) => [action.text, action.onAction]));
     },
-    hideAction(): void {
-      overlayState.shown = null;
-      action = null;
+    hideFrameControls(): void {
+      label = null;
+      actions = new Map();
     },
   };
 
-  const listeners = new Map<string, Listener>();
+  const listeners = new Map<string, (event: Event) => void>();
   const domElement = {
     getBoundingClientRect: () => ({ left: 0, top: 0, width: 800, height: 600 }),
-    addEventListener: (type: string, listener: Listener) => listeners.set(type, listener),
+    addEventListener: (type: string, listener: (event: Event) => void) =>
+      listeners.set(type, listener),
     removeEventListener: (type: string) => listeners.delete(type),
   } as unknown as HTMLElement;
 
+  let renderRequests = 0;
   const inspection = createFrameInspection({
     hive,
     camera,
@@ -136,7 +146,9 @@ function createHarness(options: HarnessOptions = {}): Harness {
     overlay,
     canLiftBrood: () => canLiftBrood,
     canLiftSuper: () => canLiftSuper,
-    requestRender: () => {},
+    requestRender: () => {
+      renderRequests += 1;
+    },
   });
 
   return {
@@ -146,15 +158,24 @@ function createHarness(options: HarnessOptions = {}): Harness {
     camera,
     controls,
     overlay: {
-      get shown(): string | null {
-        return overlayState.shown;
+      get label(): string | null {
+        return label;
       },
-      trigger(): void {
-        action?.();
+      get actions(): readonly string[] {
+        return [...actions.keys()];
       },
+      press(text: string): void {
+        actions.get(text)?.();
+      },
+    },
+    get renderRequests(): number {
+      return renderRequests;
     },
     fire(type, event): void {
       listeners.get(type)?.(event);
+    },
+    wheel(deltaY): void {
+      listeners.get('wheel')?.(wheelEvent(deltaY));
     },
   };
 }
@@ -171,6 +192,7 @@ function rotationAxis(value: { x: number; y: number; z: number }): Vector3 {
 const LIFT_SECONDS = 0.8;
 const UPRIGHT_SECONDS = 0.3;
 const RETURN_SECONDS = 0.7;
+const TURN_SECONDS = 0.6;
 
 beforeEach(resetAnimationTime);
 
@@ -227,7 +249,7 @@ describe('lifting each of the ten brood frames', () => {
 });
 
 describe('lifting a brood frame', () => {
-  it('lifts a frame by tapping its top bar and shows the put-back button', () => {
+  it('lifts a frame by tapping its top bar, shows its label and the buttons', () => {
     const harness = createHarness();
 
     liftFrame(harness);
@@ -236,7 +258,8 @@ describe('lifting a brood frame', () => {
 
     advanceAnimationTime(LIFT_SECONDS);
     expect(harness.inspection.isAnimating).toBe(false);
-    expect(harness.overlay.shown).toBe('Rimetti il telaino');
+    expect(harness.overlay.label).toBe('Nido — telaino 4 di 10');
+    expect(harness.overlay.actions).toEqual(['Gira', 'Rimetti il telaino']);
     expect(harness.frame.parent?.name).toBe('HeldBroodFrame');
     expect(harness.frame.getObjectByName('Comb')).toBeDefined();
   });
@@ -328,7 +351,7 @@ describe('lifting a brood frame', () => {
     harness.fire('pointermove', pointer({ clientX: 500, clientY: 420 }));
     harness.fire('pointerup', pointer({ clientX: 500, clientY: 420 }));
 
-    harness.overlay.trigger();
+    harness.overlay.press('Rimetti il telaino');
     // The upright turn happens first, with the frame still at the held height.
     advanceAnimationTime(UPRIGHT_SECONDS);
 
@@ -364,7 +387,7 @@ describe('lifting a brood frame', () => {
     harness.fire('pointermove', pointer({ clientX: 470, clientY: 360 }));
     harness.fire('pointerup', pointer({ clientX: 470, clientY: 360 }));
 
-    harness.overlay.trigger();
+    harness.overlay.press('Rimetti il telaino');
     advanceAnimationTime(UPRIGHT_SECONDS + RETURN_SECONDS);
 
     expect(harness.inspection.isHeld).toBe(false);
@@ -377,9 +400,129 @@ describe('lifting a brood frame', () => {
     expect(harness.frame.quaternion.y).toBeCloseTo(0, 9);
     expect(harness.frame.quaternion.z).toBeCloseTo(0, 9);
     expect(harness.frame.getObjectByName('Comb')).toBeUndefined();
-    expect(harness.overlay.shown).toBeNull();
+    expect(harness.overlay.label).toBeNull();
     expect(harness.camera.position.distanceTo(cameraStart)).toBeLessThan(1e-9);
     expect(harness.controls.target.distanceTo(targetStart)).toBeLessThan(1e-9);
+  });
+});
+
+describe('working on a held frame', () => {
+  function heldPivot(harness: Harness): Group {
+    const pivot = harness.frame.parent;
+    if (!pivot) {
+      throw new Error('The frame is not held.');
+    }
+    return pivot as Group;
+  }
+
+  it('turns the frame over about the vertical axis, keeping the comb vertical (R9.b)', () => {
+    const harness = createHarness();
+    liftFrame(harness);
+    advanceAnimationTime(LIFT_SECONDS);
+    const pivot = heldPivot(harness);
+
+    expect(harness.overlay.actions).toContain('Gira');
+    harness.overlay.press('Gira');
+    expect(harness.inspection.isAnimating).toBe(true);
+
+    const step = TURN_SECONDS / 6;
+    for (let index = 0; index < 6; index += 1) {
+      advanceAnimationTime(step);
+      // A yaw around the world up axis never tips the comb out of vertical.
+      expect(pivot.quaternion.x).toBeCloseTo(0, 6);
+      expect(pivot.quaternion.z).toBeCloseTo(0, 6);
+    }
+
+    // Half a turn shows the other face.
+    expect(Math.abs(pivot.quaternion.y)).toBeCloseTo(1, 6);
+    expect(pivot.quaternion.w).toBeCloseTo(0, 6);
+    expect(harness.inspection.isAnimating).toBe(false);
+  });
+
+  it('flips back on a second press and ignores presses while turning (R9.b)', () => {
+    const harness = createHarness();
+    liftFrame(harness);
+    advanceAnimationTime(LIFT_SECONDS);
+    const pivot = heldPivot(harness);
+
+    harness.overlay.press('Gira');
+    advanceAnimationTime(TURN_SECONDS / 2);
+    // Pressing again mid-turn is ignored: it must not stack a second turn.
+    harness.overlay.press('Gira');
+    advanceAnimationTime(TURN_SECONDS / 2);
+    expect(Math.abs(pivot.quaternion.y)).toBeCloseTo(1, 6);
+
+    harness.overlay.press('Gira');
+    advanceAnimationTime(TURN_SECONDS);
+    expect(pivot.quaternion.x).toBeCloseTo(0, 6);
+    expect(pivot.quaternion.y).toBeCloseTo(0, 6);
+    expect(pivot.quaternion.z).toBeCloseTo(0, 6);
+    expect(Math.abs(pivot.quaternion.w)).toBeCloseTo(1, 6);
+  });
+
+  it('zooms the close-up camera with the wheel, within limits (R9.c)', () => {
+    const harness = createHarness();
+    liftFrame(harness);
+    advanceAnimationTime(LIFT_SECONDS);
+
+    const distance = (): number => harness.camera.position.distanceTo(harness.controls.target);
+    const start = distance();
+    const before = harness.renderRequests;
+
+    harness.wheel(-200);
+    expect(distance()).toBeLessThan(start);
+    expect(harness.renderRequests).toBeGreaterThan(before);
+
+    for (let index = 0; index < 60; index += 1) {
+      harness.wheel(1000);
+    }
+    const farthest = distance();
+    harness.wheel(1000);
+    expect(distance()).toBeCloseTo(farthest, 9);
+
+    for (let index = 0; index < 120; index += 1) {
+      harness.wheel(-1000);
+    }
+    const nearest = distance();
+    harness.wheel(-1000);
+    expect(distance()).toBeCloseTo(nearest, 9);
+    expect(nearest).toBeLessThan(farthest);
+  });
+
+  it('zooms the close-up camera with a two-finger pinch (R9.c)', () => {
+    const harness = createHarness();
+    liftFrame(harness);
+    advanceAnimationTime(LIFT_SECONDS);
+
+    const distance = (): number => harness.camera.position.distanceTo(harness.controls.target);
+    const start = distance();
+
+    harness.fire('pointerdown', pointer({ clientX: 400, clientY: 300 }));
+    harness.fire(
+      'pointerdown',
+      pointer({ pointerId: 2, isPrimary: false, clientX: 500, clientY: 300 }),
+    );
+    // Fingers moving apart zoom in.
+    harness.fire(
+      'pointermove',
+      pointer({ pointerId: 2, isPrimary: false, clientX: 600, clientY: 300 }),
+    );
+    expect(distance()).toBeLessThan(start);
+
+    harness.fire(
+      'pointerup',
+      pointer({ pointerId: 2, isPrimary: false, clientX: 600, clientY: 300 }),
+    );
+    harness.fire('pointerup', pointer({ clientX: 400, clientY: 300 }));
+  });
+
+  it('does not zoom when no frame is held', () => {
+    const harness = createHarness();
+    const start = harness.camera.position.clone();
+
+    harness.wheel(-200);
+
+    expect(harness.camera.position.distanceTo(start)).toBeLessThan(1e-9);
   });
 });
 
@@ -393,6 +536,7 @@ describe('lifting a super frame', () => {
 
     expect(harness.inspection.isHeld).toBe(true);
     expect(harness.frame.parent?.name).toBe('HeldSuperFrame');
+    expect(harness.overlay.label).toBe('Melario — telaino 5 di 9');
 
     const comb = harness.frame.getObjectByName('Comb');
     expect(comb, 'the super frame shows its comb').toBeDefined();
@@ -411,7 +555,7 @@ describe('lifting a super frame', () => {
       );
     }
 
-    harness.overlay.trigger();
+    harness.overlay.press('Rimetti il telaino');
     advanceAnimationTime(UPRIGHT_SECONDS + RETURN_SECONDS);
 
     expect(harness.inspection.isHeld).toBe(false);

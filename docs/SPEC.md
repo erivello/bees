@@ -201,6 +201,9 @@ Legno con venature e usura, propoli e cera sui bordi e sui portafavi, lamiera zi
 ### 6.3 Operazioni sull'arnia e sui telaini
 - Togliere e rimettere tetto, coprifavo, melario, escludiregina e componenti opzionali.
 - Estrarre un telaino, **sollevarlo, ruotarlo, guardare entrambe le facce**, avvicinarsi. Un telaino si estrae **solo da una cassa in posizione sull'arnia**: i telaini del melario quando il coprifavo è tolto e il melario è ancora al suo posto, quelli del nido quando melario ed escludiregina sono tolti; una cassa appoggiata a terra non lascia estrarre i telaini. Ogni telaino si solleva toccandone il portafavo.
+  - **Close-up del telaino in mano**: trascinandolo con il mouse o il dito lo si ruota liberamente; la **rotella** o un **pizzico a due dita** avvicinano o allontanano la vista ravvicinata, entro una distanza minima e massima *(tecnica: da 0,4 a 2,2 volte la distanza del close-up)*. L'**etichetta discreta** del telaino tenuto è visibile solo mentre lo si tiene.
+  - **«Gira»**: un pulsante volta il telaino di mezzo giro attorno all'asse verticale passante per il portafavo, così il favo non viene mai coricato dal giro (GSAP, ADR 0008). Ogni pressione aggiunge mezzo giro all'orientamento attuale, anche dopo una rotazione libera *(tecnica)*; le pressioni ripetute durante il giro sono ignorate *(tecnica)*. Il pulsante e l'etichetta compaiono solo mentre un telaino è in mano.
+  - **Numerazione**: il telaino è indicato per cassa e numero, contando **da sinistra guardando la porticina**, per esempio «Nido — telaino 4 di 10» o «Melario — telaino 2 di 9» (R10).
 - **Identificare**: toccando una cella o un'ape compare cosa è (es. "larva di operaia", "fuco", "regina").
 - **Trovare la regina** tra le operaie.
 - **Spostare e riordinare** i telaini, aggiungere o togliere un melario.
@@ -286,7 +289,7 @@ Ordine pensato per vedere presto l'arnia e un telaino ispezionabile. Le fasi 1�
 | 7 | Nervosismo, volo dalla porticina, fumo, audio spaziale | Api che reagiscono a come si lavora |
 | 8 | Comandi touch, rifinitura delle prestazioni su mobile | Simulatore usabile da tablet e telefono |
 
-**Fase 2** è sviluppata a fette verticali (PRD #50). La prima fetta porta il percorso completo dominio → favo istanziato → estrazione → vista ravvicinata → ritorno: la colonia di primavera fissa di §4.3, le celle esagonali 3D del telaino in mano (vuota, opercolata, miele), il sollevamento di un telaino del nido con animazione GSAP quando melario ed escludiregina sono tolti, il sollevamento dei telaini del melario quando il coprifavo è tolto e il melario è ancora al suo posto, la rotazione libera nel close-up e il ritorno al proprio posto con un pulsante. Le fette successive aggiungono gli altri contenuti delle celle, la scheda di identificazione, il telaino «Gira», il cavalletto e il resto del PRD.
+**Fase 2** è sviluppata a fette verticali (PRD #50). La prima fetta porta il percorso completo dominio → favo istanziato → estrazione → vista ravvicinata → ritorno: la colonia di primavera fissa di §4.3, le celle esagonali 3D del telaino in mano (vuota, opercolata, miele), il sollevamento di un telaino del nido con animazione GSAP quando melario ed escludiregina sono tolti, il sollevamento dei telaini del melario quando il coprifavo è tolto e il melario è ancora al suo posto, la rotazione libera nel close-up e il ritorno al proprio posto con un pulsante. Una fetta successiva aggiunge il pulsante «Gira», lo zoom con rotella o pizzico e l'etichetta del telaino tenuto con la numerazione (§6.3, R9, R10). Le altre fette aggiungono gli altri contenuti delle celle, la scheda di identificazione, il cavalletto e il resto del PRD.
 
 ---
 
