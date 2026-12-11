@@ -15,6 +15,7 @@ import {
   CELL_CONTENTS,
   combCellSize,
   combRowSpacing,
+  superComb,
   WAX_AGE,
   type CellContent,
   type Comb,
@@ -867,6 +868,20 @@ function createFace(
  * space, ready to be hung under the top bar.
  */
 export function createComb(frameNumber: number): CombMesh {
+  return createCombMesh(broodComb(frameNumber, 'front'), broodComb(frameNumber, 'back'));
+}
+
+/**
+ * Builds both faces of a super frame's comb, numbered from the left of the
+ * entrance, as instanced 3D hexagonal cells. Super combs are drawn and mostly
+ * empty, with fresh nectar in the central frames and a little capped honey at
+ * the top, never brood (R3, ADR 0004, ADR 0005).
+ */
+export function createSuperComb(frameNumber: number): CombMesh {
+  return createCombMesh(superComb(frameNumber, 'front'), superComb(frameNumber, 'back'));
+}
+
+function createCombMesh(front: Comb, back: Comb): CombMesh {
   const combDimensions = dimensions.comb;
   const shape: CellShape = {
     cellSize: millimetresToMetres(combCellSize('worker')),
@@ -880,8 +895,6 @@ export function createComb(frameNumber: number): CombMesh {
   };
   const midribOffset = millimetresToMetres(MIDRIB_OFFSET_MM);
 
-  const front = broodComb(frameNumber, 'front');
-  const back = broodComb(frameNumber, 'back');
   // Both faces share the frame's wax, whose age comes from the colony state
   // (ADR 0004); the renderer only maps it to a colour (R7).
   const resources = createFaceResources(shape, waxPalette(front.waxAge));

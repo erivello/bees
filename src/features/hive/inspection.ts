@@ -26,6 +26,11 @@ export interface HiveInspection {
   /** Whether every removable component is off, so the brood frames are reachable. */
   readonly isFullyOpen: boolean;
   /**
+   * Whether the super frames are reachable: the inner cover is off and the
+   * super is still in place on the hive (PRD #50, R8).
+   */
+  readonly canExtractSuperFrames: boolean;
+  /**
    * The centre in world space of the component the renderer's depth of field
    * focuses on: the one lifted most recently while it is held or resting, or
    * null when nothing is off the hive.
@@ -90,6 +95,18 @@ export function createHiveInspection(
     return null;
   }
 
+  /** Whether an object sits inside a frame, whose top bar lifts it instead. */
+  function belongsToFrame(object: Object3D): boolean {
+    let current: Object3D | null = object;
+    while (current) {
+      if (typeof current.userData.frameNumber === 'number') {
+        return true;
+      }
+      current = current.parent;
+    }
+    return false;
+  }
+
   function pick(event: PointerEvent): RemovableComponent | null {
     const rect = domElement.getBoundingClientRect();
     pointer.set(
@@ -99,7 +116,12 @@ export function createHiveInspection(
     raycaster.setFromCamera(pointer, camera);
 
     const [nearest] = raycaster.intersectObject(hive.root, true);
-    return nearest ? componentFrom(nearest.object) : null;
+    if (!nearest || belongsToFrame(nearest.object)) {
+      // A frame is picked by its own inspection, not by the component below it,
+      // so tapping a super frame does not take the whole super off the hive.
+      return null;
+    }
+    return componentFrom(nearest.object);
   }
 
   function startMotion(component: RemovableComponent, to: Vector3, onComplete?: () => void): void {
@@ -253,6 +275,10 @@ export function createHiveInspection(
 
     get isFullyOpen(): boolean {
       return nextToRemove(state) === null;
+    },
+
+    get canExtractSuperFrames(): boolean {
+      return isRemoved(state, 'innerCover') && !isRemoved(state, 'super');
     },
 
     get focusPoint(): Vector3 | null {

@@ -9,6 +9,8 @@ import {
   POLLEN_CONTENTS,
   springColony,
   springFrameRole,
+  superComb,
+  superCombGrid,
   WAX_AGE,
   type CellContent,
   type Comb,
@@ -123,6 +125,15 @@ describe('wax age by comb (R7)', () => {
       const comb = broodComb(5, face);
       expect(comb.waxAge).toBe(broodBoxWaxAge(5));
       expect(broodComb(5, face).waxAge).toBe(comb.waxAge);
+    }
+  });
+});
+
+describe('super comb wax (R7)', () => {
+  it('gives every super comb the young, light-yellow super wax on both faces', () => {
+    for (let frame = 1; frame <= dimensions.superBox.frameCount; frame += 1) {
+      expect(superComb(frame, 'front').waxAge).toBe(WAX_AGE.superComb);
+      expect(superComb(frame, 'back').waxAge).toBe(WAX_AGE.superComb);
     }
   });
 });
@@ -342,9 +353,9 @@ describe('deterministic comb contents', () => {
     }
   });
 
-  it('never generates comb for a super frame, so supers stay brood-free (R3.a)', () => {
-    // Super frames carry no comb in this phase (SPEC §4.3): the generator only
-    // knows the brood box, so a super frame number is rejected outright.
+  it('rejects brood frame numbers outside the brood box', () => {
+    // The brood generator only knows the brood box; a super frame number is
+    // rejected outright (its own generator is tested below).
     for (
       let frameNumber = dimensions.broodBox.frameCount + 1;
       frameNumber <= dimensions.broodBox.frameCount + dimensions.superBox.frameCount;
@@ -359,5 +370,83 @@ describe('deterministic comb contents', () => {
     expect(() => cellAt(comb, -1, 0)).toThrow();
     expect(() => cellAt(comb, comb.columns, 0)).toThrow();
     expect(() => cellAt(comb, 0, comb.rows)).toThrow();
+  });
+});
+
+describe('super combs', () => {
+  it('fills the super frame with whole worker cells', () => {
+    const { columns, rows } = superCombGrid();
+
+    expect(columns).toBeGreaterThan(0);
+    expect(rows).toBeGreaterThan(0);
+    // A super frame is much shorter than a brood frame.
+    expect(rows).toBeLessThan(combGrid().rows);
+  });
+
+  it('is drawn comb, mostly empty, with capped honey at the top (R3)', () => {
+    for (let frameNumber = 1; frameNumber <= dimensions.superBox.frameCount; frameNumber += 1) {
+      for (const face of ['front', 'back'] as const) {
+        const comb = superComb(frameNumber, face);
+        const contents = new Set(comb.cells);
+
+        expect(contents, `super frame ${frameNumber} ${face}`).toContain('honey');
+        expect(contents, `super frame ${frameNumber} ${face}`).toContain('empty');
+        expect(countCells(comb.cells, 'empty')).toBeGreaterThan(comb.cells.length / 2);
+
+        for (let column = 0; column < comb.columns; column += 1) {
+          expect(cellAt(comb, column, 0), `super frame ${frameNumber} ${face} top`).toBe('honey');
+        }
+      }
+    }
+  });
+
+  it('never holds eggs, larvae, brood or queen cups (R3.a)', () => {
+    const brood: readonly CellContent[] = [
+      'egg',
+      'youngLarva',
+      'matureLarva',
+      'cappedBrood',
+      'droneBrood',
+      'queenCup',
+      'undrawnFoundation',
+    ];
+
+    for (let frameNumber = 1; frameNumber <= dimensions.superBox.frameCount; frameNumber += 1) {
+      for (const face of ['front', 'back'] as const) {
+        const cells = superComb(frameNumber, face).cells;
+        for (const content of brood) {
+          expect(cells, `super frame ${frameNumber} ${face} has ${content}`).not.toContain(content);
+        }
+      }
+    }
+  });
+
+  it('gathers fresh nectar in the central frames only (R3)', () => {
+    for (let frameNumber = 1; frameNumber <= dimensions.superBox.frameCount; frameNumber += 1) {
+      const central = Math.abs(frameNumber - (dimensions.superBox.frameCount + 1) / 2) <= 1;
+      for (const face of ['front', 'back'] as const) {
+        const comb = superComb(frameNumber, face);
+        const nectar = countCells(comb.cells, 'nectar');
+
+        if (central) {
+          expect(nectar, `central super frame ${frameNumber} ${face}`).toBeGreaterThan(0);
+        } else {
+          expect(nectar, `edge super frame ${frameNumber} ${face} stays empty`).toBe(0);
+        }
+      }
+    }
+  });
+
+  it('is deterministic and gives each face its own content (R1, R4)', () => {
+    expect(superComb(5, 'front')).toEqual(superComb(5, 'front'));
+    const front = superComb(5, 'front');
+    const back = superComb(5, 'back');
+    expect(front.cells).toHaveLength(back.cells.length);
+    expect(front.cells).not.toEqual(back.cells);
+  });
+
+  it('rejects frame numbers outside the super box', () => {
+    expect(() => superComb(0, 'front')).toThrow();
+    expect(() => superComb(dimensions.superBox.frameCount + 1, 'front')).toThrow();
   });
 });

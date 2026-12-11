@@ -54,6 +54,9 @@ export type PollenContent = (typeof POLLEN_CONTENTS)[number];
 /** The job a brood-box frame has in the spring colony layout (PRD #50, R2). */
 export type FrameRole = 'brood' | 'stores' | 'side';
 
+/** Whether a frame hangs in the brood box or in the super (PRD #50, R3, R8). */
+export type FrameKind = 'brood' | 'super';
+
 /** Whether a cell is built to the worker or the drone size (SPEC §3.2). */
 export type BroodCellKind = 'worker' | 'drone';
 
@@ -119,6 +122,17 @@ const DRONE_EDGE_THRESHOLD = 0.62;
 const DRONE_SIDE_WEIGHT = 0.8;
 const DRONE_JITTER = 0.12;
 const FOUNDATION_JITTER = 0.08;
+
+// Super combs are drawn and mostly empty: a little capped honey along the top
+// of every frame and, on the central frames only, a patch of fresh nectar
+// (PRD #50, R3). They never hold brood.
+const SUPER_CENTRE_BAND = 1 / 3;
+const SUPER_HONEY_TOP = 0.7;
+const SUPER_HONEY_JITTER = 0.06;
+const SUPER_NECTAR_WIDTH = 0.55;
+const SUPER_NECTAR_HEIGHT = 0.42;
+const SUPER_NECTAR_CENTRE_Y = -0.02;
+const SUPER_NECTAR_JITTER = 0.08;
 
 /** A deterministic pseudo-random generator, so a seed always gives one comb. */
 function mulberry32(seed: number): () => number {
@@ -219,23 +233,42 @@ export function broodBoxWaxAge(
 }
 
 /** How many cells one comb face holds, from the frame and comb measures. */
-export function combGrid(dimensionsInUse: HiveDimensions = dimensions): {
+function combGridFor(
+  box: { frameWidth: number; frameHeight: number },
+  frame: { sideBarThickness: number; topBarThickness: number; bottomBarThickness: number },
+  dimensionsInUse: HiveDimensions,
+): {
   columns: number;
   rows: number;
 } {
-  const { broodBox, broodFrame, comb } = dimensionsInUse;
   const cellSize = combCellSize('worker', dimensionsInUse);
-  const width = broodBox.frameWidth - 2 * broodFrame.sideBarThickness - 2 * comb.margin;
+  const { comb } = dimensionsInUse;
+  const width = box.frameWidth - 2 * frame.sideBarThickness - 2 * comb.margin;
   const height =
-    broodBox.frameHeight -
-    broodFrame.topBarThickness -
-    broodFrame.bottomBarThickness -
-    2 * comb.margin;
+    box.frameHeight - frame.topBarThickness - frame.bottomBarThickness - 2 * comb.margin;
   const rowSpacing = combRowSpacing(cellSize);
   return {
     columns: Math.max(1, Math.floor(width / cellSize)),
     rows: Math.max(1, Math.floor(height / rowSpacing)),
   };
+}
+
+/** How many cells one brood comb face holds, from the frame and comb measures. */
+export function combGrid(dimensionsInUse: HiveDimensions = dimensions): {
+  columns: number;
+  rows: number;
+} {
+  const { broodBox, broodFrame } = dimensionsInUse;
+  return combGridFor(broodBox, broodFrame, dimensionsInUse);
+}
+
+/** How many cells one super comb face holds, from the frame and comb measures. */
+export function superCombGrid(dimensionsInUse: HiveDimensions = dimensions): {
+  columns: number;
+  rows: number;
+} {
+  const { superBox, superFrame } = dimensionsInUse;
+  return combGridFor(superBox, superFrame, dimensionsInUse);
 }
 
 /**
@@ -383,6 +416,74 @@ function cellContent(
   if (radius < 1.22 + jitter * 0.1) {
     return pollenContent(random);
   }
+  return 'empty';
+}
+
+/**
+ * The content of every cell of one super frame face (R1, R3, ADR 0004). Pure
+ * and deterministic like the brood comb: super combs are drawn from previous
+ * seasons and mostly empty, with a little capped honey along the top of every
+ * frame and fresh nectar in the central frames. The queen cannot reach above
+ * the excluder, so no super frame ever holds eggs, larvae, brood or queen cups.
+ */
+export function superComb(
+  frameNumber: number,
+  face: FrameFace,
+  dimensionsInUse: HiveDimensions = dimensions,
+): Comb {
+  const count = dimensionsInUse.superBox.frameCount;
+  if (!Number.isInteger(frameNumber) || frameNumber < 1 || frameNumber > count) {
+    throw new Error(`Super frame ${frameNumber} is outside the super box.`);
+  }
+
+  const { columns, rows } = superCombGrid(dimensionsInUse);
+  const faceSeed = face === 'back' ? 0x85ebca6b : 0x27d4eb2f;
+  const seed =
+    (SPRING_COLONY_SEED ^ Math.imul(frameNumber, 0x9e3779b1) ^ faceSeed ^ 0x5f3759df) >>> 0;
+  const random = mulberry32(seed);
+
+  // Only the frames over the middle of the box gather fresh nectar (R3).
+  const span = (count - 1) / 2;
+  const centre = span === 0 ? 0 : (frameNumber - 1 - span) / span;
+  const central = Math.abs(centre) <= SUPER_CENTRE_BAND + 1e-9;
+
+  const cells: CellContent[] = [];
+  for (let row = 0; row < rows; row += 1) {
+    const vertical = 1 - ((row + 0.5) / rows) * 2;
+    for (let column = 0; column < columns; column += 1) {
+      const horizontal = ((column + 0.5) / columns) * 2 - 1;
+      cells.push(superCellContent(central, horizontal, vertical, random));
+    }
+  }
+
+  // Super comb is young wax, light yellow (R7).
+  return { columns, rows, waxAge: WAX_AGE.superComb, cells };
+}
+
+/** The content of one super cell from its normalised position on the comb face. */
+function superCellContent(
+  central: boolean,
+  horizontal: number,
+  vertical: number,
+  random: () => number,
+): CellContent {
+  const jitter = random() - 0.5;
+
+  // A little capped honey closes the top of every super comb (R3).
+  if (vertical > SUPER_HONEY_TOP + jitter * SUPER_HONEY_JITTER) {
+    return 'honey';
+  }
+
+  // The central frames gather a patch of fresh nectar in the middle (R3).
+  if (central) {
+    const nestX = horizontal / SUPER_NECTAR_WIDTH;
+    const nestY = (vertical - SUPER_NECTAR_CENTRE_Y) / SUPER_NECTAR_HEIGHT;
+    const radius = Math.hypot(nestX, nestY) + jitter * SUPER_NECTAR_JITTER;
+    if (radius < 1) {
+      return 'nectar';
+    }
+  }
+
   return 'empty';
 }
 

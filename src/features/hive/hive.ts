@@ -22,6 +22,7 @@ import {
   SUPER_BOX_MODEL_FILE,
   SUPER_BOX_NODES,
   SUPER_FRAME_MODEL_FILE,
+  SUPER_FRAME_NAME_PREFIX,
   SUPER_FRAME_NODES,
   TRAY_MODEL_FILE,
   TRAY_NODES,
@@ -76,10 +77,9 @@ function removableGroup(name: string, component: RemovableComponent, objects: Ob
 /**
  * Loads the modelled hive components and assembles the complete closed hive:
  * screened bottom board, tray, landing board, entrance reducer, brood box with
- * ten empty brood frames, queen excluder, super with nine empty super frames,
- * inner cover and metal roof. Frames hang cold-way, side by side across the
- * width at the spacing from dimensions.json, with their lugs on the box
- * rebates.
+ * ten brood frames, queen excluder, super with nine super frames, inner cover
+ * and metal roof. Frames hang cold-way, side by side across the width at the
+ * spacing from dimensions.json, with their lugs on the box rebates.
  *
  * The roof, inner cover, super (with its frames) and queen excluder are each
  * wrapped in a group so the inspection can move them as a single piece.
@@ -132,6 +132,7 @@ export async function loadHive(): Promise<LoadedHive> {
     const clone = frame.clone(true);
     clone.name = `${BROOD_FRAME_NAME_PREFIX}${index + 1}`;
     clone.userData.frameNumber = index + 1;
+    clone.userData.frameKind = 'brood';
     place(clone, position);
     frames.add(clone);
   });
@@ -141,7 +142,9 @@ export async function loadHive(): Promise<LoadedHive> {
 
   layout.superFrames.forEach((position, index) => {
     const clone = superFrame.clone(true);
-    clone.name = `SuperFrame_${index + 1}`;
+    clone.name = `${SUPER_FRAME_NAME_PREFIX}${index + 1}`;
+    clone.userData.frameNumber = index + 1;
+    clone.userData.frameKind = 'super';
     place(clone, position);
     superFrames.add(clone);
   });
