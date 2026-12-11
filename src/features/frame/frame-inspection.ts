@@ -11,8 +11,9 @@ import {
 import type { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { t } from '../../core/i18n';
 import { dimensions, millimetresToMetres } from '../../domain/dimensions';
-import { BROOD_FRAME_NAME_PREFIX, BROOD_FRAME_NODES } from '../../domain/model-contract';
-import { createComb, type CombMesh } from '../comb/comb';
+import type { FrameKind } from '../../domain/comb';
+import { BROOD_FRAME_NODES, SUPER_FRAME_NODES } from '../../domain/model-contract';
+import { createComb, createSuperComb, type CombMesh } from '../comb/comb';
 import type { LoadedHive } from '../hive/hive';
 import type { Overlay } from '../ui/overlay';
 import { frameLabel } from './frame-label';
@@ -36,14 +37,22 @@ const CAMERA_RISE_RATIO = 0.08;
 const CAMERA_FORWARD_RATIO = 0.12;
 const WORLD_UP = new Vector3(0, 1, 0);
 
+/** The top-bar node whose tap lifts a frame of each kind. */
+const FRAME_TOP_BARS: Record<FrameKind, string> = {
+  brood: BROOD_FRAME_NODES.topBar,
+  super: SUPER_FRAME_NODES.topBar,
+};
+
 export interface FrameInspectionOptions {
   readonly hive: LoadedHive;
   readonly camera: PerspectiveCamera;
   readonly controls: OrbitControls;
   readonly domElement: HTMLElement;
   readonly overlay: Overlay;
-  /** Whether the brood frames can be pulled out yet (super and excluder off). */
-  canLift(): boolean;
+  /** Whether a brood frame can be pulled out yet (super and excluder off). */
+  canLiftBrood(): boolean;
+  /** Whether a super frame can be pulled out yet (inner cover off, super on). */
+  canLiftSuper(): boolean;
   /** Asks for a frame after a drag the render loop cannot see. */
   requestRender(): void;
 }
@@ -78,22 +87,29 @@ interface HeldFrame {
   zoom: number;
 }
 
-function frameNumberFrom(object: Object3D): number | null {
+interface PickedFrame {
+  readonly frame: Object3D;
+  readonly kind: FrameKind;
+  readonly number: number;
+}
+
+/** The nearest ancestor that is one of the assembled frames, if any. */
+function frameFrom(object: Object3D): Object3D | null {
   let current: Object3D | null = object;
   while (current) {
-    const value = current.userData.frameNumber;
-    if (typeof value === 'number') {
-      return value;
+    if (typeof current.userData.frameNumber === 'number') {
+      return current;
     }
     current = current.parent;
   }
   return null;
 }
 
-function isTopBarHit(object: Object3D, frame: Object3D): boolean {
+function isTopBarHit(object: Object3D, frame: Object3D, kind: FrameKind): boolean {
+  const topBar = FRAME_TOP_BARS[kind];
   let current: Object3D | null = object;
   while (current && current !== frame) {
-    if (current.name === BROOD_FRAME_NODES.topBar) {
+    if (current.name === topBar) {
       return true;
     }
     current = current.parent;
@@ -102,12 +118,13 @@ function isTopBarHit(object: Object3D, frame: Object3D): boolean {
 }
 
 /**
- * Lifts a brood frame out of the open box and holds it in a close-up view: the
- * top bar is tapped, the frame rises clear of the rim with a GSAP tween, the
+ * Lifts a brood or super frame out of its box and holds it in a close-up view:
+ * the top bar is tapped, the frame rises clear of the rim with a GSAP tween, the
  * camera follows, dragging turns the frame freely, wheel or pinch zooms,
  * "Gira" turns it over about the vertical axis and a button puts it back in
- * its own slot. Only runs once the queen excluder and everything above it are
- * off, and only while no other hive animation is running.
+ * its own slot. Brood frames need the super and queen excluder off; super frames
+ * need the inner cover off with the super still in place (PRD #50, R8), and both
+ * wait while another hive animation is running.
  */
 export function createFrameInspection(options: FrameInspectionOptions): FrameInspection {
   const { hive, camera, controls, domElement, overlay } = options;
@@ -117,14 +134,6 @@ export function createFrameInspection(options: FrameInspectionOptions): FrameIns
   const cameraForward = new Vector3();
   const cameraRight = new Vector3();
 
-  const frameHeight = millimetresToMetres(dimensions.broodBox.frameHeight);
-  const halfFrame = frameHeight / 2;
-  const combCentreY = millimetresToMetres(
-    (dimensions.broodFrame.bottomBarThickness +
-      dimensions.broodBox.frameHeight -
-      dimensions.broodFrame.topBarThickness) /
-      2,
-  );
   const frameLiftHeight = millimetresToMetres(dimensions.inspection.frameLiftHeight);
   const closeUpDistance = millimetresToMetres(dimensions.inspection.closeUpDistance);
 
@@ -139,7 +148,11 @@ export function createFrameInspection(options: FrameInspectionOptions): FrameIns
   const activePointers = new Map<number, Vector2>();
   let pinchSpan: number | null = null;
 
-  function pickTopBar(event: PointerEvent): Object3D | null {
+  function canLift(kind: FrameKind): boolean {
+    return kind === 'super' ? options.canLiftSuper() : options.canLiftBrood();
+  }
+
+  function pickTopBar(event: PointerEvent): PickedFrame | null {
     const rect = domElement.getBoundingClientRect();
     pointer.set(
       ((event.clientX - rect.left) / rect.width) * 2 - 1,
@@ -152,16 +165,20 @@ export function createFrameInspection(options: FrameInspectionOptions): FrameIns
       return null;
     }
 
-    const frameNumber = frameNumberFrom(nearest.object);
-    if (frameNumber === null) {
+    const frame = frameFrom(nearest.object);
+    if (!frame) {
       return null;
     }
 
-    const frame = hive.root.getObjectByName(`${BROOD_FRAME_NAME_PREFIX}${frameNumber}`);
-    if (!frame || !isTopBarHit(nearest.object, frame)) {
+    const kind = frame.userData.frameKind;
+    const number = frame.userData.frameNumber;
+    if ((kind !== 'brood' && kind !== 'super') || typeof number !== 'number') {
       return null;
     }
-    return frame;
+    if (!isTopBarHit(nearest.object, frame, kind)) {
+      return null;
+    }
+    return { frame, kind, number };
   }
 
   /** Puts the frame tree back exactly where it came from, without animation. */
@@ -174,8 +191,9 @@ export function createFrameInspection(options: FrameInspectionOptions): FrameIns
     returning.frame.quaternion.copy(returning.originalQuaternion);
   }
 
-  function lift(frame: Object3D, frameNumber: number): boolean {
-    if (held !== null || motion !== null || !options.canLift()) {
+  function lift(picked: PickedFrame): boolean {
+    const { frame, kind, number } = picked;
+    if (held !== null || motion !== null || !canLift(kind)) {
       return false;
     }
     const parent = frame.parent;
@@ -183,19 +201,26 @@ export function createFrameInspection(options: FrameInspectionOptions): FrameIns
       return false;
     }
 
+    const box = kind === 'super' ? dimensions.superBox : dimensions.broodBox;
+    const frameDims = kind === 'super' ? dimensions.superFrame : dimensions.broodFrame;
+
     hive.root.updateWorldMatrix(true, true);
 
     const originalPosition = frame.position.clone();
     const originalQuaternion = frame.quaternion.clone();
+    const halfFrame = millimetresToMetres(box.frameHeight) / 2;
     const slotCentreY = originalPosition.y + halfFrame;
 
     const pivot = new Group();
-    pivot.name = 'HeldBroodFrame';
+    pivot.name = kind === 'super' ? 'HeldSuperFrame' : 'HeldBroodFrame';
     hive.root.add(pivot);
     pivot.position.set(originalPosition.x, slotCentreY, originalPosition.z);
     pivot.attach(frame);
 
-    const comb = createComb(frameNumber);
+    const combCentreY = millimetresToMetres(
+      (frameDims.bottomBarThickness + box.frameHeight - frameDims.topBarThickness) / 2,
+    );
+    const comb = kind === 'super' ? createSuperComb(number) : createComb(number);
     comb.group.position.y = combCentreY;
     frame.add(comb.group);
 
@@ -215,7 +240,7 @@ export function createFrameInspection(options: FrameInspectionOptions): FrameIns
         ),
       );
     const cameraOffset = cameraEnd.clone().sub(focus);
-    const label = frameLabel('brood', frameNumber, dimensions.broodBox.frameCount);
+    const label = frameLabel(kind, number, box.frameCount);
 
     held = {
       frame,
@@ -473,17 +498,14 @@ export function createFrameInspection(options: FrameInspectionOptions): FrameIns
   }
 
   function handleTap(event: PointerEvent): void {
-    if (held !== null || motion !== null || !options.canLift()) {
+    if (held !== null || motion !== null) {
       return;
     }
-    const frame = pickTopBar(event);
-    if (frame === null) {
+    const picked = pickTopBar(event);
+    if (picked === null || !canLift(picked.kind)) {
       return;
     }
-    const frameNumber = frameNumberFrom(frame);
-    if (frameNumber !== null) {
-      lift(frame, frameNumber);
-    }
+    lift(picked);
   }
 
   function onPointerDown(event: PointerEvent): void {

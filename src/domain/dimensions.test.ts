@@ -321,11 +321,19 @@ describe('dimensions.json', () => {
 
   it('loads the comb cell measurements from the shared file', () => {
     expect(dimensions.comb.cellSize).toBeCloseTo(5.4);
+    expect(dimensions.comb.droneCellSize).toBeCloseTo(6.4);
+    expect(dimensions.comb.droneCellSize).toBeGreaterThan(dimensions.comb.cellSize);
     expect(dimensions.comb.cellDepth).toBeGreaterThan(0);
     expect(dimensions.comb.wallThickness).toBeGreaterThan(0);
     expect(dimensions.comb.wallThickness).toBeLessThan(dimensions.comb.cellSize);
     expect(dimensions.comb.midribThickness).toBeGreaterThan(0);
     expect(dimensions.comb.margin).toBeGreaterThan(0);
+    expect(dimensions.comb.cappingHeight).toBeGreaterThan(0);
+    expect(dimensions.comb.droneCappingHeight).toBeGreaterThan(dimensions.comb.cappingHeight);
+    expect(dimensions.comb.queenCupWidth).toBeGreaterThan(dimensions.comb.cellSize);
+    expect(dimensions.comb.queenCupDepth).toBeGreaterThan(0);
+    expect(dimensions.comb.foundationExtent).toBeGreaterThan(0);
+    expect(dimensions.comb.foundationExtent).toBeLessThan(1);
   });
 
   it('keeps the inner cover feeder hole inside the tray board and the roof over the boxes', () => {
