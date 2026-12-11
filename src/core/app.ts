@@ -204,7 +204,9 @@ export async function createApp(
       controls,
       domElement: renderer.domElement,
       overlay,
-      canLift: () => (inspection?.isFullyOpen ?? false) && !(inspection?.isAnimating ?? false),
+      canLiftBrood: () => (inspection?.isFullyOpen ?? false) && !(inspection?.isAnimating ?? false),
+      canLiftSuper: () =>
+        (inspection?.canExtractSuperFrames ?? false) && !(inspection?.isAnimating ?? false),
       requestRender,
     });
     loaded = true;

@@ -3,6 +3,8 @@ export const BROOD_BOX_MODEL_FILE = 'brood-box.glb';
 export const BROOD_FRAME_MODEL_FILE = 'brood-frame.glb';
 /** Name prefix of the numbered brood-frame instances in the assembled hive. */
 export const BROOD_FRAME_NAME_PREFIX = 'BroodFrame_';
+/** Name prefix of the numbered super-frame instances in the assembled hive. */
+export const SUPER_FRAME_NAME_PREFIX = 'SuperFrame_';
 export const BOTTOM_BOARD_MODEL_FILE = 'bottom-board.glb';
 export const TRAY_MODEL_FILE = 'tray.glb';
 export const LANDING_BOARD_MODEL_FILE = 'landing-board.glb';
