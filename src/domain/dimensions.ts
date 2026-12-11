@@ -225,6 +225,29 @@ export interface CombDimensions {
   foundationExtent: number;
 }
 
+export interface FrameRackDimensions {
+  /** Centre-to-centre distance between two frames hung on the rack. */
+  slotSpacing: number;
+  /** Wood left beyond the first and last slot at each end. */
+  endMargin: number;
+  /** Width of each of the two rails the frame lugs rest on. */
+  railWidth: number;
+  /** Vertical thickness of the rails. */
+  railThickness: number;
+  /** Height of the rail top above the ground. */
+  railHeight: number;
+  /** Width of each of the four legs along the rack length. */
+  legWidth: number;
+  /** Depth of each leg across the rack. */
+  legDepth: number;
+  /** Height of the cross brace at each end. */
+  braceHeight: number;
+  /** Height of the bottom of each cross brace above the ground. */
+  braceElevation: number;
+  /** Gap between the hive side and the rack. */
+  clearance: number;
+}
+
 export interface InspectionDimensions {
   /** Gap between the hive side and the nearest component set down beside it. */
   restClearance: number;
@@ -257,6 +280,7 @@ export interface HiveDimensions {
   roof: RoofDimensions;
   hardware: HardwareDimensions;
   comb: CombDimensions;
+  frameRack: FrameRackDimensions;
   inspection: InspectionDimensions;
 }
 
@@ -451,6 +475,21 @@ function readHardware(source: Record<string, unknown>): HardwareDimensions {
   };
 }
 
+function readFrameRack(source: Record<string, unknown>): FrameRackDimensions {
+  return {
+    slotSpacing: readPositiveNumber(source, 'slotSpacing'),
+    endMargin: readPositiveNumber(source, 'endMargin'),
+    railWidth: readPositiveNumber(source, 'railWidth'),
+    railThickness: readPositiveNumber(source, 'railThickness'),
+    railHeight: readPositiveNumber(source, 'railHeight'),
+    legWidth: readPositiveNumber(source, 'legWidth'),
+    legDepth: readPositiveNumber(source, 'legDepth'),
+    braceHeight: readPositiveNumber(source, 'braceHeight'),
+    braceElevation: readPositiveNumber(source, 'braceElevation'),
+    clearance: readPositiveNumber(source, 'clearance'),
+  };
+}
+
 function readInspection(source: Record<string, unknown>): InspectionDimensions {
   return {
     restClearance: readPositiveNumber(source, 'restClearance'),
@@ -503,6 +542,7 @@ export function parseDimensions(source: unknown): HiveDimensions {
     roof: readRoof(readSubObject(record, 'roof')),
     hardware: readHardware(readSubObject(record, 'hardware')),
     comb: readComb(readSubObject(record, 'comb')),
+    frameRack: readFrameRack(readSubObject(record, 'frameRack')),
     inspection: readInspection(readSubObject(record, 'inspection')),
   };
 }

@@ -12,6 +12,7 @@ import type { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { t } from '../../core/i18n';
 import { dimensions, millimetresToMetres } from '../../domain/dimensions';
 import type { FrameKind } from '../../domain/comb';
+import { frameRackSlotPosition, nextFreeFrameRackSlot } from '../../domain/frame-rack';
 import { BROOD_FRAME_NODES, SUPER_FRAME_NODES } from '../../domain/model-contract';
 import { createComb, createSuperComb, type CombMesh } from '../comb/comb';
 import type { LoadedHive } from '../hive/hive';
@@ -36,6 +37,8 @@ const CAMERA_RISE_RATIO = 0.08;
 /** How far the close-up camera stands in front of the held frame, per metre. */
 const CAMERA_FORWARD_RATIO = 0.12;
 const WORLD_UP = new Vector3(0, 1, 0);
+/** A frame on the rack is turned a quarter turn, so it hangs across the rails. */
+const RACK_ROTATION_Y = Math.PI / 2;
 
 /** The top-bar node whose tap lifts a frame of each kind. */
 const FRAME_TOP_BARS: Record<FrameKind, string> = {
@@ -45,6 +48,8 @@ const FRAME_TOP_BARS: Record<FrameKind, string> = {
 
 export interface FrameInspectionOptions {
   readonly hive: LoadedHive;
+  /** The rack the inspected frames hang on, on the right of the hive (R11). */
+  readonly rack: Group;
   readonly camera: PerspectiveCamera;
   readonly controls: OrbitControls;
   readonly domElement: HTMLElement;
@@ -71,14 +76,21 @@ export interface FrameInspection {
   dispose(): void;
 }
 
+/** The box slot a frame came from, so it can always go back to its own place. */
+interface FrameHome {
+  readonly parent: Object3D;
+  readonly position: Vector3;
+  readonly quaternion: Quaternion;
+}
+
 interface HeldFrame {
   readonly frame: Object3D;
-  readonly parent: Object3D;
-  readonly originalPosition: Vector3;
-  readonly originalQuaternion: Quaternion;
+  readonly kind: FrameKind;
+  readonly home: FrameHome;
+  /** Half the frame height, used to turn a base position into the frame centre. */
+  readonly halfFrame: number;
   readonly pivot: Group;
   readonly comb: CombMesh;
-  readonly slotCentreY: number;
   readonly savedCameraPosition: Vector3;
   readonly savedTarget: Vector3;
   /** Vector from the frame to the close-up camera at the default zoom. */
@@ -127,12 +139,32 @@ function isTopBarHit(object: Object3D, frame: Object3D, kind: FrameKind): boolea
  * wait while another hive animation is running.
  */
 export function createFrameInspection(options: FrameInspectionOptions): FrameInspection {
-  const { hive, camera, controls, domElement, overlay } = options;
+  const { hive, rack, camera, controls, domElement, overlay } = options;
   const raycaster = new Raycaster();
   const pointer = new Vector2();
   const rotation = new Quaternion();
+  const rackQuaternion = new Quaternion().setFromAxisAngle(WORLD_UP, RACK_ROTATION_Y);
   const cameraForward = new Vector3();
   const cameraRight = new Vector3();
+
+  // Every frame's own box slot, captured before anything moves, so a frame can
+  // always go back to where it came from (R12.a).
+  const homes = new Map<Object3D, FrameHome>();
+  hive.root.traverse((object) => {
+    if (typeof object.userData.frameNumber !== 'number') {
+      return;
+    }
+    if (!object.parent) {
+      return;
+    }
+    homes.set(object, {
+      parent: object.parent,
+      position: object.position.clone(),
+      quaternion: object.quaternion.clone(),
+    });
+  });
+  // Which rack slot each hanging frame takes.
+  const racked = new Map<Object3D, number>();
 
   const frameLiftHeight = millimetresToMetres(dimensions.inspection.frameLiftHeight);
   const closeUpDistance = millimetresToMetres(dimensions.inspection.closeUpDistance);
@@ -181,41 +213,85 @@ export function createFrameInspection(options: FrameInspectionOptions): FrameIns
     return { frame, kind, number };
   }
 
+  function pickRackFrame(event: PointerEvent): PickedFrame | null {
+    const rect = domElement.getBoundingClientRect();
+    pointer.set(
+      ((event.clientX - rect.left) / rect.width) * 2 - 1,
+      -((event.clientY - rect.top) / rect.height) * 2 + 1,
+    );
+    raycaster.setFromCamera(pointer, camera);
+
+    const [nearest] = raycaster.intersectObject(rack, true);
+    if (!nearest) {
+      return null;
+    }
+
+    const frame = frameFrom(nearest.object);
+    if (!frame || frame.parent !== rack) {
+      return null;
+    }
+
+    const kind = frame.userData.frameKind;
+    const number = frame.userData.frameNumber;
+    if ((kind !== 'brood' && kind !== 'super') || typeof number !== 'number') {
+      return null;
+    }
+    return { frame, kind, number };
+  }
+
+  /** Where a frame's centre sits in the world when it is in its own box slot. */
+  function homeCentre(home: FrameHome, halfFrame: number): Vector3 {
+    const centre = home.position.clone();
+    centre.y += halfFrame;
+    home.parent.updateWorldMatrix(true, false);
+    return home.parent.localToWorld(centre);
+  }
+
   /** Puts the frame tree back exactly where it came from, without animation. */
   function remountFrame(returning: HeldFrame): void {
     returning.comb.group.removeFromParent();
     returning.comb.dispose();
     returning.pivot.removeFromParent();
-    returning.parent.add(returning.frame);
-    returning.frame.position.copy(returning.originalPosition);
-    returning.frame.quaternion.copy(returning.originalQuaternion);
+    returning.frame.removeFromParent();
+    returning.home.parent.add(returning.frame);
+    returning.frame.position.copy(returning.home.position);
+    returning.frame.quaternion.copy(returning.home.quaternion);
   }
 
-  function lift(picked: PickedFrame): boolean {
+  function lift(picked: PickedFrame, fromRack: boolean): boolean {
     const { frame, kind, number } = picked;
-    if (held !== null || motion !== null || !canLift(kind)) {
+    if (held !== null || motion !== null) {
       return false;
     }
-    const parent = frame.parent;
-    if (!parent) {
+    // A frame on the rack comes back into the hand freely; one in a box needs
+    // its box open and in place on the hive (R8).
+    if (!fromRack && !canLift(kind)) {
+      return false;
+    }
+    const home = homes.get(frame);
+    if (!home) {
       return false;
     }
 
     const box = kind === 'super' ? dimensions.superBox : dimensions.broodBox;
     const frameDims = kind === 'super' ? dimensions.superFrame : dimensions.broodFrame;
+    const halfFrame = millimetresToMetres(box.frameHeight) / 2;
 
     hive.root.updateWorldMatrix(true, true);
+    rack.updateWorldMatrix(true, true);
 
-    const originalPosition = frame.position.clone();
-    const originalQuaternion = frame.quaternion.clone();
-    const halfFrame = millimetresToMetres(box.frameHeight) / 2;
-    const slotCentreY = originalPosition.y + halfFrame;
-
+    const worldOrigin = frame.getWorldPosition(new Vector3());
     const pivot = new Group();
     pivot.name = kind === 'super' ? 'HeldSuperFrame' : 'HeldBroodFrame';
     hive.root.add(pivot);
-    pivot.position.set(originalPosition.x, slotCentreY, originalPosition.z);
+    pivot.position.set(worldOrigin.x, worldOrigin.y + halfFrame, worldOrigin.z);
     pivot.attach(frame);
+    // A frame lifted from the rack hangs a quarter turn round; bring it back to
+    // the same orientation as a frame lifted from the box while it rises.
+    const frameStartQuaternion = frame.quaternion.clone();
+    const frameNeutral = new Quaternion();
+
+    racked.delete(frame);
 
     const combCentreY = millimetresToMetres(
       (frameDims.bottomBarThickness + box.frameHeight - frameDims.topBarThickness) / 2,
@@ -244,12 +320,11 @@ export function createFrameInspection(options: FrameInspectionOptions): FrameIns
 
     held = {
       frame,
-      parent,
-      originalPosition,
-      originalQuaternion,
+      kind,
+      home,
+      halfFrame,
       pivot,
       comb,
-      slotCentreY,
       savedCameraPosition,
       savedTarget,
       cameraOffset,
@@ -285,7 +360,22 @@ export function createFrameInspection(options: FrameInspectionOptions): FrameIns
       },
       0,
     );
+    if (!frameStartQuaternion.equals(frameNeutral)) {
+      const turn = { progress: 0 };
+      timeline.to(
+        turn,
+        {
+          progress: 1,
+          duration: LIFT_DURATION_SECONDS,
+          ease: 'sine.inOut',
+          onUpdate: () =>
+            frame.quaternion.slerpQuaternions(frameStartQuaternion, frameNeutral, turn.progress),
+        },
+        0,
+      );
+    }
     timeline.eventCallback('onComplete', () => {
+      frame.quaternion.copy(frameNeutral);
       if (motion === timeline) {
         motion = null;
       }
@@ -306,12 +396,115 @@ export function createFrameInspection(options: FrameInspectionOptions): FrameIns
         },
       },
       {
+        text: t('frame.hang'),
+        onAction: () => {
+          hang();
+        },
+      },
+      {
         text: t('frame.putBack'),
         onAction: () => {
           putBack();
         },
       },
     ]);
+  }
+
+  /**
+   * Hangs the held frame in the lowest free rack slot (R11.a). The frame leaves
+   * the close-up and the camera returns to the hive, so any other frame can be
+   * pulled out next. It keeps no comb: the rack shows the inspected frames as
+   * they are, and the comb is rebuilt when a frame comes back into the hand.
+   */
+  function hang(): boolean {
+    if (held === null || motion !== null) {
+      return false;
+    }
+    const hanging = held;
+    const slot = nextFreeFrameRackSlot(new Set(racked.values()));
+    if (slot === null) {
+      return false;
+    }
+    overlay.hideFrameControls();
+
+    rack.updateWorldMatrix(true, true);
+    const slotPosition = frameRackSlotPosition(hanging.kind, slot);
+    const target = rack.localToWorld(
+      new Vector3(slotPosition.x, slotPosition.y + hanging.halfFrame, slotPosition.z),
+    );
+    const startQuaternion = hanging.pivot.quaternion.clone();
+    const turn = { progress: 0 };
+
+    const timeline = gsap.timeline();
+    timeline.to(
+      hanging.pivot.position,
+      {
+        x: target.x,
+        y: target.y,
+        z: target.z,
+        duration: RETURN_DURATION_SECONDS,
+        ease: 'sine.inOut',
+      },
+      0,
+    );
+    timeline.to(
+      turn,
+      {
+        progress: 1,
+        duration: RETURN_DURATION_SECONDS,
+        ease: 'sine.inOut',
+        onUpdate: () =>
+          hanging.pivot.quaternion.slerpQuaternions(startQuaternion, rackQuaternion, turn.progress),
+      },
+      0,
+    );
+    timeline.to(
+      camera.position,
+      {
+        x: hanging.savedCameraPosition.x,
+        y: hanging.savedCameraPosition.y,
+        z: hanging.savedCameraPosition.z,
+        duration: RETURN_DURATION_SECONDS,
+        ease: 'sine.inOut',
+      },
+      0,
+    );
+    timeline.to(
+      controls.target,
+      {
+        x: hanging.savedTarget.x,
+        y: hanging.savedTarget.y,
+        z: hanging.savedTarget.z,
+        duration: RETURN_DURATION_SECONDS,
+        ease: 'sine.inOut',
+        onUpdate: () => camera.lookAt(controls.target),
+      },
+      0,
+    );
+    timeline.eventCallback('onComplete', () => {
+      hanging.pivot.quaternion.copy(rackQuaternion);
+      hanging.comb.group.removeFromParent();
+      hanging.comb.dispose();
+      hanging.frame.removeFromParent();
+      rack.add(hanging.frame);
+      hanging.frame.position.set(slotPosition.x, slotPosition.y, slotPosition.z);
+      hanging.frame.quaternion.copy(rackQuaternion);
+      hanging.pivot.removeFromParent();
+      racked.set(hanging.frame, slot);
+
+      controls.enabled = true;
+      controls.update();
+
+      if (held === hanging) {
+        held = null;
+      }
+      if (motion === timeline) {
+        motion = null;
+      }
+      options.requestRender();
+    });
+    motion = timeline;
+    return true;
   }
 
   /**
@@ -361,6 +554,7 @@ export function createFrameInspection(options: FrameInspectionOptions): FrameIns
 
     const startQuaternion = returning.pivot.quaternion.clone();
     const neutralQuaternion = new Quaternion();
+    const returnCentre = homeCentre(returning.home, returning.halfFrame);
     const turn = { progress: 0 };
 
     const timeline = gsap.timeline();
@@ -386,7 +580,9 @@ export function createFrameInspection(options: FrameInspectionOptions): FrameIns
     timeline.to(
       returning.pivot.position,
       {
-        y: returning.slotCentreY,
+        x: returnCentre.x,
+        y: returnCentre.y,
+        z: returnCentre.z,
         duration: RETURN_DURATION_SECONDS,
         ease: 'sine.inOut',
       },
@@ -501,11 +697,17 @@ export function createFrameInspection(options: FrameInspectionOptions): FrameIns
     if (held !== null || motion !== null) {
       return;
     }
+    // A frame on the rack comes back into the hand when touched (R11.b).
+    const fromRack = pickRackFrame(event);
+    if (fromRack !== null) {
+      lift(fromRack, true);
+      return;
+    }
     const picked = pickTopBar(event);
     if (picked === null || !canLift(picked.kind)) {
       return;
     }
-    lift(picked);
+    lift(picked, false);
   }
 
   function onPointerDown(event: PointerEvent): void {

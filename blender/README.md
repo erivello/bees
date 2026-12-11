@@ -242,6 +242,19 @@ incavo per telaino alla spaziatura di `dimensions.json`, sono nodi separati.
 | `Roof_CornerFolds` | pieghe della lamiera ai quattro angoli          |
 | `Roof_Frame`       | telaio in legno visibile da sotto               |
 
+### `public/models/frame-rack.glb`
+
+Il cavalletto portatelai su cui si appendono i telaini ispezionati (PRD #50,
+R11). Sta a destra dell'arnia guardando la porticina e ha un posto per tutti i
+19 telaini di nido e melario.
+
+| Nodo               | Descrizione                                                   |
+| ------------------ | ------------------------------------------------------------- |
+| `FrameRack`        | radice del cavalletto in abete                                |
+| `FrameRack_Rails`  | due guide orizzontali su cui poggiano le alette dei portafavi |
+| `FrameRack_Legs`   | quattro gambe che sollevano le guide da terra                 |
+| `FrameRack_Braces` | traversine di collegamento tra le gambe, una per estremità    |
+
 Il test `tests/models.test.ts` verifica che ogni GLB committato contenga i nodi
 documentati, che le misure siano in metri e che l'asse Y sia quello verticale,
 che tetto ed escludiregina usino `HiveMetal`, che cera e propoli siano sui bordi

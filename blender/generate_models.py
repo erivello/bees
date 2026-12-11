@@ -107,6 +107,12 @@ Roof — ``public/models/roof.glb``:
   - ``Roof_CornerFolds``  folded metal overlaps at the four corners
   - ``Roof_Frame``        wooden frame visible from below
 
+Frame rack — ``public/models/frame-rack.glb``:
+  - ``FrameRack``         root node of the wooden frame rack
+  - ``FrameRack_Rails``   two rails that carry the frame top-bar lugs
+  - ``FrameRack_Legs``    four legs raising the rails off the ground
+  - ``FrameRack_Braces``  cross braces joining the legs at each end
+
 Keep these names stable: the app loads the model by file and looks up the root
 node by name.
 """
@@ -167,6 +173,7 @@ SUPER_BOX_FILE = "super-box.glb"
 SUPER_FRAME_FILE = "super-frame.glb"
 INNER_COVER_FILE = "inner-cover.glb"
 ROOF_FILE = "roof.glb"
+FRAME_RACK_FILE = "frame-rack.glb"
 
 
 def repo_root():
@@ -1704,6 +1711,82 @@ def build_super_frame(frame, box, materials):
     return build_frame("SuperFrame", frame, box, materials)
 
 
+def build_frame_rack(rack, frame, brood_box, super_box, materials):
+    """Build the wooden frame rack that holds the inspected frames.
+
+    Two rails carry the frame lugs, with the frames hung front to back, so the
+    rack runs beside the hive. Four legs raise the rails and a cross brace at
+    each end keeps them steady. Its slots take every frame of both boxes.
+    """
+    wood = materials["wood"]
+    slot_spacing = rack["slotSpacing"] * MM_TO_M
+    end_margin = rack["endMargin"] * MM_TO_M
+    rail_width = rack["railWidth"] * MM_TO_M
+    rail_thickness = rack["railThickness"] * MM_TO_M
+    rail_height = rack["railHeight"] * MM_TO_M
+    leg_width = rack["legWidth"] * MM_TO_M
+    leg_depth = rack["legDepth"] * MM_TO_M
+    brace_height = rack["braceHeight"] * MM_TO_M
+    brace_elevation = rack["braceElevation"] * MM_TO_M
+
+    slot_count = brood_box["frameCount"] + super_box["frameCount"]
+    top_bar_length = brood_box["topBarLength"] * MM_TO_M
+    lug_length = frame["lugLength"] * MM_TO_M
+    rail_centre = top_bar_length / 2 - lug_length / 2
+    depth = (slot_count - 1) * slot_spacing + 2 * end_margin
+    half_depth = depth / 2
+    rail_bottom = rail_height - rail_thickness
+    leg_centre_z = half_depth - leg_depth / 2
+
+    if slot_count < 1:
+        raise ValueError("The frame rack needs at least one slot.")
+    if rail_thickness >= rail_height:
+        raise ValueError("The rack rails must fit inside the rack height.")
+    if leg_depth > depth:
+        raise ValueError("The rack legs do not fit across the rack depth.")
+    if rail_width <= 0 or leg_width <= 0:
+        raise ValueError("The rack rails and legs need a positive width.")
+
+    # Blender is Z-up (the exporter turns it into glTF's Y-up): X is the rack
+    # length, Y its depth front to back, and Z its height off the ground.
+    rails = []
+    legs = []
+    for side in (-1.0, 1.0):
+        x = side * rail_centre
+        rails.append(
+            (
+                (x - rail_width / 2, -half_depth, rail_bottom),
+                (x + rail_width / 2, half_depth, rail_height),
+            )
+        )
+        for end in (-1.0, 1.0):
+            y = end * leg_centre_z
+            legs.append(
+                (
+                    (x - leg_width / 2, y - leg_depth / 2, 0.0),
+                    (x + leg_width / 2, y + leg_depth / 2, rail_bottom),
+                )
+            )
+
+    braces = [
+        (
+            (-rail_centre, end * leg_centre_z - leg_depth / 2, brace_elevation),
+            (rail_centre, end * leg_centre_z + leg_depth / 2, brace_elevation + brace_height),
+        )
+        for end in (-1.0, 1.0)
+    ]
+
+    parts = [
+        add_boxes("FrameRack_Rails", rails, wood),
+        add_boxes("FrameRack_Legs", legs, wood),
+        add_boxes("FrameRack_Braces", braces, wood),
+    ]
+
+    root = make_root("FrameRack")
+    parent_parts(root, parts)
+    return root, parts
+
+
 def build_bottom_board(board, reducer, landing, hardware, materials):
     wood = materials["wood"]
     edge = materials["edge"]
@@ -2302,6 +2385,7 @@ def main():
         super_frame = dimensions["superFrame"]
         hardware = dimensions["hardware"]
         inner_cover = dimensions["innerCover"]
+        rack = dimensions["frameRack"]
 
         generate_model(
             BROOD_BOX_FILE,
@@ -2358,6 +2442,14 @@ def main():
             build_roof,
             dimensions["roof"],
             inner_cover,
+        )
+        generate_model(
+            FRAME_RACK_FILE,
+            build_frame_rack,
+            rack,
+            brood_frame,
+            box,
+            super_box,
         )
     finally:
         shutil.rmtree(texture_directory, ignore_errors=True)

@@ -12,6 +12,7 @@
     "boxSuper": "Melario",
     "held": "{box} — telaino {number} di {total}",
     "turn": "Gira",
+    "hang": "Appendi al cavalletto",
     "putBack": "Rimetti il telaino"
   },
   "debug": {

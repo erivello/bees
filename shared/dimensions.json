@@ -150,6 +150,18 @@
     "queenCupDepth": 9,
     "foundationExtent": 0.6
   },
+  "frameRack": {
+    "slotSpacing": 30,
+    "endMargin": 60,
+    "railWidth": 16,
+    "railThickness": 40,
+    "railHeight": 450,
+    "legWidth": 30,
+    "legDepth": 30,
+    "braceHeight": 50,
+    "braceElevation": 120,
+    "clearance": 150
+  },
   "inspection": {
     "restClearance": 150,
     "restSpacing": 80,

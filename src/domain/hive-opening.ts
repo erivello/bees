@@ -1,3 +1,4 @@
+import type { FrameKind } from './comb';
 import {
   boxExternalSize,
   dimensions,
@@ -113,6 +114,24 @@ export function returnComponent(
 /** Whether every removable component is back in place. */
 export function isHiveClosed(state: HiveOpeningState): boolean {
   return state.removed.length === 0;
+}
+
+/** Whether every removable component is off, so the brood frames are reachable. */
+export function isHiveFullyOpen(state: HiveOpeningState): boolean {
+  return nextToRemove(state) === null;
+}
+
+/**
+ * Whether frames can be pulled out of a box: the box must still be in place on
+ * the hive (PRD #50, R8). Super frames need the inner cover off with the super
+ * on; brood frames need the super and queen excluder off too. A box set down on
+ * the ground keeps its frames.
+ */
+export function canExtractFrames(state: HiveOpeningState, kind: FrameKind): boolean {
+  if (kind === 'super') {
+    return isRemoved(state, 'innerCover') && !isRemoved(state, 'super');
+  }
+  return isHiveFullyOpen(state);
 }
 
 /** Overall size of every removable component, in millimetres. */

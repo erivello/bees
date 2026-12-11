@@ -14,6 +14,7 @@ export const SUPER_BOX_MODEL_FILE = 'super-box.glb';
 export const SUPER_FRAME_MODEL_FILE = 'super-frame.glb';
 export const INNER_COVER_MODEL_FILE = 'inner-cover.glb';
 export const ROOF_MODEL_FILE = 'roof.glb';
+export const FRAME_RACK_MODEL_FILE = 'frame-rack.glb';
 
 export const BROOD_BOX_NODES = {
   root: 'BroodBox',
@@ -111,4 +112,11 @@ export const ROOF_NODES = {
   hem: 'Roof_Hem',
   cornerFolds: 'Roof_CornerFolds',
   frame: 'Roof_Frame',
+} as const;
+
+export const FRAME_RACK_NODES = {
+  root: 'FrameRack',
+  rails: 'FrameRack_Rails',
+  legs: 'FrameRack_Legs',
+  braces: 'FrameRack_Braces',
 } as const;

@@ -4,6 +4,7 @@ import type { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { advanceAnimationTime, resetAnimationTime } from '../../../tests/support/gsap-clock';
 import { springFrameRole, type FrameKind } from '../../domain/comb';
 import { dimensions, frameBottomInBox, millimetresToMetres } from '../../domain/dimensions';
+import { frameRackSlotOffsets } from '../../domain/frame-rack';
 import { hiveLayout } from '../../domain/hive';
 import {
   BROOD_FRAME_NAME_PREFIX,
@@ -18,6 +19,7 @@ import { createFrameInspection, type FrameInspection } from './frame-inspection'
 interface Harness {
   inspection: FrameInspection;
   root: Group;
+  rack: Group;
   frame: Group;
   camera: PerspectiveCamera;
   controls: OrbitControls;
@@ -93,6 +95,10 @@ function createHarness(options: HarnessOptions = {}): Harness {
   hijack.position.set(10, 0, 0);
   root.add(hijack);
 
+  const rack = new Group();
+  rack.name = 'FrameRackStand';
+  rack.position.set(1.2, 0, 0);
+
   const hive = {
     root,
     removable: {
@@ -140,6 +146,7 @@ function createHarness(options: HarnessOptions = {}): Harness {
   let renderRequests = 0;
   const inspection = createFrameInspection({
     hive,
+    rack,
     camera,
     controls,
     domElement,
@@ -154,6 +161,7 @@ function createHarness(options: HarnessOptions = {}): Harness {
   return {
     inspection,
     root,
+    rack,
     frame,
     camera,
     controls,
@@ -259,7 +267,11 @@ describe('lifting a brood frame', () => {
     advanceAnimationTime(LIFT_SECONDS);
     expect(harness.inspection.isAnimating).toBe(false);
     expect(harness.overlay.label).toBe('Nido — telaino 4 di 10');
-    expect(harness.overlay.actions).toEqual(['Gira', 'Rimetti il telaino']);
+    expect(harness.overlay.actions).toEqual([
+      'Gira',
+      'Appendi al cavalletto',
+      'Rimetti il telaino',
+    ]);
     expect(harness.frame.parent?.name).toBe('HeldBroodFrame');
     expect(harness.frame.getObjectByName('Comb')).toBeDefined();
   });
@@ -572,6 +584,68 @@ describe('lifting a super frame', () => {
 
     expect(harness.inspection.isHeld).toBe(false);
     expect(harness.inspection.isAnimating).toBe(false);
+  });
+});
+
+describe('the frame rack', () => {
+  /** Aims the close-up camera at the frame now hanging on the rack. */
+  function aimAtRackedFrame(harness: Harness): void {
+    harness.rack.updateWorldMatrix(true, true);
+    const topBar = harness.frame.getObjectByName(BROOD_FRAME_NODES.topBar);
+    if (!topBar) {
+      throw new Error('The frame has no top bar.');
+    }
+    const world = topBar.getWorldPosition(new Vector3());
+    harness.camera.position.copy(world).add(new Vector3(0, 0.05, 1));
+    harness.camera.lookAt(world);
+    harness.camera.updateMatrixWorld(true);
+  }
+
+  it('hangs a held frame on the rack so another frame can be extracted (R11.a)', () => {
+    const harness = createHarness();
+
+    liftFrame(harness);
+    advanceAnimationTime(LIFT_SECONDS);
+    harness.overlay.press('Appendi al cavalletto');
+    expect(harness.inspection.isAnimating).toBe(true);
+    advanceAnimationTime(RETURN_SECONDS);
+
+    expect(harness.inspection.isHeld).toBe(false);
+    expect(harness.inspection.isAnimating).toBe(false);
+    expect(harness.overlay.label).toBeNull();
+    expect(harness.frame.parent).toBe(harness.rack);
+    expect(harness.frame.getObjectByName('Comb')).toBeUndefined();
+    // It hangs in the first free slot.
+    expect(harness.frame.position.z).toBeCloseTo(
+      millimetresToMetres(frameRackSlotOffsets()[0] ?? 0),
+      9,
+    );
+  });
+
+  it('takes a frame off the rack back into the hand and returns it to its own slot (R11.b, R12.a)', () => {
+    const harness = createHarness();
+    const slot = harness.frame.position.clone();
+
+    liftFrame(harness);
+    advanceAnimationTime(LIFT_SECONDS);
+    harness.overlay.press('Appendi al cavalletto');
+    advanceAnimationTime(RETURN_SECONDS);
+    expect(harness.frame.parent).toBe(harness.rack);
+
+    aimAtRackedFrame(harness);
+    liftFrame(harness);
+    advanceAnimationTime(LIFT_SECONDS);
+
+    expect(harness.inspection.isHeld).toBe(true);
+    expect(harness.frame.parent?.name).toBe('HeldBroodFrame');
+
+    harness.overlay.press('Rimetti il telaino');
+    advanceAnimationTime(UPRIGHT_SECONDS + RETURN_SECONDS);
+
+    expect(harness.inspection.isHeld).toBe(false);
+    expect(harness.frame.parent).toBe(harness.root);
+    expect(harness.frame.position.distanceTo(slot)).toBeLessThan(1e-9);
+    expect(harness.frame.quaternion.y).toBeCloseTo(0, 9);
   });
 });
 

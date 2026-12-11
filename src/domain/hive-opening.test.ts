@@ -2,11 +2,13 @@ import { describe, expect, it } from 'vitest';
 import { dimensions, millimetresToMetres } from './dimensions';
 import { hiveExternalSize, hiveLayout } from './hive';
 import {
+  canExtractFrames,
   canRemove,
   canReturn,
   createHiveOpeningState,
   focusComponent,
   isHiveClosed,
+  isHiveFullyOpen,
   isRemoved,
   nextToRemove,
   nextToReturn,
@@ -84,6 +86,28 @@ describe('hive opening order', () => {
     expect(canReturn(roofOff, 'innerCover')).toBe(false);
     expect(() => returnComponent(roofOff, 'innerCover')).toThrow('innerCover');
     expect(canReturn(roofOff, 'roof')).toBe(true);
+  });
+
+  it('only lets frames out of a box that is still on the hive (R8)', () => {
+    const closed = createHiveOpeningState();
+    expect(isHiveFullyOpen(closed)).toBe(false);
+    expect(canExtractFrames(closed, 'brood')).toBe(false);
+    expect(canExtractFrames(closed, 'super')).toBe(false);
+
+    const roofOff = removeComponent(closed, 'roof');
+    const innerCoverOff = removeComponent(roofOff, 'innerCover');
+    const superOff = removeComponent(innerCoverOff, 'super');
+    const open = removeComponent(superOff, 'queenExcluder');
+
+    // Super frames: the inner cover is off and the super is still in place.
+    expect(canExtractFrames(innerCoverOff, 'super')).toBe(true);
+    // A box set down on the ground keeps its frames.
+    expect(canExtractFrames(superOff, 'super')).toBe(false);
+
+    // Brood frames: everything above the brood box is off.
+    expect(isHiveFullyOpen(open)).toBe(true);
+    expect(canExtractFrames(open, 'brood')).toBe(true);
+    expect(canExtractFrames(superOff, 'brood')).toBe(false);
   });
 
   it('focuses the depth of field on the most recently lifted component (SPEC §12.1)', () => {

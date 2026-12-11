@@ -28,6 +28,7 @@ import {
 import { DEFAULT_SKY_SETTINGS, type SkySettings } from '../domain/sky';
 import type { TextureResolution } from '../domain/texture-sets';
 import { loadHive } from '../features/hive/hive';
+import { loadFrameRack } from '../features/frame/rack';
 import { createHiveInspection, type HiveInspection } from '../features/hive/inspection';
 import { createSlidingTray, type SlidingTray } from '../features/hive/sliding-tray';
 import { createFrameInspection, type FrameInspection } from '../features/frame/frame-inspection';
@@ -170,6 +171,7 @@ export async function createApp(
   let slidingTray: SlidingTray | null = null;
   let frameInspection: FrameInspection | null = null;
   let hiveRoot: Group | null = null;
+  let rackRoot: Group | null = null;
 
   // PBR texture sets (ADR 0009): one shared KTX2 loader, the set for the active
   // tier, and a token so a slow load cannot overwrite a newer tier's textures.
@@ -182,14 +184,19 @@ export async function createApp(
   try {
     const hive = await loadHive();
     hiveRoot = hive.root;
+    const rack = await loadFrameRack();
+    rackRoot = rack;
     applyMetalEnvironment(hive.root, metalEnvironment);
+    applyMetalEnvironment(rack, metalEnvironment);
     try {
       hiveTextures = await loadHiveTextureSets(textureLoader, textureResolution);
       applyHiveTextureSets(hive.root, hiveTextures);
+      applyHiveTextureSets(rack, hiveTextures);
     } catch (error) {
       console.error('[bees] Could not load the PBR textures.', error);
     }
     scene.add(hive.root);
+    scene.add(rack);
     const frameBusy = (): boolean =>
       frameInspection?.isHeld === true || frameInspection?.isAnimating === true;
     inspection = createHiveInspection(hive, camera, renderer.domElement, {
@@ -200,6 +207,7 @@ export async function createApp(
     });
     frameInspection = createFrameInspection({
       hive,
+      rack,
       camera,
       controls,
       domElement: renderer.domElement,
@@ -312,6 +320,9 @@ export async function createApp(
 
       if (hiveRoot) {
         applyHiveTextureSets(hiveRoot, next);
+      }
+      if (rackRoot) {
+        applyHiveTextureSets(rackRoot, next);
       }
       if (hiveTextures) {
         disposeHiveTextureSets(hiveTextures);
