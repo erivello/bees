@@ -1,7 +1,9 @@
 import { gsap } from 'gsap';
 import { Raycaster, Vector2, Vector3, type Camera, type Object3D } from 'three';
+import type { FrameKind } from '../../domain/comb';
 import { dimensions, millimetresToMetres } from '../../domain/dimensions';
 import {
+  canExtractFrames as canExtractBoxFrames,
   canRemove,
   canReturn,
   createHiveOpeningState,
@@ -23,13 +25,12 @@ const TAP_TOLERANCE_PIXELS = 8;
 export interface HiveInspection {
   /** Whether a component is currently being lifted or returned. */
   readonly isAnimating: boolean;
-  /** Whether every removable component is off, so the brood frames are reachable. */
-  readonly isFullyOpen: boolean;
   /**
-   * Whether the super frames are reachable: the inner cover is off and the
-   * super is still in place on the hive (PRD #50, R8).
+   * Whether frames of a box can be extracted, or put back, right now: the box
+   * must still be in place on the hive and opened as far as that frame kind
+   * requires (PRD #50, R8). A box set down on the ground keeps its frames.
    */
-  readonly canExtractSuperFrames: boolean;
+  canExtractFrames(kind: FrameKind): boolean;
   /**
    * The centre in world space of the component the renderer's depth of field
    * focuses on: the one lifted most recently while it is held or resting, or
@@ -273,12 +274,8 @@ export function createHiveInspection(
       return motion !== null;
     },
 
-    get isFullyOpen(): boolean {
-      return nextToRemove(state) === null;
-    },
-
-    get canExtractSuperFrames(): boolean {
-      return isRemoved(state, 'innerCover') && !isRemoved(state, 'super');
+    canExtractFrames(kind: FrameKind): boolean {
+      return canExtractBoxFrames(state, kind);
     },
 
     get focusPoint(): Vector3 | null {

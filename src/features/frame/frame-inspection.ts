@@ -381,14 +381,14 @@ export function createFrameInspection(options: FrameInspectionOptions): FrameIns
       }
       // Offer the ways to work on the frame only once it has arrived, so the
       // buttons never ignore the first click during the lift.
-      showHeldControls(label);
+      showHeldControls(label, kind);
     });
     motion = timeline;
     return true;
   }
 
-  function showHeldControls(label: string): void {
-    overlay.showFrameControls(label, [
+  function showHeldControls(label: string, kind: FrameKind): void {
+    const actions = [
       {
         text: t('frame.turn'),
         onAction: () => {
@@ -401,20 +401,27 @@ export function createFrameInspection(options: FrameInspectionOptions): FrameIns
           hang();
         },
       },
-      {
+    ];
+    // Put back only when the frame's own box is on the hive and opened as far
+    // as extraction requires (R8, R12): a frame never goes into a closed box or
+    // into a box lying on the ground.
+    if (canLift(kind)) {
+      actions.push({
         text: t('frame.putBack'),
         onAction: () => {
           putBack();
         },
-      },
-    ]);
+      });
+    }
+    overlay.showFrameControls(label, actions);
   }
 
   /**
-   * Hangs the held frame in the lowest free rack slot (R11.a). The frame leaves
-   * the close-up and the camera returns to the hive, so any other frame can be
-   * pulled out next. It keeps no comb: the rack shows the inspected frames as
-   * they are, and the comb is rebuilt when a frame comes back into the hand.
+   * Hangs the held frame in the lowest free rack slot (R11.a), then returns the
+   * camera to the hive so any other frame can be pulled out next. A frame on
+   * the rack keeps no instanced comb, like the frames left in the hive, to stay
+   * within the ADR 0010 budget; the comb is rebuilt when it comes back to the
+   * hand.
    */
   function hang(): boolean {
     if (held === null || motion !== null) {
@@ -436,6 +443,20 @@ export function createFrameInspection(options: FrameInspectionOptions): FrameIns
     const turn = { progress: 0 };
 
     const timeline = gsap.timeline();
+    // Turn the frame to hang straight first, while it is still clear of the
+    // rails, and only then move it over and restore the camera. Moving a tilted
+    // frame would drag it through the rails and the neighbouring frames.
+    timeline.to(
+      turn,
+      {
+        progress: 1,
+        duration: UPRIGHT_DURATION_SECONDS,
+        ease: 'sine.inOut',
+        onUpdate: () =>
+          hanging.pivot.quaternion.slerpQuaternions(startQuaternion, rackQuaternion, turn.progress),
+      },
+      0,
+    );
     timeline.to(
       hanging.pivot.position,
       {
@@ -445,18 +466,7 @@ export function createFrameInspection(options: FrameInspectionOptions): FrameIns
         duration: RETURN_DURATION_SECONDS,
         ease: 'sine.inOut',
       },
-      0,
-    );
-    timeline.to(
-      turn,
-      {
-        progress: 1,
-        duration: RETURN_DURATION_SECONDS,
-        ease: 'sine.inOut',
-        onUpdate: () =>
-          hanging.pivot.quaternion.slerpQuaternions(startQuaternion, rackQuaternion, turn.progress),
-      },
-      0,
+      UPRIGHT_DURATION_SECONDS,
     );
     timeline.to(
       camera.position,
@@ -467,7 +477,7 @@ export function createFrameInspection(options: FrameInspectionOptions): FrameIns
         duration: RETURN_DURATION_SECONDS,
         ease: 'sine.inOut',
       },
-      0,
+      UPRIGHT_DURATION_SECONDS,
     );
     timeline.to(
       controls.target,
@@ -479,7 +489,7 @@ export function createFrameInspection(options: FrameInspectionOptions): FrameIns
         ease: 'sine.inOut',
         onUpdate: () => camera.lookAt(controls.target),
       },
-      0,
+      UPRIGHT_DURATION_SECONDS,
     );
     timeline.eventCallback('onComplete', () => {
       hanging.pivot.quaternion.copy(rackQuaternion);
@@ -546,7 +556,7 @@ export function createFrameInspection(options: FrameInspectionOptions): FrameIns
   }
 
   function putBack(): boolean {
-    if (held === null || motion !== null) {
+    if (held === null || motion !== null || !canLift(held.kind)) {
       return false;
     }
     const returning = held;
@@ -698,9 +708,9 @@ export function createFrameInspection(options: FrameInspectionOptions): FrameIns
       return;
     }
     // A frame on the rack comes back into the hand when touched (R11.b).
-    const fromRack = pickRackFrame(event);
-    if (fromRack !== null) {
-      lift(fromRack, true);
+    const rackPick = pickRackFrame(event);
+    if (rackPick !== null) {
+      lift(rackPick, true);
       return;
     }
     const picked = pickTopBar(event);

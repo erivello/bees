@@ -187,7 +187,6 @@ export async function createApp(
     const rack = await loadFrameRack();
     rackRoot = rack;
     applyMetalEnvironment(hive.root, metalEnvironment);
-    applyMetalEnvironment(rack, metalEnvironment);
     try {
       hiveTextures = await loadHiveTextureSets(textureLoader, textureResolution);
       applyHiveTextureSets(hive.root, hiveTextures);
@@ -212,9 +211,10 @@ export async function createApp(
       controls,
       domElement: renderer.domElement,
       overlay,
-      canLiftBrood: () => (inspection?.isFullyOpen ?? false) && !(inspection?.isAnimating ?? false),
+      canLiftBrood: () =>
+        (inspection?.canExtractFrames('brood') ?? false) && !(inspection?.isAnimating ?? false),
       canLiftSuper: () =>
-        (inspection?.canExtractSuperFrames ?? false) && !(inspection?.isAnimating ?? false),
+        (inspection?.canExtractFrames('super') ?? false) && !(inspection?.isAnimating ?? false),
       requestRender,
     });
     loaded = true;

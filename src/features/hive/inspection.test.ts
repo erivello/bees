@@ -249,23 +249,43 @@ describe('hive inspection input', () => {
   });
 });
 
-describe('super frame reachability (R8)', () => {
+describe('frame reachability (R8)', () => {
   it('is false while the hive is closed', () => {
     const { inspection } = createHarness();
-    expect(inspection.canExtractSuperFrames).toBe(false);
+    expect(inspection.canExtractFrames('super')).toBe(false);
+    expect(inspection.canExtractFrames('brood')).toBe(false);
   });
 
-  it('turns true once the inner cover is off with the super still on the hive', () => {
+  it('reaches the super frames once the inner cover is off with the super still on the hive', () => {
     const { inspection } = createHarness();
 
     // Roof then inner cover: the super comes off after the inner cover, so at
     // this point it is still in place.
     expect(inspection.removeNext()).toBe(true);
     advanceAnimationTime(1);
-    expect(inspection.canExtractSuperFrames).toBe(false);
+    expect(inspection.canExtractFrames('super')).toBe(false);
 
     expect(inspection.removeNext()).toBe(true);
     advanceAnimationTime(1);
-    expect(inspection.canExtractSuperFrames).toBe(true);
+    expect(inspection.canExtractFrames('super')).toBe(true);
+
+    // Taking the super off puts it on the ground: its frames stay with it.
+    expect(inspection.removeNext()).toBe(true);
+    advanceAnimationTime(1);
+    expect(inspection.canExtractFrames('super')).toBe(false);
+  });
+
+  it('reaches the brood frames only with everything above them off', () => {
+    const { inspection } = createHarness();
+
+    for (let step = 0; step < 3; step += 1) {
+      expect(inspection.removeNext()).toBe(true);
+      advanceAnimationTime(1);
+    }
+    expect(inspection.canExtractFrames('brood')).toBe(false);
+
+    expect(inspection.removeNext()).toBe(true);
+    advanceAnimationTime(1);
+    expect(inspection.canExtractFrames('brood')).toBe(true);
   });
 });
