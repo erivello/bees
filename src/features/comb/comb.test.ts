@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { InstancedMesh, Mesh, type Material } from 'three';
+import { InstancedMesh, Mesh, Vector3, type Material } from 'three';
 import { CELL_CONTENTS, springFrameRole } from '../../domain/comb';
 import { dimensions, millimetresToMetres } from '../../domain/dimensions';
 import { skipsScreenSpaceAO } from '../environment/screen-space-ao';
@@ -44,6 +44,68 @@ describe('instanced comb rendering', () => {
     for (const material of materials) {
       expect(skipsScreenSpaceAO(material)).toBe(true);
     }
+
+    comb.dispose();
+  });
+
+  it('winds every cell triangle the way its normals point, so the sun lights the comb', () => {
+    // A triangle wound against its normals is lit as if it faced away from
+    // the light: the comb showed only the sky and grass fill, dull and green.
+    for (const frameNumber of [1, 2, 5]) {
+      const comb = createComb(frameNumber);
+      const a = new Vector3();
+      const b = new Vector3();
+      const c = new Vector3();
+      const normal = new Vector3();
+
+      comb.group.traverse((child) => {
+        if (!(child instanceof InstancedMesh)) {
+          return;
+        }
+        const positions = child.geometry.getAttribute('position');
+        const normals = child.geometry.getAttribute('normal');
+        for (let start = 0; start < positions.count; start += 3) {
+          a.fromBufferAttribute(positions, start);
+          b.fromBufferAttribute(positions, start + 1).sub(a);
+          c.fromBufferAttribute(positions, start + 2).sub(a);
+          const winding = b.cross(c);
+          normal
+            .fromBufferAttribute(normals, start)
+            .add(new Vector3().fromBufferAttribute(normals, start + 1))
+            .add(new Vector3().fromBufferAttribute(normals, start + 2));
+          expect(winding.dot(normal), `${child.name} triangle ${start / 3}`).toBeGreaterThanOrEqual(
+            0,
+          );
+        }
+      });
+
+      comb.dispose();
+    }
+  });
+
+  it('turns the cell walls towards the inside of the cell, where they are seen', () => {
+    const comb = createComb(5);
+    const empty = comb.group.getObjectByName('Comb_empty_front');
+    expect(empty).toBeInstanceOf(InstancedMesh);
+    if (!(empty instanceof InstancedMesh)) {
+      return;
+    }
+    const positions = empty.geometry.getAttribute('position');
+    const normals = empty.geometry.getAttribute('normal');
+    const point = new Vector3();
+    const normal = new Vector3();
+    let walls = 0;
+    for (let index = 0; index < positions.count; index += 1) {
+      normal.fromBufferAttribute(normals, index);
+      if (Math.abs(normal.x) > 0.5) {
+        continue; // the cell floor
+      }
+      point.fromBufferAttribute(positions, index);
+      // Pointing back towards the cell's axis (x) means against its own offset.
+      expect(normal.y * point.y + normal.z * point.z).toBeLessThan(0);
+      walls += 1;
+    }
+    expect(walls).toBeGreaterThan(0);
 
     comb.dispose();
   });

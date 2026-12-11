@@ -612,7 +612,8 @@ function buildCellGeometry(
     const midpointY = (a.y + b.y) / 2;
     const midpointZ = (a.z + b.z) / 2;
     const length = Math.hypot(midpointY, midpointZ) || 1;
-    const normal = new Vector3(0, midpointY / length, midpointZ / length);
+    // The wall is seen from inside the cell, so it faces the cell's axis.
+    const normal = new Vector3(0, -midpointY / length, -midpointZ / length);
 
     const aBack = new Vector3(back, a.y, a.z);
     const bBack = new Vector3(back, b.y, b.z);
@@ -757,7 +758,43 @@ function buildCellGeometry(
   return finishGeometry(positions, normals, colors);
 }
 
+/**
+ * Winds every triangle so its front face looks the way its normals point.
+ * The renderer decides which side of a double-sided triangle faces the camera
+ * from the winding and flips the normal on the back side, so a triangle wound
+ * against its normals is lit as if it faced away from the light: the comb then
+ * shows only the sky and grass fill light, dull and greenish.
+ */
+function windAlongNormals(positions: number[], normals: number[], colors: number[]): void {
+  const corner = (values: number[], index: number): Vector3 =>
+    new Vector3(values[index] ?? 0, values[index + 1] ?? 0, values[index + 2] ?? 0);
+
+  for (let start = 0; start + 9 <= positions.length; start += 9) {
+    const a = corner(positions, start);
+    const winding = corner(positions, start + 3)
+      .sub(a)
+      .cross(corner(positions, start + 6).sub(a));
+    const normal = corner(normals, start)
+      .add(corner(normals, start + 3))
+      .add(corner(normals, start + 6));
+    if (winding.dot(normal) >= 0) {
+      continue;
+    }
+    // Swap the second and third corners in every attribute.
+    for (const values of [positions, normals, colors]) {
+      for (let axis = 0; axis < 3; axis += 1) {
+        const second = start + 3 + axis;
+        const third = start + 6 + axis;
+        const swap = values[second] ?? 0;
+        values[second] = values[third] ?? 0;
+        values[third] = swap;
+      }
+    }
+  }
+}
+
 function finishGeometry(positions: number[], normals: number[], colors: number[]): BufferGeometry {
+  windAlongNormals(positions, normals, colors);
   const geometry = new BufferGeometry();
   geometry.setAttribute('position', new Float32BufferAttribute(positions, 3));
   geometry.setAttribute('normal', new Float32BufferAttribute(normals, 3));
