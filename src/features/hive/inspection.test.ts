@@ -26,7 +26,11 @@ function pointer(overrides: Partial<PointerEvent>): PointerEvent {
   } as PointerEvent;
 }
 
-function createHarness(canInteract: () => boolean = () => true, withSuperFrame = false): Harness {
+function createHarness(
+  canInteract: () => boolean = () => true,
+  withSuperFrame = false,
+  occluder?: Group,
+): Harness {
   const roof = new Group();
   roof.name = 'RemovableRoof';
   roof.userData.component = 'roof';
@@ -83,7 +87,10 @@ function createHarness(canInteract: () => boolean = () => true, withSuperFrame =
     removeEventListener: (type: string) => listeners.delete(type),
   } as unknown as HTMLElement;
 
-  const inspection = createHiveInspection(hive, camera, domElement, { canInteract });
+  const inspection = createHiveInspection(hive, camera, domElement, {
+    canInteract,
+    pickRoots: occluder ? [root, occluder] : [root],
+  });
 
   return {
     inspection,
@@ -143,6 +150,23 @@ describe('hive inspection input', () => {
     advanceAnimationTime(1);
 
     expect(roof.position.x).toBeLessThan(0);
+    expect(inspection.isAnimating).toBe(false);
+  });
+
+  it('does not open the hive through a rack object in front of it (R11)', () => {
+    const occluder = new Group();
+    const blocker = new Mesh(new BoxGeometry(2, 2, 0.2), new MeshBasicMaterial());
+    blocker.position.set(0, 1, 1);
+    occluder.add(blocker);
+    occluder.updateWorldMatrix(true, true);
+
+    const { inspection, roof, fire } = createHarness(() => true, false, occluder);
+
+    fire('pointerdown', pointer({}));
+    fire('pointerup', pointer({}));
+    advanceAnimationTime(1);
+
+    expect(roof.position.x).toBeCloseTo(0, 9);
     expect(inspection.isAnimating).toBe(false);
   });
 

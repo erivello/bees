@@ -1,15 +1,8 @@
 import { gsap } from 'gsap';
-import {
-  Group,
-  Quaternion,
-  Raycaster,
-  Vector2,
-  Vector3,
-  type Object3D,
-  type PerspectiveCamera,
-} from 'three';
+import { Group, Quaternion, Vector2, Vector3, type Object3D, type PerspectiveCamera } from 'three';
 import type { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { t } from '../../core/i18n';
+import { ScenePicker, isPartOf } from '../../core/pick';
 import { dimensions, millimetresToMetres } from '../../domain/dimensions';
 import type { FrameKind } from '../../domain/comb';
 import { frameRackSlotPosition, nextFreeFrameRackSlot } from '../../domain/frame-rack';
@@ -54,10 +47,22 @@ export interface FrameInspectionOptions {
   readonly controls: OrbitControls;
   readonly domElement: HTMLElement;
   readonly overlay: Overlay;
-  /** Whether a brood frame can be pulled out yet (super and excluder off). */
+  /**
+   * Whether a brood frame can be pulled out of its box right now: the brood box
+   * must be fully open and no component moving.
+   */
   canLiftBrood(): boolean;
-  /** Whether a super frame can be pulled out yet (inner cover off, super on). */
+  /**
+   * Whether a super frame can be pulled out of its box right now: the inner
+   * cover must be off, the super on the hive and no component moving.
+   */
   canLiftSuper(): boolean;
+  /**
+   * Whether a frame of this kind may go back into its own box right now, which
+   * needs the box on the hive and opened as extraction requires (R8, R12). This
+   * is the pure box state, without the component animation flag.
+   */
+  canPutBack(kind: FrameKind): boolean;
   /** Asks for a frame after a drag the render loop cannot see. */
   requestRender(): void;
 }
@@ -133,15 +138,18 @@ function isTopBarHit(object: Object3D, frame: Object3D, kind: FrameKind): boolea
  * Lifts a brood or super frame out of its box and holds it in a close-up view:
  * the top bar is tapped, the frame rises clear of the rim with a GSAP tween, the
  * camera follows, dragging turns the frame freely, wheel or pinch zooms,
- * "Gira" turns it over about the vertical axis and a button puts it back in
- * its own slot. Brood frames need the super and queen excluder off; super frames
- * need the inner cover off with the super still in place (PRD #50, R8), and both
- * wait while another hive animation is running.
+ * "Gira" turns it over about the vertical axis, "Appendi al cavalletto" hangs it
+ * on the rack and a button puts it back in its own slot. A frame already on the
+ * rack is taken back into the hand by touching it. Brood frames need the super
+ * and queen excluder off; super frames need the inner cover off with the super
+ * still in place (PRD #50, R8), and both wait while another hive animation is
+ * running. Putting a frame back needs its own box on the hive and open the same
+ * way (R12).
  */
 export function createFrameInspection(options: FrameInspectionOptions): FrameInspection {
   const { hive, rack, camera, controls, domElement, overlay } = options;
-  const raycaster = new Raycaster();
-  const pointer = new Vector2();
+  const picker = new ScenePicker();
+  const pickRoots = [hive.root, rack];
   const rotation = new Quaternion();
   const rackQuaternion = new Quaternion().setFromAxisAngle(WORLD_UP, RACK_ROTATION_Y);
   const cameraForward = new Vector3();
@@ -184,16 +192,18 @@ export function createFrameInspection(options: FrameInspectionOptions): FrameIns
     return kind === 'super' ? options.canLiftSuper() : options.canLiftBrood();
   }
 
-  function pickTopBar(event: PointerEvent): PickedFrame | null {
-    const rect = domElement.getBoundingClientRect();
-    pointer.set(
-      ((event.clientX - rect.left) / rect.width) * 2 - 1,
-      -((event.clientY - rect.top) / rect.height) * 2 + 1,
-    );
-    raycaster.setFromCamera(pointer, camera);
+  function canPutBack(kind: FrameKind): boolean {
+    return options.canPutBack(kind);
+  }
 
-    const [nearest] = raycaster.intersectObject(hive.root, true);
-    if (!nearest) {
+  /**
+   * The frame whose top bar is under the pointer, or null. The pick goes through
+   * both the hive and the rack, so a rack frame in front of the hive hides it
+   * and a hive frame in front of the rack keeps the rack from being picked.
+   */
+  function pickTopBar(event: PointerEvent): PickedFrame | null {
+    const nearest = picker.nearest(event, camera, domElement, pickRoots);
+    if (!nearest || !isPartOf(nearest.object, hive.root)) {
       return null;
     }
 
@@ -213,16 +223,14 @@ export function createFrameInspection(options: FrameInspectionOptions): FrameIns
     return { frame, kind, number };
   }
 
+  /**
+   * The frame hanging on the rack under the pointer, or null. The pick goes
+   * through both roots, so a frame hidden behind the hive cannot be grabbed
+   * through it.
+   */
   function pickRackFrame(event: PointerEvent): PickedFrame | null {
-    const rect = domElement.getBoundingClientRect();
-    pointer.set(
-      ((event.clientX - rect.left) / rect.width) * 2 - 1,
-      -((event.clientY - rect.top) / rect.height) * 2 + 1,
-    );
-    raycaster.setFromCamera(pointer, camera);
-
-    const [nearest] = raycaster.intersectObject(rack, true);
-    if (!nearest) {
+    const nearest = picker.nearest(event, camera, domElement, pickRoots);
+    if (!nearest || !isPartOf(nearest.object, rack)) {
       return null;
     }
 
@@ -405,7 +413,7 @@ export function createFrameInspection(options: FrameInspectionOptions): FrameIns
     // Put back only when the frame's own box is on the hive and opened as far
     // as extraction requires (R8, R12): a frame never goes into a closed box or
     // into a box lying on the ground.
-    if (canLift(kind)) {
+    if (canPutBack(kind)) {
       actions.push({
         text: t('frame.putBack'),
         onAction: () => {
@@ -556,7 +564,7 @@ export function createFrameInspection(options: FrameInspectionOptions): FrameIns
   }
 
   function putBack(): boolean {
-    if (held === null || motion !== null || !canLift(held.kind)) {
+    if (held === null || motion !== null || !canPutBack(held.kind)) {
       return false;
     }
     const returning = held;

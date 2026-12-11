@@ -1736,7 +1736,7 @@ def build_frame_rack(rack, frame, brood_box, super_box, materials):
     depth = (slot_count - 1) * slot_spacing + 2 * end_margin
     half_depth = depth / 2
     rail_bottom = rail_height - rail_thickness
-    leg_centre_z = half_depth - leg_depth / 2
+    leg_centre_y = half_depth - leg_depth / 2
 
     if slot_count < 1:
         raise ValueError("The frame rack needs at least one slot.")
@@ -1760,7 +1760,7 @@ def build_frame_rack(rack, frame, brood_box, super_box, materials):
             )
         )
         for end in (-1.0, 1.0):
-            y = end * leg_centre_z
+            y = end * leg_centre_y
             legs.append(
                 (
                     (x - leg_width / 2, y - leg_depth / 2, 0.0),
@@ -1770,8 +1770,8 @@ def build_frame_rack(rack, frame, brood_box, super_box, materials):
 
     braces = [
         (
-            (-rail_centre, end * leg_centre_z - leg_depth / 2, brace_elevation),
-            (rail_centre, end * leg_centre_z + leg_depth / 2, brace_elevation + brace_height),
+            (-rail_centre, end * leg_centre_y - leg_depth / 2, brace_elevation),
+            (rail_centre, end * leg_centre_y + leg_depth / 2, brace_elevation + brace_height),
         )
         for end in (-1.0, 1.0)
     ]

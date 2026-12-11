@@ -182,9 +182,8 @@ export async function createApp(
 
   let loaded = false;
   try {
-    const hive = await loadHive();
+    const [hive, rack] = await Promise.all([loadHive(), loadFrameRack()]);
     hiveRoot = hive.root;
-    const rack = await loadFrameRack();
     rackRoot = rack;
     applyMetalEnvironment(hive.root, metalEnvironment);
     try {
@@ -196,13 +195,16 @@ export async function createApp(
     }
     scene.add(hive.root);
     scene.add(rack);
+    const pickRoots = [hive.root, rack];
     const frameBusy = (): boolean =>
       frameInspection?.isHeld === true || frameInspection?.isAnimating === true;
     inspection = createHiveInspection(hive, camera, renderer.domElement, {
       canInteract: () => !frameBusy(),
+      pickRoots,
     });
     slidingTray = createSlidingTray(hive.root, camera, renderer.domElement, {
       canInteract: () => !frameBusy(),
+      pickRoots,
     });
     frameInspection = createFrameInspection({
       hive,
@@ -215,6 +217,10 @@ export async function createApp(
         (inspection?.canExtractFrames('brood') ?? false) && !(inspection?.isAnimating ?? false),
       canLiftSuper: () =>
         (inspection?.canExtractFrames('super') ?? false) && !(inspection?.isAnimating ?? false),
+      // Putting a frame back uses the pure box state only, so it is not hidden
+      // for the whole hold if a component happened to be animating at the end
+      // of the lift.
+      canPutBack: (kind) => inspection?.canExtractFrames(kind) ?? false,
       requestRender,
     });
     loaded = true;

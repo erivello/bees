@@ -41,6 +41,7 @@ interface Harness {
   readonly renderRequests: number;
   setCanLiftBrood(value: boolean): void;
   setCanLiftSuper(value: boolean): void;
+  setCanPutBack(value: boolean): void;
   fire(type: 'pointerdown' | 'pointermove' | 'pointerup', event: PointerEvent): void;
   wheel(deltaY: number): void;
 }
@@ -86,6 +87,8 @@ function createHarness(options: HarnessOptions = {}): Harness {
 
   let canBrood = canLiftBrood;
   let canSuper = canLiftSuper;
+  let putBackBrood = canLiftBrood;
+  let putBackSuper = canLiftSuper;
 
   const slotYFor = (frameKind: FrameKind, number: number): number =>
     frameKind === 'super'
@@ -189,6 +192,7 @@ function createHarness(options: HarnessOptions = {}): Harness {
     overlay,
     canLiftBrood: () => canBrood,
     canLiftSuper: () => canSuper,
+    canPutBack: (frameKind) => (frameKind === 'super' ? putBackSuper : putBackBrood),
     requestRender: () => {
       renderRequests += 1;
     },
@@ -207,6 +211,10 @@ function createHarness(options: HarnessOptions = {}): Harness {
     },
     setCanLiftSuper(value: boolean): void {
       canSuper = value;
+    },
+    setCanPutBack(value: boolean): void {
+      putBackBrood = value;
+      putBackSuper = value;
     },
     overlay: {
       get label(): string | null {
@@ -746,6 +754,24 @@ describe('the frame rack', () => {
     expect(harness.frame.position.z).not.toBeCloseTo(superFrame.position.z, 6);
   });
 
+  it('keeps put-back available when extraction is only paused by an animation (R12)', () => {
+    const harness = createHarness();
+
+    liftFrame(harness);
+    advanceAnimationTime(LIFT_SECONDS);
+    hangHeldFrame(harness);
+
+    // Extraction is paused (as the live app does while a component animates),
+    // but the box state still allows the frame to go back.
+    harness.setCanLiftBrood(false);
+    aimAtFrame(harness, harness.frame);
+    liftFrame(harness);
+    advanceAnimationTime(LIFT_SECONDS);
+
+    expect(harness.inspection.isHeld).toBe(true);
+    expect(harness.overlay.actions).toContain('Rimetti il telaino');
+  });
+
   it("does not offer put-back while the frame's own box is closed (R8, R12)", () => {
     const harness = createHarness();
 
@@ -754,7 +780,7 @@ describe('the frame rack', () => {
     hangHeldFrame(harness);
 
     // The box has been closed again while the frame was on the rack.
-    harness.setCanLiftBrood(false);
+    harness.setCanPutBack(false);
     aimAtFrame(harness, harness.frame);
     liftFrame(harness);
     advanceAnimationTime(LIFT_SECONDS);
@@ -773,13 +799,62 @@ describe('the frame rack', () => {
     hangHeldFrame(harness);
 
     // The super has been taken off the hive while its frame was on the rack.
-    harness.setCanLiftSuper(false);
+    harness.setCanPutBack(false);
     aimAtFrame(harness, harness.frame);
     liftFrame(harness);
     advanceAnimationTime(LIFT_SECONDS);
 
     expect(harness.inspection.isHeld).toBe(true);
     expect(harness.overlay.actions).not.toContain('Rimetti il telaino');
+  });
+
+  /** Puts a big opaque box in `root`, centred on a world point. */
+  function addBlocker(root: Group, worldPosition: Vector3): void {
+    const blocker = new Mesh(new BoxGeometry(0.6, 0.6, 0.2), new MeshBasicMaterial());
+    root.updateWorldMatrix(true, true);
+    root.add(blocker);
+    blocker.position.copy(root.worldToLocal(worldPosition.clone()));
+    root.updateWorldMatrix(true, true);
+  }
+
+  it('does not open the hive through a rack object in front of it (R11)', () => {
+    const harness = createHarness();
+    const topBar = harness.frame.getObjectByName(BROOD_FRAME_NODES.topBar);
+    if (!topBar) {
+      throw new Error('The frame has no top bar.');
+    }
+    harness.root.updateWorldMatrix(true, true);
+    const world = topBar.getWorldPosition(new Vector3());
+    addBlocker(harness.rack, world.clone().add(new Vector3(0, 0, 0.4)));
+
+    aimAt(harness, topBar);
+    liftFrame(harness);
+    advanceAnimationTime(LIFT_SECONDS);
+
+    expect(harness.inspection.isHeld).toBe(false);
+    expect(harness.inspection.isAnimating).toBe(false);
+  });
+
+  it('does not pick a rack frame through the hive in front of it (R11)', () => {
+    const harness = createHarness();
+    liftFrame(harness);
+    advanceAnimationTime(LIFT_SECONDS);
+    hangHeldFrame(harness);
+
+    const topBar = harness.frame.getObjectByName(BROOD_FRAME_NODES.topBar);
+    if (!topBar) {
+      throw new Error('The frame has no top bar.');
+    }
+    harness.rack.updateWorldMatrix(true, true);
+    const world = topBar.getWorldPosition(new Vector3());
+    addBlocker(harness.root, world.clone().add(new Vector3(0, 0, 0.4)));
+
+    aimAt(harness, topBar);
+    liftFrame(harness);
+    advanceAnimationTime(LIFT_SECONDS);
+
+    expect(harness.inspection.isHeld).toBe(false);
+    expect(harness.inspection.isAnimating).toBe(false);
   });
 });
 
