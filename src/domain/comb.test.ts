@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  broodBoxWaxAge,
   broodComb,
   cellAt,
   CELL_CONTENTS,
@@ -10,6 +11,7 @@ import {
   springFrameRole,
   superComb,
   superCombGrid,
+  WAX_AGE,
   type CellContent,
   type Comb,
 } from './comb';
@@ -75,6 +77,64 @@ describe('fixed spring colony', () => {
     expect(springFrameRole(10)).toBe('side');
     expect(() => springFrameRole(0)).toThrow();
     expect(() => springFrameRole(11)).toThrow();
+  });
+});
+
+describe('wax age by comb (R7)', () => {
+  it('orders the wax from fresh new comb to the oldest brood wax', () => {
+    expect(WAX_AGE.newComb).toBeLessThan(WAX_AGE.superComb);
+    expect(WAX_AGE.superComb).toBeLessThan(WAX_AGE.outerBrood);
+    expect(WAX_AGE.outerBrood).toBeLessThan(WAX_AGE.oldBrood);
+    expect(WAX_AGE.newComb).toBe(0);
+    expect(WAX_AGE.oldBrood).toBe(1);
+    // Young super comb is light yellow, between near-white new comb and amber.
+    expect(WAX_AGE.superComb).toBeGreaterThan(WAX_AGE.newComb);
+  });
+
+  it('gives the side frames the fresh new comb', () => {
+    expect(broodBoxWaxAge(1)).toBe(WAX_AGE.newComb);
+    expect(broodBoxWaxAge(dimensions.broodBox.frameCount)).toBe(WAX_AGE.newComb);
+  });
+
+  it('gives the stores frames older amber wax', () => {
+    expect(broodBoxWaxAge(2)).toBe(WAX_AGE.outerBrood);
+    expect(broodBoxWaxAge(dimensions.broodBox.frameCount - 1)).toBe(WAX_AGE.outerBrood);
+  });
+
+  it('darkens the brood frames towards the nest centre, from amber to brown', () => {
+    for (const frameNumber of BROOD_FRAMES) {
+      const age = broodBoxWaxAge(frameNumber);
+      expect(age).toBeGreaterThanOrEqual(WAX_AGE.outerBrood);
+      expect(age).toBeLessThanOrEqual(WAX_AGE.oldBrood);
+    }
+
+    // The oldest, darkest wax sits at the middle of the brood nest, the edges
+    // of the nest are lighter.
+    const first = BROOD_FRAMES[0] ?? 3;
+    const last = BROOD_FRAMES[BROOD_FRAMES.length - 1] ?? 8;
+    const centreAge = Math.min(
+      broodBoxWaxAge(Math.floor((first + last) / 2)),
+      broodBoxWaxAge(Math.ceil((first + last) / 2)),
+    );
+    expect(centreAge).toBeGreaterThan(broodBoxWaxAge(first));
+    expect(centreAge).toBeGreaterThan(broodBoxWaxAge(last));
+  });
+
+  it('carries the wax age on every comb face, deterministically (ADR 0004)', () => {
+    for (const face of ['front', 'back'] as const) {
+      const comb = broodComb(5, face);
+      expect(comb.waxAge).toBe(broodBoxWaxAge(5));
+      expect(broodComb(5, face).waxAge).toBe(comb.waxAge);
+    }
+  });
+});
+
+describe('super comb wax (R7)', () => {
+  it('gives every super comb the young, light-yellow super wax on both faces', () => {
+    for (let frame = 1; frame <= dimensions.superBox.frameCount; frame += 1) {
+      expect(superComb(frame, 'front').waxAge).toBe(WAX_AGE.superComb);
+      expect(superComb(frame, 'back').waxAge).toBe(WAX_AGE.superComb);
+    }
   });
 });
 

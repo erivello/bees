@@ -154,6 +154,12 @@ Legno con venature e usura, propoli e cera sui bordi e sui portafavi, lamiera zi
 - Le celle da fuco (6,4 mm) e le coppette reali (8 mm) usano la loro misura maggiore, ma poggiano sulla stessa griglia delle celle da operaia, che resta il passo del favo *(tecnica)*.
 - Il contenuto delle celle arriva dal dominio: il rendering legge lo stato e non decide mai cosa contiene una cella (ADR 0004). Le celle si disegnano con istanziazione (ADR 0005).
 
+### 4.4 Colore della cera
+- Il colore della cera segue l'**età del favo** (decisione dell'utente, R7 del PRD #50): i favi di covata vanno **dall'ambra al marrone**, perché le cere vecchie si scuriscono con i bozzoli; i favi del melario sono **giallo chiaro**; il favo nuovo dei telaini laterali in costruzione è **quasi bianco**.
+- L'età della cera fa parte dello **stato della colonia** e si calcola in `src/domain/` in modo deterministico (ADR 0004): i telaini laterali hanno cera nuova, quelli di scorte cera ambra e i telaini di covata si scuriscono verso il centro del nido, dove la cera è più vecchia. Il rendering legge l'età e la traduce solo in colore, così non decide mai l'aspetto della colonia.
+- I melari non hanno ancora un favo in questa fase; quando lo avranno, la loro cera giovane userà l'età «favo di melario» già prevista nello stato, così resterà **giallo chiaro**.
+- I colori proposti sono valori di partenza da approvare con l'utente (§12), definiti in un unico punto del rendering per poterli ritoccare facilmente.
+
 ---
 
 ## 5. Api
@@ -307,6 +313,7 @@ Decisioni dell'utente, 2026-12-03 (ADR 0010):
 - Per fissare il livello durante una misura, il parametro `?quality=high|medium|low|minimum` nell'URL ha la precedenza sulla scelta ricordata e non viene salvato *(tecnica)*.
 - Per le misure, il parametro `?debug=1` nell'URL mostra un overlay con FPS, tempo per frame e numero di frame disegnati; la procedura di misura è in `AGENTS.md` *(tecnica)*.
 - Scelta automatica del livello: su dispositivi touch (`navigator.maxTouchPoints > 0`) parte al massimo da Medio, e da Basso se ha meno di 4 core o meno di 4 GB; la ricaduta WebGL 2 parte sempre da Minimo. Soglie iniziali da tarare con le misure sul telefono di riferimento *(tecnica)*.
+- L'occlusione nelle fessure (GTAO, livello Alto) non si applica al favo: il suo raggio è pensato per le fessure dell'arnia e renderebbe nere celle di pochi millimetri; le celle sono ombreggiate dalla loro geometria e dalle ombre, come agli altri livelli *(tecnica)*.
 - Di notte (intensità del sole a zero) il sole non proietta ombre, così la scena non esegue un passaggio d'ombra inutile *(tecnica)*.
 - Il parametro `?bench=1` nell'URL esegue una sequenza fissa (orbita, apertura e chiusura dell'arnia) e mostra FPS medi, 1% low, frame peggiore, backend, livello, draw call e superamento dei budget di 30 e 60 FPS; si combina con `?renderer=webgl` e `?quality=` *(tecnica)*. La tabella dei risultati entra nello schermo del telefono tenuto in verticale e la finestra si può chiudere *(tecnica)*.
 - Il giudizio sul budget tollera l'1% sotto la frequenza nominale (cioè passa da `target × 0,99` in su), per i display che aggiornano appena sotto (es. 59,94 Hz): con vsync, un'orbita a 59,94 FPS risulta comunque "sì" per i 60 FPS *(tecnica)*.
@@ -330,6 +337,7 @@ Decisioni dell'utente, 2026-12-03 (ADR 0010):
 - **Spazio ape e battuta dei portafavi** (3.2): decisione presa il 2026-12-02 (issue #14). I telaini sono a freddo e stanno appesi con le alette del portafavo su battute ricavate nelle pareti della cassa, con spazio ape standard sotto le traverse inferiori e sopra i portafavi. Nel melario (173 mm, telaino da 160) la divisione è decisa dall'utente il 2026-12-03: 10 mm sopra i portafavi e 3 mm sotto le traverse inferiori; lo spazio ape vero e proprio sotto la traversa è quello sopra i telaini del nido, attraverso l'escludiregina (17,2 mm, con l'escludiregina a barrette da 4,2 mm).
 - **Posizione dei componenti tolti dall'arnia** (6.3): `restClearance`, `restSpacing` e `liftHeight` in `shared/dimensions.json` e la disposizione in fila a terra sul lato sinistro (‑X), in ordine di ispezione, sono valori di partenza da confermare con l'utente.
 - **Misure del favo e della fase 2** (3.2, 4.3): sono valori di partenza da confermare con l'utente, tutti in `shared/dimensions.json`: profondità della cella (`comb.cellDepth` 12 mm), distanza dell'opercolo dall'apertura (`comb.wallThickness` 0,4 mm), spessore della nervatura mediana (`comb.midribThickness` 1 mm), margine del favo dal telaio (`comb.margin` 6 mm), altezza degli opercoli piatti (`comb.cappingHeight` 1,5 mm) e a cupola (`comb.droneCappingHeight` 3,2 mm), larghezza e profondità delle coppette reali (`comb.queenCupWidth` 8 mm, `comb.queenCupDepth` 9 mm), frazione di foglio cereo non costruito sui telaini laterali (`comb.foundationExtent` 60%), altezza di sollevamento del telaino (`inspection.frameLiftHeight` 450 mm, scelta perché un telaino ruotato passi sopra il bordo del nido) e distanza della vista ravvicinata (`inspection.closeUpDistance` 650 mm). La misura delle celle da operaia (5,4 mm) e quella delle celle da fuco (6,4 mm) sono invece decise (3.2).
+- **Colore della cera** (4.4): i colori proposti nella PR della fase 2 sono valori di partenza da approvare con l'utente. Il rendering li definisce in un unico punto per poterli ritoccare facilmente.
 - **Marcatura della regina** (5.1): marcata di default? Con il colore dell'anno in corso?
 - **Numero di api**: popolazione per stagione e quante api per faccia di telaino, da tarare con l'utente.
 - **Cloudflare Pages**: decidere se usarlo al posto di, o insieme a, GitHub Pages.

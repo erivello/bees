@@ -9,32 +9,65 @@ import {
   Vector3,
 } from 'three';
 import { MeshStandardNodeMaterial } from 'three/webgpu';
+import { skipScreenSpaceAO } from '../environment/screen-space-ao';
 import {
   broodComb,
   CELL_CONTENTS,
   combCellSize,
   combRowSpacing,
   superComb,
+  WAX_AGE,
   type CellContent,
   type Comb,
   type FrameFace,
+  type WaxAge,
 } from '../../domain/comb';
 import { dimensions, millimetresToMetres } from '../../domain/dimensions';
 
 type Rgb = readonly [number, number, number];
 
-/** The wax walls and the shaded floor shared by every cell. */
-const WALL_COLOUR: Rgb = [0.93, 0.85, 0.66];
-const FLOOR_COLOUR: Rgb = [0.32, 0.24, 0.15];
 const WAX_ROUGHNESS = 0.9;
+
+/** One stop on the wax-age colour ramp: the wall colour at an age (R7). */
+interface WaxStop {
+  readonly age: WaxAge;
+  readonly wall: Rgb;
+}
+
+/** Fresh new comb on the side frames being drawn: near white (R7). */
+const NEW_WAX: Rgb = [0.96, 0.94, 0.84];
+
+/**
+ * The wax colours along the age scale, from fresh new comb to old brood wax
+ * (R7): near-white new comb, light-yellow super comb, amber brood-box wax and
+ * the oldest brown brood wax, darkened by cocoons. Linear values like every
+ * vertex colour; on screen they read about sRGB (250, 249, 237),
+ * (246, 226, 149), (229, 188, 105) and (188, 147, 89). Tune the wax look here and
+ * nowhere else.
+ */
+const WAX_STOPS: readonly WaxStop[] = [
+  { age: WAX_AGE.newComb, wall: NEW_WAX },
+  { age: WAX_AGE.superComb, wall: [0.92, 0.76, 0.3] },
+  { age: WAX_AGE.outerBrood, wall: [0.78, 0.5, 0.14] },
+  { age: WAX_AGE.oldBrood, wall: [0.5, 0.29, 0.1] },
+];
+
+/** The wall, floor and foundation colours of one age, all in linear space. */
+interface WaxPalette {
+  readonly wall: Rgb;
+  readonly floor: Rgb;
+  readonly foundation: Rgb;
+}
 
 /**
  * The colour of every content, baked into the cell geometry as vertex colours.
  * Capped brood and honey use theirs for the cap, drone brood for its dome and
- * queen cups for the cup standing proud of the comb face.
+ * queen cups for the cup standing proud of the comb face. The wax walls, floor
+ * and undrawn foundation instead take their colour from the comb's age, so the
+ * entries for `empty` and `undrawnFoundation` only keep the record exhaustive.
  */
 const CONTENT_COLOURS: Record<CellContent, Rgb> = {
-  empty: WALL_COLOUR,
+  empty: NEW_WAX,
   egg: [0.99, 0.97, 0.88],
   youngLarva: [0.98, 0.95, 0.84],
   matureLarva: [0.95, 0.9, 0.72],
@@ -46,8 +79,46 @@ const CONTENT_COLOURS: Record<CellContent, Rgb> = {
   pollenRust: [0.64, 0.32, 0.12],
   nectar: [0.83, 0.56, 0.12],
   honey: [0.86, 0.58, 0.16],
-  undrawnFoundation: [0.9, 0.82, 0.63],
+  undrawnFoundation: NEW_WAX,
 };
+
+function mix(from: number, to: number, t: number): number {
+  return from + (to - from) * t;
+}
+
+function mixColour(from: Rgb, to: Rgb, t: number): Rgb {
+  return [mix(from[0], to[0], t), mix(from[1], to[1], t), mix(from[2], to[2], t)];
+}
+
+/** The wax wall colour for a comb age, interpolated between the ramp stops. */
+function waxWallColour(age: WaxAge): Rgb {
+  const clamped = Math.min(WAX_AGE.oldBrood, Math.max(WAX_AGE.newComb, age));
+  for (let index = 1; index < WAX_STOPS.length; index += 1) {
+    const previous = WAX_STOPS[index - 1];
+    const next = WAX_STOPS[index];
+    if (!previous || !next) continue;
+    if (clamped <= next.age) {
+      const span = next.age - previous.age;
+      const t = span === 0 ? 0 : (clamped - previous.age) / span;
+      return mixColour(previous.wall, next.wall, t);
+    }
+  }
+  return WAX_STOPS[WAX_STOPS.length - 1]?.wall ?? NEW_WAX;
+}
+
+/**
+ * Derives the wax palette from the comb's age: the walls catch the most light,
+ * the floor deep in the cell stays dark for depth and the foundation is a
+ * slightly smoother sheet of the same wax.
+ */
+function waxPalette(age: WaxAge): WaxPalette {
+  const wall = waxWallColour(age);
+  return {
+    wall,
+    floor: [wall[0] * 0.55, wall[1] * 0.5, wall[2] * 0.45],
+    foundation: [wall[0] * 0.97, wall[1] * 0.95, wall[2] * 0.93],
+  };
+}
 
 /** How glossy each content is; nectar catches the light like a liquid. */
 const CONTENT_ROUGHNESS: Record<CellContent, number> = {
@@ -508,7 +579,11 @@ interface CellShape {
  * look along ±X). Vertex colours darken the floor so the depth reads at a
  * grazing angle.
  */
-function buildCellGeometry(content: CellContent, shape: CellShape): BufferGeometry {
+function buildCellGeometry(
+  content: CellContent,
+  shape: CellShape,
+  wax: WaxPalette,
+): BufferGeometry {
   const positions: number[] = [];
   const normals: number[] = [];
   const colors: number[] = [];
@@ -526,7 +601,7 @@ function buildCellGeometry(content: CellContent, shape: CellShape): BufferGeomet
 
   // Undrawn foundation is a smooth sheet, not a cavity (R2.b).
   if (content === 'undrawnFoundation') {
-    pushFoundation(positions, normals, colors, cellSize, CONTENT_COLOURS.undrawnFoundation);
+    pushFoundation(positions, normals, colors, cellSize, wax.foundation);
     return finishGeometry(positions, normals, colors);
   }
 
@@ -545,8 +620,8 @@ function buildCellGeometry(content: CellContent, shape: CellShape): BufferGeomet
     const aFront = new Vector3(front, a.y, a.z);
     const bFront = new Vector3(front, b.y, b.z);
 
-    pushTriangle(positions, normals, colors, aBack, bBack, bFront, normal, WALL_COLOUR);
-    pushTriangle(positions, normals, colors, aBack, bFront, aFront, normal, WALL_COLOUR);
+    pushTriangle(positions, normals, colors, aBack, bBack, bFront, normal, wax.wall);
+    pushTriangle(positions, normals, colors, aBack, bFront, aFront, normal, wax.wall);
   }
 
   // The floor of the cell, seen at the bottom when looking into the opening.
@@ -564,7 +639,7 @@ function buildCellGeometry(content: CellContent, shape: CellShape): BufferGeomet
       new Vector3(back, a.y, a.z),
       new Vector3(back, b.y, b.z),
       floorNormal,
-      FLOOR_COLOUR,
+      wax.floor,
     );
   }
 
@@ -699,12 +774,12 @@ interface FaceResources {
   readonly materials: Map<CellContent, MeshStandardNodeMaterial>;
 }
 
-function createFaceResources(shape: CellShape): FaceResources {
+function createFaceResources(shape: CellShape, wax: WaxPalette): FaceResources {
   const geometries = new Map<CellContent, BufferGeometry>();
   const materials = new Map<CellContent, MeshStandardNodeMaterial>();
 
   for (const content of CELL_CONTENTS) {
-    geometries.set(content, buildCellGeometry(content, shape));
+    geometries.set(content, buildCellGeometry(content, shape, wax));
     const material = new MeshStandardNodeMaterial();
     // The colours live in the geometry's vertex colours, so one white material
     // can tint an entire kind of content by roughness alone.
@@ -713,6 +788,7 @@ function createFaceResources(shape: CellShape): FaceResources {
     material.metalness = 0;
     material.side = DoubleSide;
     material.vertexColors = true;
+    skipScreenSpaceAO(material);
     materials.set(content, material);
   }
 
@@ -819,7 +895,9 @@ function createCombMesh(front: Comb, back: Comb): CombMesh {
   };
   const midribOffset = millimetresToMetres(MIDRIB_OFFSET_MM);
 
-  const resources = createFaceResources(shape);
+  // Both faces share the frame's wax, whose age comes from the colony state
+  // (ADR 0004); the renderer only maps it to a colour (R7).
+  const resources = createFaceResources(shape, waxPalette(front.waxAge));
 
   const group = new Group();
   group.name = 'Comb';

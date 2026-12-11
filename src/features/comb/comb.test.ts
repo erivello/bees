@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { InstancedMesh, Mesh } from 'three';
+import { InstancedMesh, Mesh, type Material } from 'three';
 import { CELL_CONTENTS, springFrameRole } from '../../domain/comb';
 import { dimensions, millimetresToMetres } from '../../domain/dimensions';
+import { skipsScreenSpaceAO } from '../environment/screen-space-ao';
 import { createComb, createSuperComb } from './comb';
 
 describe('instanced comb rendering', () => {
@@ -24,6 +25,24 @@ describe('instanced comb rendering', () => {
     expect(singles).toHaveLength(0);
     for (const mesh of instanced) {
       expect(mesh.count).toBeGreaterThan(0);
+    }
+
+    comb.dispose();
+  });
+
+  it('keeps every comb material out of the High-tier GTAO, which would turn the cells black', () => {
+    const comb = createComb(5);
+    const materials: Material[] = [];
+
+    comb.group.traverse((child) => {
+      if (child instanceof InstancedMesh) {
+        materials.push(...(Array.isArray(child.material) ? child.material : [child.material]));
+      }
+    });
+
+    expect(materials.length).toBeGreaterThan(0);
+    for (const material of materials) {
+      expect(skipsScreenSpaceAO(material)).toBe(true);
     }
 
     comb.dispose();
@@ -83,6 +102,21 @@ describe('instanced comb rendering', () => {
     expect(zExtent(drone)).toBeGreaterThan(zExtent(capped));
 
     comb.dispose();
+  });
+
+  it('colours the wax by comb age, new side comb lighter than old brood (R7)', () => {
+    const side = createComb(1);
+    const oldBrood = createComb(5);
+    const newWax = side.group.getObjectByName('Comb_empty_front') as InstancedMesh | undefined;
+    const oldWax = oldBrood.group.getObjectByName('Comb_empty_front') as InstancedMesh | undefined;
+
+    expect(newWax).toBeDefined();
+    expect(oldWax).toBeDefined();
+    // New comb on the side frames is near white, the old brood wax brown.
+    expect(averageColour(newWax)).toBeGreaterThan(averageColour(oldWax));
+
+    side.dispose();
+    oldBrood.dispose();
   });
 
   it('lays out side / stores / six brood / stores / side across the ten frames', () => {
@@ -181,6 +215,17 @@ describe('instanced super comb rendering', () => {
     comb.dispose();
   });
 });
+function averageColour(mesh: InstancedMesh | undefined): number {
+  const colours = mesh?.geometry.getAttribute('color');
+  if (!colours) {
+    return 0;
+  }
+  let total = 0;
+  for (let index = 0; index < colours.count; index += 1) {
+    total += colours.getX(index) + colours.getY(index) + colours.getZ(index);
+  }
+  return total / colours.count;
+}
 
 function maxAlongX(mesh: InstancedMesh | undefined): number {
   const positions = mesh?.geometry.getAttribute('position');
