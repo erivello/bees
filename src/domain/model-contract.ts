@@ -41,6 +41,14 @@ export const BROOD_FRAME_NODES = {
   bottomBar: 'BroodFrame_BottomBar',
 } as const;
 
+/** The pivots a held frame hangs under while it is in the close-up view. */
+export const HELD_BROOD_FRAME_NODE = 'HeldBroodFrame';
+export const HELD_SUPER_FRAME_NODE = 'HeldSuperFrame';
+export const HELD_FRAME_NODES: ReadonlySet<string> = new Set([
+  HELD_BROOD_FRAME_NODE,
+  HELD_SUPER_FRAME_NODE,
+]);
+
 export const BOTTOM_BOARD_NODES = {
   root: 'BottomBoard',
   rimFront: 'BottomBoard_RimFront',

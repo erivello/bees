@@ -23,8 +23,14 @@ import {
 } from '../../domain/comb';
 import { cellInfoKeys } from '../../domain/cell-info';
 import { frameRackSlotPosition, nextFreeFrameRackSlot } from '../../domain/frame-rack';
-import { BROOD_FRAME_NODES, SUPER_FRAME_NODES } from '../../domain/model-contract';
-import type { QualityTier } from '../../domain/quality';
+import {
+  BROOD_FRAME_NODES,
+  HELD_BROOD_FRAME_NODE,
+  HELD_SUPER_FRAME_NODE,
+  SUPER_FRAME_NODES,
+} from '../../domain/model-contract';
+import { qualitySettings, type QualityTier } from '../../domain/quality';
+import { setFrameShadowCasting } from '../hive/frame-shadows';
 import { createComb, createSuperComb, type CombMesh } from '../comb/comb';
 import type { LoadedHive } from '../hive/hive';
 import type { Overlay } from '../ui/overlay';
@@ -143,7 +149,7 @@ export interface FrameInspectionOptions {
   /** Asks for a frame after a drag the render loop cannot see. */
   requestRender(): void;
   /** The active quality tier, which sets the comb's content detail (R6). */
-  getQualityTier?: () => QualityTier;
+  getQualityTier: () => QualityTier;
 }
 
 export interface FrameInspection {
@@ -406,6 +412,9 @@ export function createFrameInspection(options: FrameInspectionOptions): FrameIns
     returning.home.parent.add(returning.frame);
     returning.frame.position.copy(returning.home.position);
     returning.frame.quaternion.copy(returning.home.quaternion);
+    // The tier may have changed while the frame was out, so reapply the
+    // frame-shadow setting when it goes back into the hive (R6).
+    setFrameShadowCasting(returning.frame, qualitySettings(options.getQualityTier()).frameShadows);
   }
 
   function lift(picked: PickedFrame, fromRack: boolean): boolean {
@@ -433,7 +442,7 @@ export function createFrameInspection(options: FrameInspectionOptions): FrameIns
 
     const worldOrigin = frame.getWorldPosition(new Vector3());
     const pivot = new Group();
-    pivot.name = kind === 'super' ? 'HeldSuperFrame' : 'HeldBroodFrame';
+    pivot.name = kind === 'super' ? HELD_SUPER_FRAME_NODE : HELD_BROOD_FRAME_NODE;
     hive.root.add(pivot);
     pivot.position.set(worldOrigin.x, worldOrigin.y + halfFrame, worldOrigin.z);
     pivot.attach(frame);
@@ -450,7 +459,7 @@ export function createFrameInspection(options: FrameInspectionOptions): FrameIns
     if (comb) {
       removeRackCombPicker(comb);
     } else {
-      const tier = options.getQualityTier?.() ?? 'high';
+      const tier = options.getQualityTier();
       comb = kind === 'super' ? createSuperComb(number, tier) : createComb(number, tier);
       comb.group.position.y = millimetresToMetres(
         (frameDims.bottomBarThickness + box.frameHeight - frameDims.topBarThickness) / 2,

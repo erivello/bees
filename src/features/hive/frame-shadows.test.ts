@@ -12,7 +12,7 @@ function frameWithMesh(name: string, frameNumber: number): { frame: Group; mesh:
 }
 
 describe('frame shadows (R6)', () => {
-  it('turns shadows off for the wooden frames left in the hive, not for a held one', () => {
+  it('turns shadows off for the wooden frames left in the hive, leaving a held one untouched', () => {
     const root = new Group();
     const { frame, mesh } = frameWithMesh('BroodFrame_4', 4);
     root.add(frame);
@@ -20,17 +20,19 @@ describe('frame shadows (R6)', () => {
     const heldPivot = new Group();
     heldPivot.name = 'HeldBroodFrame';
     const held = frameWithMesh('BroodFrame_5', 5);
-    held.mesh.castShadow = true;
+    held.mesh.castShadow = false;
     heldPivot.add(held.frame);
     root.add(heldPivot);
 
     setFrameShadows(root, true);
     expect(mesh.castShadow).toBe(true);
-    expect(held.mesh.castShadow).toBe(true);
+    // The held frame is not "left in the hive": its shadows are not touched,
+    // so a frame lifted at Low stays without shadows (it is reset on put-back).
+    expect(held.mesh.castShadow).toBe(false);
 
+    held.mesh.castShadow = true;
     setFrameShadows(root, false);
     expect(mesh.castShadow).toBe(false);
-    // The frame in hand is not "left in the hive": it keeps its shadow.
     expect(held.mesh.castShadow).toBe(true);
   });
 });

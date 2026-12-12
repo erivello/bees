@@ -49,6 +49,7 @@ interface Harness {
   setCanLiftBrood(value: boolean): void;
   setCanLiftSuper(value: boolean): void;
   setCanPutBack(value: boolean): void;
+  setTier(value: QualityTier): void;
   fire(type: 'pointerdown' | 'pointermove' | 'pointerup', event: PointerEvent): void;
   wheel(deltaY: number): void;
 }
@@ -91,9 +92,10 @@ function createHarness(options: HarnessOptions = {}): Harness {
     kind = 'brood',
     frameNumber = kind === 'super' ? 5 : 4,
     extraFrames: extraSpecs = [],
-    tier = 'high',
+    tier: initialTier = 'high',
   } = options;
 
+  let tier = initialTier;
   let canBrood = canLiftBrood;
   let canSuper = canLiftSuper;
   let putBackBrood = canLiftBrood;
@@ -233,6 +235,9 @@ function createHarness(options: HarnessOptions = {}): Harness {
     setCanPutBack(value: boolean): void {
       putBackBrood = value;
       putBackSuper = value;
+    },
+    setTier(value: QualityTier): void {
+      tier = value;
     },
     overlay: {
       get label(): string | null {
@@ -1351,6 +1356,34 @@ describe('scripted benchmark frame steps (R16)', () => {
     advanceAnimationTime(UPRIGHT_SECONDS + RETURN_SECONDS);
     expect(harness.frame.parent).toBe(harness.root);
     expect(harness.inspection.isHeld).toBe(false);
+
+    harness.inspection.dispose();
+  });
+});
+
+describe('frame shadows when a held frame goes back (R6)', () => {
+  it('reapplies the tier setting after a change while the frame was out', () => {
+    const harness = createHarness();
+    const topBar = harness.frame.getObjectByName(BROOD_FRAME_NODES.topBar);
+    expect(topBar).toBeInstanceOf(Mesh);
+    if (!(topBar instanceof Mesh)) {
+      return;
+    }
+    topBar.castShadow = true;
+
+    expect(harness.inspection.liftNextFrame()).toBe(true);
+    advanceAnimationTime(LIFT_SECONDS);
+    harness.setTier('low');
+    expect(harness.inspection.putBackFrame()).toBe(true);
+    advanceAnimationTime(UPRIGHT_SECONDS + RETURN_SECONDS);
+    expect(topBar.castShadow).toBe(false);
+
+    harness.setTier('high');
+    expect(harness.inspection.liftNextFrame()).toBe(true);
+    advanceAnimationTime(LIFT_SECONDS);
+    expect(harness.inspection.putBackFrame()).toBe(true);
+    advanceAnimationTime(UPRIGHT_SECONDS + RETURN_SECONDS);
+    expect(topBar.castShadow).toBe(true);
 
     harness.inspection.dispose();
   });
