@@ -24,6 +24,8 @@ import {
   SUPER_FRAME_NAME_PREFIX,
   SUPER_FRAME_NODES,
 } from '../../domain/model-contract';
+import type { QualityTier } from '../../domain/quality';
+import { createRenderScheduler } from '../../core/render-scheduler';
 import type { Overlay } from '../ui/overlay';
 import type { LoadedHive } from '../hive/hive';
 import { createFrameInspection, type FrameInspection } from './frame-inspection';
@@ -79,6 +81,7 @@ interface HarnessOptions {
   kind?: FrameKind;
   frameNumber?: number;
   extraFrames?: ExtraFrame[];
+  tier?: QualityTier;
 }
 
 function createHarness(options: HarnessOptions = {}): Harness {
@@ -88,6 +91,7 @@ function createHarness(options: HarnessOptions = {}): Harness {
     kind = 'brood',
     frameNumber = kind === 'super' ? 5 : 4,
     extraFrames: extraSpecs = [],
+    tier = 'high',
   } = options;
 
   let canBrood = canLiftBrood;
@@ -206,6 +210,7 @@ function createHarness(options: HarnessOptions = {}): Harness {
     canLiftBrood: () => canBrood,
     canLiftSuper: () => canSuper,
     canPutBack: (frameKind) => (frameKind === 'super' ? putBackSuper : putBackBrood),
+    getQualityTier: () => tier,
     requestRender: () => {
       renderRequests += 1;
     },
@@ -1255,5 +1260,98 @@ describe('boxes with frames out (R13)', () => {
     advanceAnimationTime(HANG_SECONDS);
     expect(harness.frame.parent).toBe(harness.root);
     expect(harness.inspection.framesOut.size).toBe(0);
+  });
+});
+
+describe('comb on the held frame at the Minimum tier (R6.a)', () => {
+  it('keeps the cell walls at full 3D depth on the WebGL 2 fallback', () => {
+    const harness = createHarness({ frameNumber: 4, tier: 'minimum' });
+    liftFrame(harness);
+    advanceAnimationTime(LIFT_SECONDS);
+
+    const comb = harness.frame.getObjectByName('Comb');
+    const empty = comb?.getObjectByName('Comb_empty_front') as InstancedMesh | undefined;
+    const egg = comb?.getObjectByName('Comb_egg_front') as InstancedMesh | undefined;
+    expect(empty).toBeDefined();
+    expect(egg).toBeDefined();
+
+    const positions = empty?.geometry.getAttribute('position');
+    let minX = Number.POSITIVE_INFINITY;
+    let maxX = Number.NEGATIVE_INFINITY;
+    if (positions) {
+      for (let index = 0; index < positions.count; index += 1) {
+        minX = Math.min(minX, positions.getX(index));
+        maxX = Math.max(maxX, positions.getX(index));
+      }
+    }
+    // The six wax walls still span the whole cell depth, not a flat disc.
+    expect(maxX - minX).toBeCloseTo(millimetresToMetres(dimensions.comb.cellDepth), 9);
+
+    const eggPositions = egg?.geometry.getAttribute('position');
+    let eggMaxX = Number.NEGATIVE_INFINITY;
+    let eggMaxZ = Number.NEGATIVE_INFINITY;
+    let eggMinZ = Number.POSITIVE_INFINITY;
+    if (eggPositions) {
+      for (let index = 0; index < eggPositions.count; index += 1) {
+        eggMaxX = Math.max(eggMaxX, eggPositions.getX(index));
+        eggMaxZ = Math.max(eggMaxZ, eggPositions.getZ(index));
+        eggMinZ = Math.min(eggMinZ, eggPositions.getZ(index));
+      }
+    }
+    expect(eggMaxX).toBeGreaterThan(0);
+    expect(eggMaxZ - eggMinZ).toBeGreaterThan(0);
+
+    harness.inspection.dispose();
+  });
+});
+
+describe('rendering on demand with a frame held (R16.c)', () => {
+  it('stops drawing once the held frame comes to rest', () => {
+    const harness = createHarness();
+    liftFrame(harness);
+    advanceAnimationTime(LIFT_SECONDS);
+
+    expect(harness.inspection.isHeld).toBe(true);
+    expect(harness.inspection.isAnimating).toBe(false);
+
+    const scheduler = createRenderScheduler();
+    const idle = { input: false, damping: false, animating: harness.inspection.isAnimating };
+    // The lift's final pose and any settling frames are drawn once.
+    expect(scheduler.shouldRender(idle)).toBe(true);
+    // At rest with the frame still held, nothing asks for a new frame.
+    expect(scheduler.shouldRender(idle)).toBe(false);
+    expect(scheduler.shouldRender(idle)).toBe(false);
+
+    harness.inspection.dispose();
+  });
+});
+
+describe('scripted benchmark frame steps (R16)', () => {
+  it('lifts a frame, turns it, racks it and puts it back through the benchmark actions', () => {
+    const harness = createHarness({ frameNumber: 4 });
+
+    expect(harness.inspection.liftNextFrame()).toBe(true);
+    advanceAnimationTime(LIFT_SECONDS);
+    expect(harness.inspection.isHeld).toBe(true);
+
+    expect(harness.inspection.turnFrame()).toBe(true);
+    advanceAnimationTime(TURN_SECONDS);
+    expect(harness.inspection.isAnimating).toBe(false);
+
+    expect(harness.inspection.hangFrame()).toBe(true);
+    advanceAnimationTime(HANG_SECONDS);
+    expect(harness.frame.parent).toBe(harness.rack);
+
+    // The benchmark takes the racked frame back into the hand to put it back.
+    expect(harness.inspection.liftNextFrame()).toBe(true);
+    advanceAnimationTime(LIFT_SECONDS);
+    expect(harness.inspection.isHeld).toBe(true);
+
+    expect(harness.inspection.putBackFrame()).toBe(true);
+    advanceAnimationTime(UPRIGHT_SECONDS + RETURN_SECONDS);
+    expect(harness.frame.parent).toBe(harness.root);
+    expect(harness.inspection.isHeld).toBe(false);
+
+    harness.inspection.dispose();
   });
 });

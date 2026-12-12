@@ -14,6 +14,7 @@ import {
 } from '../../domain/benchmark';
 import { REMOVAL_ORDER } from '../../domain/hive-opening';
 import type { QualityTier } from '../../domain/quality';
+import type { FrameInspection } from '../frame/frame-inspection';
 import type { HiveInspection } from '../hive/inspection';
 import { qualityLabel } from './quality-label';
 
@@ -29,6 +30,8 @@ const STEP_RETRY_MS = 100;
 const MAX_STEP_FAILURES = 5;
 /** Safety net so a failed step can never hang the benchmark for ever. */
 const MAX_STEP_PHASE_MS = 20000;
+/** How long a frame step rests after its animation, so it gathers real samples. */
+const FRAME_REST_MS = 800;
 /** Gaps longer than this are idle pauses, not slow frames, so they are ignored. */
 const MAX_FRAME_GAP_MS = 1000;
 const STATUS_INTERVAL_MS = 250;
@@ -36,6 +39,10 @@ const STATUS_INTERVAL_MS = 250;
 const PHASE_LABEL_KEYS: Record<BenchmarkPhase, string> = {
   orbit: 'benchmark.phaseOrbit',
   open: 'benchmark.phaseOpen',
+  extract: 'benchmark.phaseExtract',
+  turn: 'benchmark.phaseTurn',
+  rack: 'benchmark.phaseRack',
+  putBack: 'benchmark.phasePutBack',
   close: 'benchmark.phaseClose',
 };
 
@@ -50,6 +57,7 @@ export interface BenchmarkContext {
   readonly camera: PerspectiveCamera;
   readonly controls: OrbitControls;
   readonly inspection: HiveInspection | null;
+  readonly frameInspection: FrameInspection | null;
   readonly getTier: () => QualityTier;
 }
 
@@ -143,6 +151,10 @@ export function createBenchmark(root: HTMLElement): Benchmark {
   let nextStepAt = 0;
   let maxDrawCalls = 0;
   let originalAutoReset = true;
+  /** Where a frame phase is in its small sequence of actions. */
+  let frameStep: 'idle' | 'lift' | 'turn' | 'rack' | 'putBack' | 'giveUp' = 'idle';
+  /** When the current frame step first found the scene at rest. */
+  let frameRestStarted: number | null = null;
 
   function showRunning(): void {
     const heading = document.createElement('h2');
@@ -214,14 +226,28 @@ export function createBenchmark(root: HTMLElement): Benchmark {
     lastBefore = timestampMs;
     samples = [];
     stepFailures = 0;
-    stepsRemaining = next === 'orbit' ? 0 : COMPONENT_STEPS;
-    nextStepAt = timestampMs;
+    stepsRemaining = next === 'open' || next === 'close' ? COMPONENT_STEPS : 0;
+    nextStepAt = 0;
+    frameStep = 'idle';
+    frameRestStarted = null;
     lastStatusUpdate = 0;
     showRunning();
   }
 
   function completePhase(): void {
     phaseResults.set(phase, frameStatistics(samples));
+  }
+
+  /** Records the phase and moves on, finishing the benchmark after the last. */
+  function advancePhase(timestampMs: number): void {
+    completePhase();
+    const index = BENCHMARK_PHASES.indexOf(phase);
+    const next = BENCHMARK_PHASES[index + 1];
+    if (next) {
+      beginPhase(next, timestampMs);
+    } else {
+      finish();
+    }
   }
 
   function orbit(deltaSeconds: number): void {
@@ -260,6 +286,121 @@ export function createBenchmark(root: HTMLElement): Benchmark {
     }
   }
 
+  /** A frame action failed; retry a few times before abandoning the phase. */
+  function retryFrameAction(timestampMs: number): void {
+    stepFailures += 1;
+    nextStepAt = timestampMs + STEP_RETRY_MS;
+    if (stepFailures >= MAX_STEP_FAILURES) {
+      frameStep = 'giveUp';
+    }
+  }
+
+  /** How long the current frame step has been observed at rest. */
+  function restElapsed(timestampMs: number): number {
+    frameRestStarted ??= timestampMs;
+    return timestampMs - frameRestStarted;
+  }
+
+  /**
+   * Drives the frame steps in order: lift a frame (extraction), turn it over,
+   * hang it on the rack and finally take it back and put it in its slot. Returns
+   * true when the phase has gathered its resting samples and can be recorded.
+   */
+  function driveFramePhase(timestampMs: number): boolean {
+    const inspection = context?.frameInspection;
+    if (inspection === null || inspection === undefined) {
+      return true;
+    }
+    if (frameStep === 'giveUp') {
+      return true;
+    }
+    if (timestampMs < nextStepAt) {
+      return false;
+    }
+
+    const animating = inspection.isAnimating;
+
+    switch (phase) {
+      case 'extract': {
+        if (frameStep === 'idle') {
+          if (inspection.liftNextFrame()) {
+            frameStep = 'lift';
+            frameRestStarted = null;
+            stepFailures = 0;
+            nextStepAt = 0;
+          } else {
+            retryFrameAction(timestampMs);
+          }
+          return false;
+        }
+        return !animating && restElapsed(timestampMs) >= FRAME_REST_MS;
+      }
+
+      case 'turn': {
+        if (frameStep === 'idle') {
+          if (inspection.turnFrame()) {
+            frameStep = 'turn';
+            frameRestStarted = null;
+            stepFailures = 0;
+            nextStepAt = 0;
+          } else {
+            retryFrameAction(timestampMs);
+          }
+          return false;
+        }
+        return !animating && restElapsed(timestampMs) >= FRAME_REST_MS;
+      }
+
+      case 'rack': {
+        if (frameStep === 'idle') {
+          if (inspection.hangFrame()) {
+            frameStep = 'rack';
+            frameRestStarted = null;
+            stepFailures = 0;
+            nextStepAt = 0;
+          } else {
+            retryFrameAction(timestampMs);
+          }
+          return false;
+        }
+        return !animating && !inspection.isHeld && restElapsed(timestampMs) >= FRAME_REST_MS;
+      }
+
+      case 'putBack': {
+        if (frameStep === 'idle') {
+          // Take the racked frame back into the hand, then lower it into its
+          // own slot; together these are the "putting back" step.
+          if (inspection.liftNextFrame()) {
+            frameStep = 'lift';
+            frameRestStarted = null;
+            stepFailures = 0;
+            nextStepAt = 0;
+          } else {
+            retryFrameAction(timestampMs);
+          }
+          return false;
+        }
+        if (frameStep === 'lift') {
+          if (animating || !inspection.isHeld) {
+            return false;
+          }
+          if (inspection.putBackFrame()) {
+            frameStep = 'putBack';
+            frameRestStarted = null;
+            nextStepAt = 0;
+          } else {
+            retryFrameAction(timestampMs);
+          }
+          return false;
+        }
+        return !animating && !inspection.isHeld && restElapsed(timestampMs) >= FRAME_REST_MS;
+      }
+
+      default:
+        return true;
+    }
+  }
+
   function finish(): void {
     const overall = frameStatistics(overallSamples);
     running = false;
@@ -285,23 +426,24 @@ export function createBenchmark(root: HTMLElement): Benchmark {
       orbit(Math.min(Math.max((timestampMs - (lastBefore ?? timestampMs)) / 1000, 0), 0.25));
       lastBefore = timestampMs;
       if (timestampMs - phaseStarted >= ORBIT_DURATION_MS) {
-        completePhase();
-        beginPhase('open', timestampMs);
+        advancePhase(timestampMs);
       }
       return;
     }
 
-    driveSteps(timestampMs);
-    const missingSteps = stepsRemaining === 0 && !(context.inspection?.isAnimating ?? false);
     const timedOut = timestampMs - phaseStarted >= MAX_STEP_PHASE_MS;
 
-    if (missingSteps || timedOut) {
-      completePhase();
-      if (phase === 'open') {
-        beginPhase('close', timestampMs);
-      } else {
-        finish();
+    if (phase === 'open' || phase === 'close') {
+      driveSteps(timestampMs);
+      const missingSteps = stepsRemaining === 0 && !(context.inspection?.isAnimating ?? false);
+      if (missingSteps || timedOut) {
+        advancePhase(timestampMs);
       }
+      return;
+    }
+
+    if (driveFramePhase(timestampMs) || timedOut) {
+      advancePhase(timestampMs);
     }
   }
 
@@ -314,7 +456,7 @@ export function createBenchmark(root: HTMLElement): Benchmark {
       context = next;
       element.hidden = false;
 
-      if (next.inspection === null) {
+      if (next.inspection === null || next.frameInspection === null) {
         const error = document.createElement('p');
         error.textContent = t('scene.error');
         setContent(error);
