@@ -408,7 +408,7 @@ describe('depth of field focuses on the held frame (SPEC §12.1, R14.a, end to e
     expect(harness.frameInspection.isHeld).toBe(false);
     expect(harness.superFrame.parent).toBe(harness.rack);
     expect(resolvedFocus(harness)?.equals(componentFocus as Vector3)).toBe(true);
-    // The focus change draws a frame once, on demand, and then the scene rest.
+    // The focus change draws a frame once, on demand, and then the scene rests.
     expect(harness.renderRequests).toBeGreaterThan(requestsBeforeHang);
 
     // Taking it back from the rack focuses the comb again.

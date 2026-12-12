@@ -29,7 +29,7 @@ export interface QualitySettings {
   readonly antialiasing: AntialiasingQuality;
   /** Whether screen-space ground-truth ambient occlusion runs. */
   readonly ambientOcclusion: boolean;
-  /** Whether depth of field runs while a hive component is lifted (SPEC §12.1). */
+  /** Whether depth of field runs on the frame in hand or the last removed component (SPEC §12.1). */
   readonly depthOfField: boolean;
   /** Whether a subtle bloom runs. */
   readonly bloom: boolean;
