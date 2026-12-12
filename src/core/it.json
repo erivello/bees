@@ -18,6 +18,52 @@
     "hang": "Appendi al cavalletto",
     "putBack": "Rimetti il telaino"
   },
+  "cell": {
+    "empty": {
+      "name": "Cella vuota",
+      "explanation": "Cella di cera pronta, al momento senza contenuto."
+    },
+    "egg": {
+      "name": "Uovo",
+      "explanation": "Uovo deposto dalla regina sul fondo della cella: schiude dopo circa tre giorni."
+    },
+    "youngLarva": {
+      "name": "Larva di operaia",
+      "explanation": "Larva appena schiusa, nutrita con pappa reale; viene opercolata quando sarà matura."
+    },
+    "matureLarva": {
+      "name": "Larva di operaia",
+      "explanation": "Larva cresciuta, nutrita con miele e polline e opercolata quando è pronta a diventare pupa."
+    },
+    "cappedBrood": {
+      "name": "Covata opercolata",
+      "explanation": "Larva di operaia chiusa sotto un opercolo piatto di cera: sfarfalla dopo circa dodici giorni."
+    },
+    "droneBrood": {
+      "name": "Covata maschile",
+      "explanation": "Larva di fuco sotto un opercolo a cupola, più grande e sporgente di quello delle operaie."
+    },
+    "queenCup": {
+      "name": "Coppetta reale",
+      "explanation": "Coppetta reale vuota: se la colonia alleva una nuova regina, vi depone un uovo."
+    },
+    "pollen": {
+      "name": "Polline",
+      "explanation": "Polline di più colori immagazzinato a corona attorno alla covata."
+    },
+    "nectar": {
+      "name": "Nettare",
+      "explanation": "Nettare fresco raccolto dai fiori, non ancora trasformato in miele."
+    },
+    "honey": {
+      "name": "Miele opercolato",
+      "explanation": "Miele maturo chiuso con un opercolo di cera."
+    },
+    "undrawnFoundation": {
+      "name": "Foglio cereo non costruito",
+      "explanation": "Foglio cereo liscio su cui le api costruiranno nuove celle."
+    }
+  },
   "debug": {
     "fps": "FPS",
     "frameTime": "Tempo frame",
