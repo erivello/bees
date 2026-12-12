@@ -266,6 +266,8 @@ export function createFrameInspection(options: FrameInspectionOptions): FrameIns
   let lastY = 0;
   const activePointers = new Map<number, Vector2>();
   let pinchSpan: number | null = null;
+  /** Whether the identification card is on screen, to avoid hiding it twice. */
+  let cellCardVisible = false;
 
   function canLift(kind: FrameKind): boolean {
     return kind === 'super' ? options.canLiftSuper() : options.canLiftBrood();
@@ -275,8 +277,19 @@ export function createFrameInspection(options: FrameInspectionOptions): FrameIns
     return options.canPutBack(kind);
   }
 
-  /** Hides the identification card and asks for the frame the overlay change needs. */
+  /** Shows the identification card and asks for the frame the overlay change needs. */
+  function showCellCard(name: string, explanation: string): void {
+    overlay.showCellCard(name, explanation);
+    cellCardVisible = true;
+    options.requestRender();
+  }
+
+  /** Hides the identification card only when it is showing, asking for one frame. */
   function hideCellCard(): void {
+    if (!cellCardVisible) {
+      return;
+    }
+    cellCardVisible = false;
     overlay.hideCellCard();
     options.requestRender();
   }
@@ -301,8 +314,7 @@ export function createFrameInspection(options: FrameInspectionOptions): FrameIns
       return;
     }
     const keys = cellInfoKeys(content);
-    overlay.showCellCard(t(keys.name), t(keys.explanation));
-    options.requestRender();
+    showCellCard(t(keys.name), t(keys.explanation));
   }
 
   /**
@@ -985,7 +997,7 @@ export function createFrameInspection(options: FrameInspectionOptions): FrameIns
       pressPointerId = null;
       activePointers.clear();
       pinchSpan = null;
-      overlay.hideCellCard();
+      hideCellCard();
 
       if (held !== null) {
         const returning = held;
