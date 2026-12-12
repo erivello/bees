@@ -45,7 +45,7 @@
     },
     "queenCup": {
       "name": "Coppetta reale",
-      "explanation": "Coppetta reale vuota: se la colonia alleva una nuova regina, vi depone un uovo."
+      "explanation": "Coppetta reale vuota: quando la colonia alleva una nuova regina, la regina vi depone un uovo."
     },
     "pollen": {
       "name": "Polline",
