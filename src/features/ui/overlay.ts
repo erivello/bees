@@ -20,6 +20,13 @@ export interface Overlay {
   showFrameControls(label: string, actions: readonly OverlayAction[]): void;
   /** Hides the held-frame label and its action buttons. */
   hideFrameControls(): void;
+  /**
+   * Shows the identification card of a cell on the held frame: its name and a
+   * one-line explanation (R15).
+   */
+  showCellCard(name: string, explanation: string): void;
+  /** Hides the identification card. */
+  hideCellCard(): void;
 }
 
 /** How long a `showMessage` notice stays on screen. */
@@ -50,7 +57,21 @@ export function createOverlay(root: HTMLElement): Overlay {
   buttons.className = 'frame-controls__buttons';
 
   controls.append(label, buttons);
-  root.append(title, status, message, controls);
+
+  const cellCard = document.createElement('div');
+  cellCard.className = 'cell-card';
+  cellCard.setAttribute('role', 'status');
+  cellCard.setAttribute('aria-live', 'polite');
+  cellCard.hidden = true;
+
+  const cellName = document.createElement('p');
+  cellName.className = 'cell-card__name';
+
+  const cellExplanation = document.createElement('p');
+  cellExplanation.className = 'cell-card__explanation';
+
+  cellCard.append(cellName, cellExplanation);
+  root.append(title, status, message, controls, cellCard);
 
   let messageTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -90,6 +111,18 @@ export function createOverlay(root: HTMLElement): Overlay {
       controls.hidden = true;
       label.textContent = '';
       buttons.replaceChildren();
+    },
+
+    showCellCard(name: string, explanation: string): void {
+      cellName.textContent = name;
+      cellExplanation.textContent = explanation;
+      cellCard.hidden = false;
+    },
+
+    hideCellCard(): void {
+      cellCard.hidden = true;
+      cellName.textContent = '';
+      cellExplanation.textContent = '';
     },
   };
 }

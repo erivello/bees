@@ -6,6 +6,7 @@ import {
   CELL_CONTENTS,
   combCellSize,
   combGrid,
+  isCellContent,
   POLLEN_CONTENTS,
   springColony,
   springFrameRole,
@@ -49,6 +50,18 @@ function cellPositions(comb: Comb, wanted: CellContent): { column: number; row: 
   });
   return positions;
 }
+
+describe('isCellContent', () => {
+  it('accepts every listed cell content and rejects anything else', () => {
+    for (const content of CELL_CONTENTS) {
+      expect(isCellContent(content)).toBe(true);
+    }
+    expect(isCellContent('pupae')).toBe(false);
+    expect(isCellContent('')).toBe(false);
+    expect(isCellContent(undefined)).toBe(false);
+    expect(isCellContent(3)).toBe(false);
+  });
+});
 
 describe('fixed spring colony', () => {
   it('lays out the brood box side to side as R2 describes', () => {

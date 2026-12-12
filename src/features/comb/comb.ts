@@ -878,6 +878,9 @@ function createFace(
 
     const mesh = new InstancedMesh(geometry, material, count);
     mesh.name = `Comb_${content}_${face}`;
+    // The identification card reads the content from the instance's bucket, so
+    // the pick never has to reverse-engineer a cell from its position (R15).
+    mesh.userData.cellContent = content;
     mesh.castShadow = true;
     mesh.receiveShadow = true;
 

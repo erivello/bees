@@ -118,6 +118,33 @@ body {
   background: #fff;
 }
 
+#ui .cell-card {
+  position: fixed;
+  top: 3.25rem;
+  right: 1.25rem;
+  max-width: min(22rem, calc(100vw - 2rem));
+  padding: 0.5rem 0.8rem 0.6rem;
+  border-radius: 0.5rem;
+  background: rgb(255 255 255 / 92%);
+  color: #1f2a12;
+  text-shadow: none;
+  box-shadow: 0 2px 8px rgb(15 22 10 / 18%);
+}
+
+#ui .cell-card[hidden] {
+  display: none;
+}
+
+#ui .cell-card__name {
+  margin: 0;
+  font-weight: 600;
+}
+
+#ui .cell-card__explanation {
+  margin: 0.2rem 0 0;
+  font-size: 0.85rem;
+}
+
 #ui .settings-panel {
   position: fixed;
   bottom: 0.75rem;

@@ -47,6 +47,11 @@ export const CELL_CONTENTS: readonly CellContent[] = Object.keys(
   CELL_CONTENTS_BY_NAME,
 ) as CellContent[];
 
+/** Whether a value read back from a mesh is one of the known cell contents. */
+export function isCellContent(value: unknown): value is CellContent {
+  return typeof value === 'string' && (CELL_CONTENTS as readonly string[]).includes(value);
+}
+
 /** The pollen colours the bees store around the brood nest. */
 export const POLLEN_CONTENTS = ['pollenAmber', 'pollenOlive', 'pollenRust'] as const;
 export type PollenContent = (typeof POLLEN_CONTENTS)[number];
