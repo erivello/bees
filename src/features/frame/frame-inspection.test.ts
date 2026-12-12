@@ -3,6 +3,7 @@ import {
   BoxGeometry,
   Group,
   InstancedMesh,
+  Matrix4,
   Mesh,
   MeshBasicMaterial,
   PerspectiveCamera,
@@ -39,6 +40,7 @@ interface Harness {
   overlay: {
     readonly label: string | null;
     readonly actions: readonly string[];
+    readonly cellCard: { readonly name: string; readonly explanation: string } | null;
     press(text: string): void;
   };
   readonly renderRequests: number;
@@ -165,6 +167,7 @@ function createHarness(options: HarnessOptions = {}): Harness {
 
   let actions = new Map<string, () => void>();
   let label: string | null = null;
+  let cellCard: { name: string; explanation: string } | null = null;
   const overlay: Overlay = {
     setStatus: () => {},
     showMessage: () => {},
@@ -175,6 +178,12 @@ function createHarness(options: HarnessOptions = {}): Harness {
     hideFrameControls(): void {
       label = null;
       actions = new Map();
+    },
+    showCellCard(name, explanation): void {
+      cellCard = { name, explanation };
+    },
+    hideCellCard(): void {
+      cellCard = null;
     },
   };
 
@@ -227,6 +236,9 @@ function createHarness(options: HarnessOptions = {}): Harness {
       get actions(): readonly string[] {
         return [...actions.keys()];
       },
+      get cellCard(): { readonly name: string; readonly explanation: string } | null {
+        return cellCard;
+      },
       press(text: string): void {
         actions.get(text)?.();
       },
@@ -246,6 +258,60 @@ function createHarness(options: HarnessOptions = {}): Harness {
 function liftFrame(harness: Harness): void {
   harness.fire('pointerdown', pointer({}));
   harness.fire('pointerup', pointer({}));
+}
+
+function tap(harness: Harness, overrides: Partial<PointerEvent> = {}): void {
+  harness.fire('pointerdown', pointer(overrides));
+  harness.fire('pointerup', pointer(overrides));
+}
+
+/** Aims the close-up camera at one cell instance, from the face it opens on. */
+function aimAtCellInstance(
+  harness: Harness,
+  content: string,
+  face: 'front' | 'back' = 'front',
+  frame: Object3D = harness.frame,
+): void {
+  const comb = frame.getObjectByName('Comb');
+  const mesh = comb?.getObjectByName(`Comb_${content}_${face}`);
+  if (!(mesh instanceof InstancedMesh)) {
+    throw new Error(`The held frame has no ${content} cells on its ${face} face.`);
+  }
+  const matrix = new Matrix4();
+  mesh.getMatrixAt(0, matrix);
+  const local = new Vector3().setFromMatrixPosition(matrix);
+
+  harness.root.updateWorldMatrix(true, true);
+  mesh.updateWorldMatrix(true, false);
+  const world = mesh.localToWorld(local.clone());
+  const normal = new Vector3(1, 0, 0).transformDirection(mesh.matrixWorld).normalize();
+
+  harness.camera.position.copy(world).addScaledVector(normal, 0.12);
+  harness.camera.up.set(0, 1, 0);
+  harness.camera.lookAt(world);
+  harness.camera.updateMatrixWorld(true);
+}
+
+/** Aims the close-up camera at any object, like the rack tests do. */
+function aimAtObject(harness: Harness, object: Object3D): void {
+  harness.root.updateWorldMatrix(true, true);
+  harness.rack.updateWorldMatrix(true, true);
+  object.updateWorldMatrix(true, false);
+  const world = object.getWorldPosition(new Vector3());
+  harness.camera.position.copy(world).add(new Vector3(0, 0.05, 1));
+  harness.camera.lookAt(world);
+  harness.camera.updateMatrixWorld(true);
+}
+
+/** The first pollen colour present on the held comb, for the pollen card test. */
+function pollenContent(harness: Harness): string {
+  const comb = harness.frame.getObjectByName('Comb');
+  for (const content of ['pollenAmber', 'pollenOlive', 'pollenRust']) {
+    if (comb?.getObjectByName(`Comb_${content}_front`)) {
+      return content;
+    }
+  }
+  throw new Error('The held frame has no pollen.');
 }
 
 function rotationAxis(value: { x: number; y: number; z: number }): Vector3 {
@@ -471,6 +537,184 @@ describe('lifting a brood frame', () => {
     expect(harness.overlay.label).toBeNull();
     expect(harness.camera.position.distanceTo(cameraStart)).toBeLessThan(1e-9);
     expect(harness.controls.target.distanceTo(targetStart)).toBeLessThan(1e-9);
+  });
+});
+
+describe('identifying cells on a held frame (R15)', () => {
+  it.each(['mouse', 'touch'] as const)(
+    'identifies an egg, a capped cell and a pollen cell with a %s pointer (R15.a, end to end)',
+    (pointerType) => {
+      const harness = createHarness({ frameNumber: 4 });
+      liftFrame(harness);
+      advanceAnimationTime(LIFT_SECONDS);
+      expect(harness.overlay.cellCard).toBeNull();
+
+      aimAtCellInstance(harness, 'egg');
+      const before = harness.renderRequests;
+      tap(harness, { pointerType });
+      expect(harness.overlay.cellCard?.name).toBe('Uovo');
+      expect(harness.overlay.cellCard?.explanation).not.toBe('');
+      expect(harness.renderRequests).toBeGreaterThan(before);
+
+      aimAtCellInstance(harness, 'cappedBrood');
+      tap(harness, { pointerType });
+      expect(harness.overlay.cellCard?.name).toBe('Covata opercolata');
+
+      aimAtCellInstance(harness, pollenContent(harness));
+      tap(harness, { pointerType });
+      expect(harness.overlay.cellCard?.name).toBe('Polline');
+      expect(harness.overlay.cellCard?.explanation).not.toBe('');
+
+      harness.inspection.dispose();
+    },
+  );
+
+  it('identifies a larva as "Larva di operaia" on a touch tap (R15.a)', () => {
+    const harness = createHarness({ frameNumber: 4 });
+    liftFrame(harness);
+    advanceAnimationTime(LIFT_SECONDS);
+
+    aimAtCellInstance(harness, 'youngLarva');
+    tap(harness, { pointerType: 'touch' });
+    expect(harness.overlay.cellCard?.name).toBe('Larva di operaia');
+    expect(harness.overlay.cellCard?.explanation).toMatch(/pappa reale/i);
+
+    harness.inspection.dispose();
+  });
+
+  it('does not identify a frame still in the hive while another frame is held', () => {
+    const harness = createHarness({
+      frameNumber: 4,
+      extraFrames: [{ kind: 'brood', frameNumber: 7, x: -0.15 }],
+    });
+    liftFrame(harness);
+    advanceAnimationTime(LIFT_SECONDS);
+    aimAtCellInstance(harness, 'cappedBrood');
+    tap(harness);
+    expect(harness.overlay.cellCard).not.toBeNull();
+
+    const other = harness.extraFrames[0];
+    if (!other) {
+      throw new Error('The harness has no second frame.');
+    }
+    const topBar = other.getObjectByName(BROOD_FRAME_NODES.topBar);
+    if (!topBar) {
+      throw new Error('The second frame has no top bar.');
+    }
+    aimAtObject(harness, topBar);
+    tap(harness);
+
+    expect(harness.overlay.cellCard).toBeNull();
+    expect(harness.inspection.isHeld).toBe(true);
+
+    harness.inspection.dispose();
+  });
+
+  it('does not identify a frame on the rack while another frame is held', () => {
+    const harness = createHarness({
+      frameNumber: 4,
+      extraFrames: [{ kind: 'brood', frameNumber: 7, x: -0.15 }],
+    });
+
+    liftFrame(harness);
+    advanceAnimationTime(LIFT_SECONDS);
+    harness.overlay.press('Appendi al cavalletto');
+    advanceAnimationTime(HANG_SECONDS);
+
+    const other = harness.extraFrames[0];
+    if (!other) {
+      throw new Error('The harness has no second frame.');
+    }
+    const topBar = other.getObjectByName(BROOD_FRAME_NODES.topBar);
+    if (!topBar) {
+      throw new Error('The second frame has no top bar.');
+    }
+    aimAtObject(harness, topBar);
+    liftFrame(harness);
+    advanceAnimationTime(LIFT_SECONDS);
+    expect(harness.inspection.isHeld).toBe(true);
+
+    aimAtCellInstance(harness, 'cappedBrood', 'front', other);
+    tap(harness);
+    expect(harness.overlay.cellCard).not.toBeNull();
+
+    const picker = harness.frame.getObjectByName('RackCombPicker');
+    if (!picker) {
+      throw new Error('The hanging frame has no comb picker.');
+    }
+    aimAtObject(harness, picker);
+    tap(harness);
+
+    expect(harness.overlay.cellCard).toBeNull();
+    expect(harness.frame.parent).toBe(harness.rack);
+    expect(harness.inspection.isHeld).toBe(true);
+
+    harness.inspection.dispose();
+  });
+
+  it('shows no card on a frame still in the hive or one on the rack (settled)', () => {
+    // A frame in its box has no comb to identify; tapping it does nothing here.
+    const inHive = createHarness({ canLiftBrood: false });
+    const topBar = inHive.frame.getObjectByName(BROOD_FRAME_NODES.topBar);
+    if (!topBar) {
+      throw new Error('The frame has no top bar.');
+    }
+    aimAtObject(inHive, topBar);
+    tap(inHive);
+    advanceAnimationTime(LIFT_SECONDS);
+    expect(inHive.inspection.isHeld).toBe(false);
+    expect(inHive.overlay.cellCard).toBeNull();
+    inHive.inspection.dispose();
+
+    // A frame on the rack keeps its comb, but touching it takes it back into
+    // the hand instead of identifying a cell.
+    const harness = createHarness({ frameNumber: 4 });
+    liftFrame(harness);
+    advanceAnimationTime(LIFT_SECONDS);
+    aimAtCellInstance(harness, 'cappedBrood');
+    tap(harness);
+    expect(harness.overlay.cellCard?.name).toBe('Covata opercolata');
+
+    harness.overlay.press('Appendi al cavalletto');
+    advanceAnimationTime(HANG_SECONDS);
+    expect(harness.overlay.cellCard).toBeNull();
+
+    const picker = harness.frame.getObjectByName('RackCombPicker');
+    if (!picker) {
+      throw new Error('The hanging frame has no comb picker.');
+    }
+    aimAtObject(harness, picker);
+    tap(harness);
+    expect(harness.overlay.cellCard).toBeNull();
+    advanceAnimationTime(LIFT_SECONDS);
+    expect(harness.inspection.isHeld).toBe(true);
+    expect(harness.overlay.cellCard).toBeNull();
+
+    harness.inspection.dispose();
+  });
+
+  it('hides the card when the held frame turns or goes back', () => {
+    const harness = createHarness({ frameNumber: 4 });
+    liftFrame(harness);
+    advanceAnimationTime(LIFT_SECONDS);
+
+    aimAtCellInstance(harness, 'cappedBrood');
+    tap(harness);
+    expect(harness.overlay.cellCard).not.toBeNull();
+
+    harness.overlay.press('Gira');
+    advanceAnimationTime(TURN_SECONDS);
+    expect(harness.overlay.cellCard).toBeNull();
+
+    aimAtCellInstance(harness, 'cappedBrood', 'back');
+    tap(harness);
+    expect(harness.overlay.cellCard).not.toBeNull();
+
+    harness.overlay.press('Rimetti il telaino');
+    advanceAnimationTime(UPRIGHT_SECONDS + RETURN_SECONDS);
+    expect(harness.overlay.cellCard).toBeNull();
+
+    harness.inspection.dispose();
   });
 });
 

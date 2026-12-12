@@ -157,6 +157,8 @@ function createHarness(): Harness {
     hideFrameControls(): void {
       actions = new Map();
     },
+    showCellCard: () => {},
+    hideCellCard: () => {},
   };
 
   const frameListeners = new Map<string, PointerListener>();

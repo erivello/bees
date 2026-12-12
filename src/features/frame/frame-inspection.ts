@@ -2,10 +2,12 @@ import { gsap } from 'gsap';
 import {
   BoxGeometry,
   Group,
+  InstancedMesh,
   Mesh,
   Quaternion,
   Vector2,
   Vector3,
+  type Intersection,
   type Object3D,
   type PerspectiveCamera,
 } from 'three';
@@ -13,7 +15,8 @@ import type { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { t } from '../../core/i18n';
 import { ScenePicker, isPartOf } from '../../core/pick';
 import { dimensions, millimetresToMetres } from '../../domain/dimensions';
-import type { FrameKind } from '../../domain/comb';
+import { isCellContent, type CellContent, type FrameKind } from '../../domain/comb';
+import { cellInfoKeys } from '../../domain/cell-info';
 import { frameRackSlotPosition, nextFreeFrameRackSlot } from '../../domain/frame-rack';
 import { BROOD_FRAME_NODES, SUPER_FRAME_NODES } from '../../domain/model-contract';
 import { createComb, createSuperComb, type CombMesh } from '../comb/comb';
@@ -47,6 +50,18 @@ const RACK_COMB_PICKER_NAME = 'RackCombPicker';
 
 /** A raycast that never hits, for comb cells while their frame hangs on the rack. */
 function skipRaycast(): void {}
+
+/**
+ * The content of the comb instance a ray hit, read through its instance ID and
+ * the mesh's bucket, so identification never guesses from position (ADR 0005).
+ */
+function cellContentFromHit(hit: Intersection): CellContent | null {
+  if (!(hit.object instanceof InstancedMesh) || hit.instanceId === undefined) {
+    return null;
+  }
+  const content = hit.object.userData.cellContent;
+  return isCellContent(content) ? content : null;
+}
 
 /**
  * Makes a hanging frame's comb cheap to pick: its thousands of instanced cells
@@ -251,6 +266,8 @@ export function createFrameInspection(options: FrameInspectionOptions): FrameIns
   let lastY = 0;
   const activePointers = new Map<number, Vector2>();
   let pinchSpan: number | null = null;
+  /** Whether the identification card is on screen, to avoid hiding it twice. */
+  let cellCardVisible = false;
 
   function canLift(kind: FrameKind): boolean {
     return kind === 'super' ? options.canLiftSuper() : options.canLiftBrood();
@@ -258,6 +275,46 @@ export function createFrameInspection(options: FrameInspectionOptions): FrameIns
 
   function canPutBack(kind: FrameKind): boolean {
     return options.canPutBack(kind);
+  }
+
+  /** Shows the identification card and asks for the frame the overlay change needs. */
+  function showCellCard(name: string, explanation: string): void {
+    overlay.showCellCard(name, explanation);
+    cellCardVisible = true;
+    options.requestRender();
+  }
+
+  /** Hides the identification card only when it is showing, asking for one frame. */
+  function hideCellCard(): void {
+    if (!cellCardVisible) {
+      return;
+    }
+    cellCardVisible = false;
+    overlay.hideCellCard();
+    options.requestRender();
+  }
+
+  /**
+   * Identifies the cell of the held frame under the pointer (R15). The pick goes
+   * through both roots, so an object in front of the held comb still hides it;
+   * the content comes from the instance ID, never from the renderer geometry.
+   */
+  function identifyCell(event: PointerEvent): void {
+    if (held === null) {
+      return;
+    }
+    const nearest = picker.nearest(event, camera, domElement, pickRoots);
+    if (!nearest || !isPartOf(nearest.object, held.comb.group)) {
+      hideCellCard();
+      return;
+    }
+    const content = cellContentFromHit(nearest);
+    if (content === null) {
+      hideCellCard();
+      return;
+    }
+    const keys = cellInfoKeys(content);
+    showCellCard(t(keys.name), t(keys.explanation));
   }
 
   /**
@@ -344,6 +401,7 @@ export function createFrameInspection(options: FrameInspectionOptions): FrameIns
     if (!home) {
       return false;
     }
+    hideCellCard();
 
     const box = kind === 'super' ? dimensions.superBox : dimensions.broodBox;
     const frameDims = kind === 'super' ? dimensions.superFrame : dimensions.broodFrame;
@@ -509,6 +567,7 @@ export function createFrameInspection(options: FrameInspectionOptions): FrameIns
     if (slot === null) {
       return false;
     }
+    hideCellCard();
     overlay.hideFrameControls();
 
     rack.updateWorldMatrix(true, true);
@@ -604,6 +663,7 @@ export function createFrameInspection(options: FrameInspectionOptions): FrameIns
     if (held === null || motion !== null) {
       return false;
     }
+    hideCellCard();
     const turning = held;
     const start = turning.pivot.quaternion.clone();
     const yaw = new Quaternion();
@@ -636,6 +696,7 @@ export function createFrameInspection(options: FrameInspectionOptions): FrameIns
     if (held === null || motion !== null || !canPutBack(held.kind)) {
       return false;
     }
+    hideCellCard();
     const returning = held;
     overlay.hideFrameControls();
 
@@ -720,6 +781,9 @@ export function createFrameInspection(options: FrameInspectionOptions): FrameIns
   function rotateHeld(deltaX: number, deltaY: number): void {
     if (held === null) {
       return;
+    }
+    if (deltaX !== 0 || deltaY !== 0) {
+      hideCellCard();
     }
 
     // Horizontal drag turns the frame around the world up axis; vertical drag
@@ -860,15 +924,19 @@ export function createFrameInspection(options: FrameInspectionOptions): FrameIns
       return;
     }
 
-    const wasRotating = rotating;
     rotating = false;
     pressPointerId = null;
 
-    if (wasRotating) {
-      return;
-    }
     const travelled = Math.hypot(event.clientX - pressX, event.clientY - pressY);
     if (travelled > TAP_TOLERANCE_PIXELS) {
+      return;
+    }
+    // A tap while a frame is held identifies a cell; otherwise it lifts a
+    // frame, takes one off the rack or opens the hive.
+    if (held !== null) {
+      if (motion === null) {
+        identifyCell(event);
+      }
       return;
     }
     handleTap(event);
@@ -929,6 +997,7 @@ export function createFrameInspection(options: FrameInspectionOptions): FrameIns
       pressPointerId = null;
       activePointers.clear();
       pinchSpan = null;
+      hideCellCard();
 
       if (held !== null) {
         const returning = held;
