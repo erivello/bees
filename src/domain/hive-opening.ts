@@ -55,10 +55,10 @@ export function nextToReturn(state: HiveOpeningState): RemovableComponent | null
 }
 
 /**
- * The component the depth of field focuses on: the one lifted most recently,
- * while it is held or resting. Null when nothing has been taken off, which
- * switches the effect off (SPEC §12.1). For this phase it equals
- * `nextToReturn`; phase 2 will point it at the frame in hand.
+ * The hive component the depth of field falls back to when no frame is in hand:
+ * the one lifted most recently, while it is held or resting. A held frame takes
+ * precedence (see `focusTarget`). Null when nothing has been taken off, which
+ * switches the effect off (SPEC §12.1).
  */
 export function focusComponent(state: HiveOpeningState): RemovableComponent | null {
   return nextToReturn(state);
