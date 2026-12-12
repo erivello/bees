@@ -19,6 +19,9 @@ export type ShadowQuality = 'soft' | 'simple' | 'none';
 /** How a tier smoothes the edges: no post-processing, FXAA or temporal reprojection. */
 export type AntialiasingQuality = 'none' | 'fxaa' | 'temporal';
 
+/** How much geometry the contents inside the comb cells get (SPEC §12.1, R6). */
+export type CombDetailLevel = 'full' | 'reduced' | 'minimal';
+
 /** Everything a visual feature needs to know for a given tier. */
 export interface QualitySettings {
   /** Shadow map quality: soft, simple or none. */
@@ -33,6 +36,10 @@ export interface QualitySettings {
   readonly depthOfField: boolean;
   /** Whether a subtle bloom runs. */
   readonly bloom: boolean;
+  /** Detail of the cell contents; the cell walls and floors stay 3D at every tier (R6). */
+  readonly combContentDetail: CombDetailLevel;
+  /** Whether the wooden frames left in the hive cast shadows (R6). */
+  readonly frameShadows: boolean;
   /** Texture set resolution in pixels, once baked textures arrive. */
   readonly textureResolution: 512 | 1024;
   /** Multiplier on the device pixel ratio. Below 1 renders at reduced resolution. */
@@ -56,6 +63,8 @@ export const QUALITY_SETTINGS: Record<QualityTier, QualitySettings> = {
     ambientOcclusion: true,
     depthOfField: true,
     bloom: true,
+    combContentDetail: 'full',
+    frameShadows: true,
     textureResolution: 1024,
     renderScale: 1,
   },
@@ -66,6 +75,8 @@ export const QUALITY_SETTINGS: Record<QualityTier, QualitySettings> = {
     ambientOcclusion: false,
     depthOfField: false,
     bloom: false,
+    combContentDetail: 'full',
+    frameShadows: true,
     textureResolution: 1024,
     renderScale: 1,
   },
@@ -76,6 +87,8 @@ export const QUALITY_SETTINGS: Record<QualityTier, QualitySettings> = {
     ambientOcclusion: false,
     depthOfField: false,
     bloom: false,
+    combContentDetail: 'reduced',
+    frameShadows: false,
     textureResolution: 512,
     renderScale: 1,
   },
@@ -86,6 +99,8 @@ export const QUALITY_SETTINGS: Record<QualityTier, QualitySettings> = {
     ambientOcclusion: false,
     depthOfField: false,
     bloom: false,
+    combContentDetail: 'minimal',
+    frameShadows: false,
     textureResolution: 512,
     renderScale: 0.75,
   },

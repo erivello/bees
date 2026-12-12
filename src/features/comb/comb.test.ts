@@ -166,6 +166,53 @@ describe('instanced comb rendering', () => {
     comb.dispose();
   });
 
+  it('keeps 3D cell depth at Minimum on the WebGL 2 fallback (R6.a)', () => {
+    const comb = createComb(5, 'minimum');
+    const empty = comb.group.getObjectByName('Comb_empty_front') as InstancedMesh | undefined;
+    const egg = comb.group.getObjectByName('Comb_egg_front') as InstancedMesh | undefined;
+
+    expect(empty).toBeDefined();
+    expect(egg).toBeDefined();
+
+    // The six walls still run the full cell depth: the cells are not flat.
+    const depth = millimetresToMetres(dimensions.comb.cellDepth);
+    expect(maxAlongX(empty) - minAlongX(empty)).toBeCloseTo(depth, 9);
+    const normals = empty?.geometry.getAttribute('normal');
+    let wallVertices = 0;
+    if (normals) {
+      for (let index = 0; index < normals.count; index += 1) {
+        if (Math.abs(normals.getX(index)) <= 0.5) {
+          wallVertices += 1;
+        }
+      }
+    }
+    expect(wallVertices).toBeGreaterThan(0);
+
+    // The contents are still real 3D shapes, just coarser.
+    expect(xExtent(egg)).toBeGreaterThan(0);
+    expect(zExtent(egg)).toBeGreaterThan(0);
+
+    comb.dispose();
+  });
+
+  it('coarsens the contents on the lower tiers but keeps the cell walls (R6)', () => {
+    const high = createComb(5, 'high');
+    const minimum = createComb(5, 'minimum');
+    const vertexCount = (comb: ReturnType<typeof createComb>, name: string): number => {
+      const mesh = comb.group.getObjectByName(name) as InstancedMesh | undefined;
+      return mesh?.geometry.getAttribute('position').count ?? 0;
+    };
+
+    expect(vertexCount(minimum, 'Comb_matureLarva_front')).toBeLessThan(
+      vertexCount(high, 'Comb_matureLarva_front'),
+    );
+    // The walls and floors are identical at every tier, so the cells keep depth.
+    expect(vertexCount(minimum, 'Comb_empty_front')).toBe(vertexCount(high, 'Comb_empty_front'));
+
+    high.dispose();
+    minimum.dispose();
+  });
+
   it('colours the wax by comb age, new side comb lighter than old brood (R7)', () => {
     const side = createComb(1);
     const oldBrood = createComb(5);
@@ -299,6 +346,22 @@ function maxAlongX(mesh: InstancedMesh | undefined): number {
     max = Math.max(max, positions.getX(index));
   }
   return max;
+}
+
+function minAlongX(mesh: InstancedMesh | undefined): number {
+  const positions = mesh?.geometry.getAttribute('position');
+  let min = Number.POSITIVE_INFINITY;
+  if (!positions) {
+    return min;
+  }
+  for (let index = 0; index < positions.count; index += 1) {
+    min = Math.min(min, positions.getX(index));
+  }
+  return min;
+}
+
+function xExtent(mesh: InstancedMesh | undefined): number {
+  return maxAlongX(mesh) - minAlongX(mesh);
 }
 
 function zExtent(mesh: InstancedMesh | undefined): number {

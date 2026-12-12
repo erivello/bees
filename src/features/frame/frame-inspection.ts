@@ -15,10 +15,22 @@ import type { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { t } from '../../core/i18n';
 import { ScenePicker, isPartOf } from '../../core/pick';
 import { dimensions, millimetresToMetres } from '../../domain/dimensions';
-import { isCellContent, type CellContent, type FrameKind } from '../../domain/comb';
+import {
+  isCellContent,
+  springFrameRole,
+  type CellContent,
+  type FrameKind,
+} from '../../domain/comb';
 import { cellInfoKeys } from '../../domain/cell-info';
 import { frameRackSlotPosition, nextFreeFrameRackSlot } from '../../domain/frame-rack';
-import { BROOD_FRAME_NODES, SUPER_FRAME_NODES } from '../../domain/model-contract';
+import {
+  BROOD_FRAME_NODES,
+  HELD_BROOD_FRAME_NODE,
+  HELD_SUPER_FRAME_NODE,
+  SUPER_FRAME_NODES,
+} from '../../domain/model-contract';
+import { qualitySettings, type QualityTier } from '../../domain/quality';
+import { setFrameShadowCasting } from '../hive/frame-shadows';
 import { createComb, createSuperComb, type CombMesh } from '../comb/comb';
 import type { LoadedHive } from '../hive/hive';
 import type { Overlay } from '../ui/overlay';
@@ -136,6 +148,8 @@ export interface FrameInspectionOptions {
   canPutBack(kind: FrameKind): boolean;
   /** Asks for a frame after a drag the render loop cannot see. */
   requestRender(): void;
+  /** The active quality tier, which sets the comb's content detail (R6). */
+  getQualityTier: () => QualityTier;
 }
 
 export interface FrameInspection {
@@ -154,6 +168,19 @@ export interface FrameInspection {
    * (PRD #50, R13).
    */
   readonly framesOut: ReadonlySet<FrameKind>;
+  /**
+   * Lifts the next frame the scripted benchmark can reach: a frame hanging on
+   * the rack first, otherwise a brood frame of an open box (the benchmark opens
+   * every component before it extracts). Returns false while a frame is held,
+   * moving or nothing can be lifted.
+   */
+  liftNextFrame(): boolean;
+  /** Turns the held frame over, as the "Gira" button does. */
+  turnFrame(): boolean;
+  /** Hangs the held frame on the rack. */
+  hangFrame(): boolean;
+  /** Puts the held frame back in its own slot. */
+  putBackFrame(): boolean;
   /** Removes the pointer listeners and restores a held frame. */
   dispose(): void;
 }
@@ -385,6 +412,9 @@ export function createFrameInspection(options: FrameInspectionOptions): FrameIns
     returning.home.parent.add(returning.frame);
     returning.frame.position.copy(returning.home.position);
     returning.frame.quaternion.copy(returning.home.quaternion);
+    // The tier may have changed while the frame was out, so reapply the
+    // frame-shadow setting when it goes back into the hive (R6).
+    setFrameShadowCasting(returning.frame, qualitySettings(options.getQualityTier()).frameShadows);
   }
 
   function lift(picked: PickedFrame, fromRack: boolean): boolean {
@@ -412,7 +442,7 @@ export function createFrameInspection(options: FrameInspectionOptions): FrameIns
 
     const worldOrigin = frame.getWorldPosition(new Vector3());
     const pivot = new Group();
-    pivot.name = kind === 'super' ? 'HeldSuperFrame' : 'HeldBroodFrame';
+    pivot.name = kind === 'super' ? HELD_SUPER_FRAME_NODE : HELD_BROOD_FRAME_NODE;
     hive.root.add(pivot);
     pivot.position.set(worldOrigin.x, worldOrigin.y + halfFrame, worldOrigin.z);
     pivot.attach(frame);
@@ -429,7 +459,8 @@ export function createFrameInspection(options: FrameInspectionOptions): FrameIns
     if (comb) {
       removeRackCombPicker(comb);
     } else {
-      comb = kind === 'super' ? createSuperComb(number) : createComb(number);
+      const tier = options.getQualityTier();
+      comb = kind === 'super' ? createSuperComb(number, tier) : createComb(number, tier);
       comb.group.position.y = millimetresToMetres(
         (frameDims.bottomBarThickness + box.frameHeight - frameDims.topBarThickness) / 2,
       );
@@ -534,7 +565,7 @@ export function createFrameInspection(options: FrameInspectionOptions): FrameIns
       {
         text: t('frame.hang'),
         onAction: () => {
-          hang();
+          hangHeld();
         },
       },
     ];
@@ -545,7 +576,7 @@ export function createFrameInspection(options: FrameInspectionOptions): FrameIns
       actions.push({
         text: t('frame.putBack'),
         onAction: () => {
-          putBack();
+          putBackHeld();
         },
       });
     }
@@ -558,7 +589,7 @@ export function createFrameInspection(options: FrameInspectionOptions): FrameIns
    * the rack keeps its comb on show, as the user decided; only an invisible
    * box answers taps on it, so picking stays cheap.
    */
-  function hang(): boolean {
+  function hangHeld(): boolean {
     if (held === null || motion !== null) {
       return false;
     }
@@ -692,7 +723,7 @@ export function createFrameInspection(options: FrameInspectionOptions): FrameIns
     return true;
   }
 
-  function putBack(): boolean {
+  function putBackHeld(): boolean {
     if (held === null || motion !== null || !canPutBack(held.kind)) {
       return false;
     }
@@ -949,6 +980,50 @@ export function createFrameInspection(options: FrameInspectionOptions): FrameIns
     rotating = false;
   }
 
+  /**
+   * Picks the next frame the scripted benchmark can work on: a frame hanging on
+   * the rack first, so it can be put back, then a central brood frame of the
+   * open brood box, whose comb carries every cell content. Never reaches into a
+   * closed box, so the benchmark keeps the same rules as a tap (R8).
+   */
+  function liftNextFrame(): boolean {
+    if (held !== null || motion !== null) {
+      return false;
+    }
+
+    for (const frame of racked.keys()) {
+      const kind = frame.userData.frameKind;
+      const number = frame.userData.frameNumber;
+      if ((kind === 'brood' || kind === 'super') && typeof number === 'number') {
+        return lift({ frame, kind, number }, true);
+      }
+    }
+
+    if (!canLift('brood')) {
+      return false;
+    }
+
+    let fallback: PickedFrame | null = null;
+    for (const [frame, home] of homes) {
+      // A frame still out of its slot is held or racked, never lifted again.
+      if (frame.parent !== home.parent) {
+        continue;
+      }
+      const kind = frame.userData.frameKind;
+      const number = frame.userData.frameNumber;
+      if (kind !== 'brood' || typeof number !== 'number') {
+        continue;
+      }
+      const picked: PickedFrame = { frame, kind: 'brood', number };
+      if (springFrameRole(number) === 'brood') {
+        return lift(picked, false);
+      }
+      fallback ??= picked;
+    }
+
+    return fallback !== null ? lift(fallback, false) : false;
+  }
+
   domElement.addEventListener('pointerdown', onPointerDown);
   domElement.addEventListener('pointermove', onPointerMove);
   domElement.addEventListener('pointerup', onPointerUp);
@@ -983,6 +1058,17 @@ export function createFrameInspection(options: FrameInspectionOptions): FrameIns
         }
       }
       return out;
+    },
+
+    liftNextFrame,
+    turnFrame,
+
+    hangFrame(): boolean {
+      return hangHeld();
+    },
+
+    putBackFrame(): boolean {
+      return putBackHeld();
     },
 
     dispose(): void {
