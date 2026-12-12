@@ -18,6 +18,7 @@ import { applyMetalEnvironment, createDaylightEnvironment } from '../features/en
 import type { FrameKind } from '../domain/comb';
 import { shadowCastersBoundsMetres } from '../domain/shadow';
 import { createQualityEffects } from '../features/environment/quality-effects';
+import { focusTarget } from '../domain/focus';
 import { hiveCentreMetres, hiveExternalSizeMetres } from '../domain/hive';
 import {
   chooseQualityTier,
@@ -306,7 +307,9 @@ export async function createApp(
     damping = frameInspection?.isHeld === true ? false : controls.update();
     // The focus follows the frame in hand, or else the lifted component as it
     // moves, so read it each frame.
-    effects.setFocusPoint(frameInspection?.focusPoint ?? inspection?.focusPoint ?? null);
+    effects.setFocusPoint(
+      focusTarget(frameInspection?.focusPoint ?? null, inspection?.focusPoint ?? null),
+    );
     // The benchmark drives the camera and the hive before the draw, then reads
     // the frame's draw calls and timing after it.
     benchmark?.beforeFrame(now);

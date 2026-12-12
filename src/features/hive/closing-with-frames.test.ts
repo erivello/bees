@@ -11,6 +11,8 @@ import {
 import type { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { advanceAnimationTime, resetAnimationTime } from '../../../tests/support/gsap-clock';
 import type { FrameKind } from '../../domain/comb';
+import { dimensions, millimetresToMetres } from '../../domain/dimensions';
+import { focusTarget } from '../../domain/focus';
 import { hiveLayout } from '../../domain/hive';
 import type { RemovableComponent } from '../../domain/hive-opening';
 import {
@@ -47,6 +49,7 @@ interface Harness {
     press(text: string): void;
   };
   readonly blocked: readonly RemovableComponent[];
+  readonly renderRequests: number;
   aimAt(object: Object3D): void;
   fireHive(type: 'pointerdown' | 'pointerup', event: PointerEvent): void;
   fireFrame(type: 'pointerdown' | 'pointerup', event: PointerEvent): void;
@@ -160,6 +163,7 @@ function createHarness(): Harness {
   const hiveListeners = new Map<string, PointerListener>();
 
   let hiveInspection: HiveInspection | null = null;
+  let renderRequests = 0;
   const frameInspection = createFrameInspection({
     hive,
     rack,
@@ -174,7 +178,9 @@ function createHarness(): Harness {
       (hiveInspection?.canExtractFrames('super') ?? false) &&
       !(hiveInspection?.isAnimating ?? false),
     canPutBack: (kind) => hiveInspection?.canExtractFrames(kind) ?? false,
-    requestRender: () => {},
+    requestRender: () => {
+      renderRequests += 1;
+    },
   });
 
   const blocked: RemovableComponent[] = [];
@@ -216,6 +222,9 @@ function createHarness(): Harness {
     get blocked(): readonly RemovableComponent[] {
       return blocked;
     },
+    get renderRequests(): number {
+      return renderRequests;
+    },
     aimAt,
     fireHive(type, event): void {
       hiveListeners.get(type)?.(event);
@@ -240,6 +249,20 @@ function tap(harness: Harness, frame: Group): void {
   aimAtFrame(harness, frame);
   harness.fireFrame('pointerdown', pointer());
   harness.fireFrame('pointerup', pointer());
+}
+
+/** The point the app's depth of field focuses on, resolved as `app.ts` does. */
+function resolvedFocus(harness: Harness): Vector3 | null {
+  const point = focusTarget(harness.frameInspection.focusPoint, harness.hiveInspection.focusPoint);
+  return point?.clone() ?? null;
+}
+
+/** The frame centre in world space, where the depth of field should focus. */
+function frameCentre(frame: Object3D): Vector3 {
+  const halfFrame = millimetresToMetres(dimensions.superBox.frameHeight) / 2;
+  const centre = frame.getWorldPosition(new Vector3());
+  centre.y += halfFrame;
+  return centre;
 }
 
 beforeEach(resetAnimationTime);
@@ -347,5 +370,60 @@ describe('closing while a frame is held (R13.a)', () => {
     expect(harness.innerCover.position.distanceTo(resting)).toBeLessThan(1e-9);
 
     harness.frameInspection.dispose();
+  });
+});
+
+describe('depth of field focuses on the held frame (SPEC §12.1, R14.a, end to end)', () => {
+  it('follows the first frame in hand, then the last removed component', () => {
+    const harness = createHarness();
+
+    // A closed hive has no depth-of-field focus.
+    expect(resolvedFocus(harness)).toBeNull();
+
+    // Roof then inner cover come off; the focus follows the last one removed.
+    expect(harness.hiveInspection.removeNext()).toBe(true);
+    advanceAnimationTime(MOVE_SECONDS);
+    const roofFocus = resolvedFocus(harness);
+    expect(roofFocus).not.toBeNull();
+
+    expect(harness.hiveInspection.removeNext()).toBe(true);
+    advanceAnimationTime(MOVE_SECONDS);
+    const componentFocus = resolvedFocus(harness);
+    expect(componentFocus).not.toBeNull();
+    expect(componentFocus?.equals(roofFocus as Vector3)).toBe(false);
+
+    // Lifting a super frame hands the focus to the comb, in its close-up.
+    tap(harness, harness.superFrame);
+    advanceAnimationTime(LIFT_SECONDS);
+    expect(harness.frameInspection.isHeld).toBe(true);
+    const heldFocus = resolvedFocus(harness);
+    expect(heldFocus).not.toBeNull();
+    expect(heldFocus?.equals(componentFocus as Vector3)).toBe(false);
+    expect(heldFocus?.distanceTo(frameCentre(harness.superFrame))).toBeLessThan(1e-6);
+
+    // Hanging it on the rack returns the focus to the last removed component.
+    const requestsBeforeHang = harness.renderRequests;
+    harness.overlay.press('Appendi al cavalletto');
+    advanceAnimationTime(HANG_SECONDS);
+    expect(harness.frameInspection.isHeld).toBe(false);
+    expect(harness.superFrame.parent).toBe(harness.rack);
+    expect(resolvedFocus(harness)?.equals(componentFocus as Vector3)).toBe(true);
+    // The focus change draws a frame once, on demand, and then the scene rest.
+    expect(harness.renderRequests).toBeGreaterThan(requestsBeforeHang);
+
+    // Taking it back from the rack focuses the comb again.
+    tap(harness, harness.superFrame);
+    advanceAnimationTime(LIFT_SECONDS);
+    expect(harness.frameInspection.isHeld).toBe(true);
+    expect(resolvedFocus(harness)?.distanceTo(frameCentre(harness.superFrame))).toBeLessThan(1e-6);
+
+    // Putting it back in its box returns the focus to the component once more.
+    const requestsBeforePutBack = harness.renderRequests;
+    harness.overlay.press('Rimetti il telaino');
+    advanceAnimationTime(UPRIGHT_SECONDS + RETURN_SECONDS);
+    expect(harness.frameInspection.isHeld).toBe(false);
+    expect(harness.superFrame.parent).toBe(harness.superGroup);
+    expect(resolvedFocus(harness)?.equals(componentFocus as Vector3)).toBe(true);
+    expect(harness.renderRequests).toBeGreaterThan(requestsBeforePutBack);
   });
 });

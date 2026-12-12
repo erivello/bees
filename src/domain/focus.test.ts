@@ -1,5 +1,22 @@
 import { describe, expect, it } from 'vitest';
-import { focusDistanceAlongView } from './focus';
+import { focusDistanceAlongView, focusTarget } from './focus';
+
+describe('depth-of-field focus target (SPEC §12.1, R14.a)', () => {
+  const component = { x: 1, y: 2, z: 3 };
+  const frame = { x: 4, y: 5, z: 6 };
+
+  it('focuses on the frame in hand over the last removed component', () => {
+    expect(focusTarget(frame, component)).toBe(frame);
+  });
+
+  it('falls back to the last removed component when no frame is held', () => {
+    expect(focusTarget(null, component)).toBe(component);
+  });
+
+  it('turns the effect off when neither is present', () => {
+    expect(focusTarget(null, null)).toBeNull();
+  });
+});
 
 describe('depth-of-field focus distance', () => {
   it('measures the distance along the view direction, not the straight line', () => {
