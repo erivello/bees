@@ -10,6 +10,7 @@ import {
   createHiveOpeningState,
   focusComponent,
   isRemoved,
+  isReturnBlockedByFrames,
   nextToRemove,
   nextToReturn,
   removableComponentCentre,
@@ -22,6 +23,8 @@ import type { LoadedHive } from './hive';
 
 const MOVE_DURATION_SECONDS = 0.6;
 const TAP_TOLERANCE_PIXELS = 8;
+/** No box has frames out, so frames never block a component's return. */
+const NO_FRAMES_OUT: ReadonlySet<FrameKind> = new Set();
 
 export interface HiveInspection {
   /** Whether a component is currently being lifted or returned. */
@@ -57,6 +60,14 @@ export interface HiveInspectionOptions {
    * rack in front of it. Defaults to the hive root.
    */
   pickRoots?: readonly Object3D[];
+  /**
+   * The boxes with at least one frame out of place, in hand or on the rack. A
+   * component of such a box cannot be put back until its frames are in place
+   * (PRD #50, R13). Defaults to no frames out.
+   */
+  framesOut?(): ReadonlySet<FrameKind>;
+  /** Called when a component cannot go back because a frame of its box is out. */
+  onReturnBlocked?(component: RemovableComponent): void;
 }
 
 /**
@@ -177,8 +188,16 @@ export function createHiveInspection(
     motion = timeline;
   }
 
+  function framesOut(): ReadonlySet<FrameKind> {
+    return options.framesOut?.() ?? NO_FRAMES_OUT;
+  }
+
+  function isBlockedByFrames(component: RemovableComponent): boolean {
+    return isReturnBlockedByFrames(component, framesOut());
+  }
+
   function handleTap(event: PointerEvent): void {
-    if (motion || options.canInteract?.() === false) {
+    if (motion) {
       return;
     }
 
@@ -191,6 +210,15 @@ export function createHiveInspection(
       if (!canReturn(state, component)) {
         return;
       }
+      // Explain a frames-out block even while a held frame pauses the rest of
+      // the hive interaction (R13.a): the tap still reaches this check.
+      if (isBlockedByFrames(component)) {
+        options.onReturnBlocked?.(component);
+        return;
+      }
+      if (options.canInteract?.() === false) {
+        return;
+      }
       state = returnComponent(state, component);
       // Keep focusing on the returning piece until it is back in place, then
       // hand the focus to the next most recently lifted component.
@@ -201,6 +229,9 @@ export function createHiveInspection(
       return;
     }
 
+    if (options.canInteract?.() === false) {
+      return;
+    }
     if (!canRemove(state, component)) {
       return;
     }
@@ -224,6 +255,12 @@ export function createHiveInspection(
   function returnNext(): boolean {
     const component = nextToReturn(state);
     if (motion !== null || component === null) {
+      return false;
+    }
+    // `component` is the last one removed, so the order alone would let it back;
+    // only a frame of its box still being out blocks it.
+    if (isBlockedByFrames(component)) {
+      options.onReturnBlocked?.(component);
       return false;
     }
 

@@ -47,6 +47,26 @@ body {
   font-size: 0.9rem;
 }
 
+#ui .notice {
+  position: fixed;
+  top: 3.25rem;
+  left: 50%;
+  transform: translateX(-50%);
+  max-width: min(28rem, calc(100vw - 2rem));
+  margin: 0;
+  padding: 0.4rem 0.9rem;
+  border-radius: 999px;
+  background: rgb(15 22 10 / 78%);
+  color: #eef4e8;
+  font-size: 0.85rem;
+  text-align: center;
+  text-shadow: none;
+}
+
+#ui .notice[hidden] {
+  display: none;
+}
+
 #ui .frame-controls {
   position: fixed;
   bottom: 1.25rem;

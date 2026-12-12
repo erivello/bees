@@ -9,6 +9,11 @@ export interface OverlayAction {
 export interface Overlay {
   setStatus(text: string): void;
   /**
+   * Shows a short message above the scene that fades away on its own, e.g. why
+   * an action is blocked.
+   */
+  showMessage(text: string): void;
+  /**
    * Shows the discreet label and the action buttons of the frame held in the
    * close-up view, e.g. to turn it over or put it back.
    */
@@ -17,6 +22,9 @@ export interface Overlay {
   hideFrameControls(): void;
 }
 
+/** How long a `showMessage` notice stays on screen. */
+const MESSAGE_TIMEOUT_MS = 3500;
+
 /** Minimal Italian overlay above the 3D scene. All text comes from the translation file. */
 export function createOverlay(root: HTMLElement): Overlay {
   const title = document.createElement('h1');
@@ -24,6 +32,11 @@ export function createOverlay(root: HTMLElement): Overlay {
 
   const status = document.createElement('p');
   status.textContent = t('scene.loading');
+
+  const message = document.createElement('p');
+  message.className = 'notice';
+  message.setAttribute('role', 'alert');
+  message.hidden = true;
 
   const controls = document.createElement('div');
   controls.className = 'frame-controls';
@@ -37,11 +50,25 @@ export function createOverlay(root: HTMLElement): Overlay {
   buttons.className = 'frame-controls__buttons';
 
   controls.append(label, buttons);
-  root.append(title, status, controls);
+  root.append(title, status, message, controls);
+
+  let messageTimer: ReturnType<typeof setTimeout> | null = null;
 
   return {
     setStatus(text: string): void {
       status.textContent = text;
+    },
+
+    showMessage(text: string): void {
+      message.textContent = text;
+      message.hidden = false;
+      if (messageTimer !== null) {
+        clearTimeout(messageTimer);
+      }
+      messageTimer = setTimeout(() => {
+        message.hidden = true;
+        messageTimer = null;
+      }, MESSAGE_TIMEOUT_MS);
     },
 
     showFrameControls(text: string, actions: readonly OverlayAction[]): void {

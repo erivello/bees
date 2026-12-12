@@ -167,6 +167,7 @@ function createHarness(options: HarnessOptions = {}): Harness {
   let label: string | null = null;
   const overlay: Overlay = {
     setStatus: () => {},
+    showMessage: () => {},
     showFrameControls(text, nextActions): void {
       label = text;
       actions = new Map(nextActions.map((action) => [action.text, action.onAction]));
@@ -255,6 +256,7 @@ const LIFT_SECONDS = 0.8;
 const UPRIGHT_SECONDS = 0.3;
 const RETURN_SECONDS = 0.7;
 const TURN_SECONDS = 0.6;
+const HANG_SECONDS = UPRIGHT_SECONDS + RETURN_SECONDS;
 
 beforeEach(resetAnimationTime);
 
@@ -642,8 +644,6 @@ describe('lifting a super frame', () => {
 });
 
 describe('the frame rack', () => {
-  const HANG_SECONDS = UPRIGHT_SECONDS + RETURN_SECONDS;
-
   /** Aims the close-up camera at one object so a tap ray hits it in the centre. */
   function aimAt(harness: Harness, object: Object3D): void {
     harness.root.updateWorldMatrix(true, true);
@@ -911,5 +911,105 @@ describe('extraction order between boxes', () => {
 
     expect(harness.inspection.isHeld).toBe(false);
     expect(harness.inspection.isAnimating).toBe(false);
+  });
+});
+
+describe('boxes with frames out (R13)', () => {
+  it('reports no box out when every frame is in its box', () => {
+    const harness = createHarness();
+
+    expect(harness.inspection.framesOut.size).toBe(0);
+    harness.inspection.dispose();
+  });
+
+  it('reports the box of a frame in hand until it is back', () => {
+    const harness = createHarness({ kind: 'super' });
+
+    liftFrame(harness);
+    advanceAnimationTime(LIFT_SECONDS);
+    expect(harness.inspection.framesOut.has('super')).toBe(true);
+    expect(harness.inspection.framesOut.has('brood')).toBe(false);
+
+    harness.overlay.press('Rimetti il telaino');
+    advanceAnimationTime(HANG_SECONDS);
+    expect(harness.inspection.framesOut.size).toBe(0);
+    harness.inspection.dispose();
+  });
+
+  it('reports the box of a frame hanging on the rack', () => {
+    const harness = createHarness();
+
+    liftFrame(harness);
+    advanceAnimationTime(LIFT_SECONDS);
+    harness.overlay.press('Appendi al cavalletto');
+    advanceAnimationTime(HANG_SECONDS);
+
+    expect(harness.inspection.framesOut.has('brood')).toBe(true);
+    expect(harness.inspection.framesOut.has('super')).toBe(false);
+    harness.inspection.dispose();
+  });
+
+  it('still reports a box out until every one of its frames is back', () => {
+    const harness = createHarness({
+      extraFrames: [{ kind: 'brood', frameNumber: 7, x: -0.15 }],
+    });
+
+    const aimAt = (object: Object3D): void => {
+      harness.root.updateWorldMatrix(true, true);
+      harness.rack.updateWorldMatrix(true, true);
+      object.updateWorldMatrix(true, false);
+      const world = object.getWorldPosition(new Vector3());
+      harness.camera.position.copy(world).add(new Vector3(0, 0.05, 1));
+      harness.camera.lookAt(world);
+      harness.camera.updateMatrixWorld(true);
+    };
+    const aimAtFrame = (frame: Group): void => {
+      const topBar = frame.getObjectByName(
+        frame.userData.frameKind === 'super' ? SUPER_FRAME_NODES.topBar : BROOD_FRAME_NODES.topBar,
+      );
+      if (!topBar) {
+        throw new Error('The frame has no top bar.');
+      }
+      aimAt(topBar);
+    };
+    const hang = (): void => {
+      harness.overlay.press('Appendi al cavalletto');
+      advanceAnimationTime(HANG_SECONDS);
+    };
+
+    // The first frame is out and hangs on the rack.
+    liftFrame(harness);
+    advanceAnimationTime(LIFT_SECONDS);
+    hang();
+    expect(harness.frame.parent).toBe(harness.rack);
+
+    // The second frame is out and held in the hand.
+    const second = harness.extraFrames[0];
+    if (!second) {
+      throw new Error('The harness has no second frame.');
+    }
+    aimAtFrame(second);
+    liftFrame(harness);
+    advanceAnimationTime(LIFT_SECONDS);
+    expect(second.parent?.name).toBe('HeldBroodFrame');
+
+    // Both frames are out.
+    expect(harness.inspection.framesOut.has('brood')).toBe(true);
+
+    // Returning the held frame leaves the box out: the racked one is still out.
+    harness.overlay.press('Rimetti il telaino');
+    advanceAnimationTime(HANG_SECONDS);
+    expect(second.parent).toBe(harness.root);
+    expect(harness.inspection.framesOut.has('brood')).toBe(true);
+
+    // Taking the racked frame back and returning it clears the box.
+    aimAtFrame(harness.frame);
+    liftFrame(harness);
+    advanceAnimationTime(LIFT_SECONDS);
+    expect(harness.frame.parent?.name).toBe('HeldBroodFrame');
+    harness.overlay.press('Rimetti il telaino');
+    advanceAnimationTime(HANG_SECONDS);
+    expect(harness.frame.parent).toBe(harness.root);
+    expect(harness.inspection.framesOut.size).toBe(0);
   });
 });

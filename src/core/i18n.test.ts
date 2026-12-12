@@ -19,6 +19,7 @@ describe('i18n', () => {
     expect(t('frame.boxBrood')).toBe('Nido');
     expect(t('frame.boxSuper')).toBe('Melario');
     expect(t('frame.held')).not.toBe('');
+    expect(t('hive.framesOut')).not.toBe('');
   });
 
   it('fails loudly when a translation key is missing', () => {

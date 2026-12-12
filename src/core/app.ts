@@ -15,6 +15,7 @@ import { loadSkySettings, saveSkySettings } from './environment-store';
 import { createRenderScheduler } from './render-scheduler';
 import { backendLabel, createRenderer, waitForGpu, type RendererBackend } from './renderer';
 import { applyMetalEnvironment, createDaylightEnvironment } from '../features/environment/daylight';
+import type { FrameKind } from '../domain/comb';
 import { shadowCastersBoundsMetres } from '../domain/shadow';
 import { createQualityEffects } from '../features/environment/quality-effects';
 import { hiveCentreMetres, hiveExternalSizeMetres } from '../domain/hive';
@@ -201,6 +202,8 @@ export async function createApp(
     inspection = createHiveInspection(hive, camera, renderer.domElement, {
       canInteract: () => !frameBusy(),
       pickRoots,
+      framesOut: () => frameInspection?.framesOut ?? new Set<FrameKind>(),
+      onReturnBlocked: () => overlay.showMessage(t('hive.framesOut')),
     });
     slidingTray = createSlidingTray(hive.root, camera, renderer.domElement, {
       canInteract: () => !frameBusy(),

@@ -1,15 +1,18 @@
 import { describe, expect, it } from 'vitest';
+import type { FrameKind } from './comb';
 import { dimensions, millimetresToMetres } from './dimensions';
 import { hiveExternalSize, hiveLayout } from './hive';
 import {
   canExtractFrames,
   canRemove,
   canReturn,
+  componentFrameBox,
   createHiveOpeningState,
   focusComponent,
   isHiveClosed,
   isHiveFullyOpen,
   isRemoved,
+  isReturnBlockedByFrames,
   nextToRemove,
   nextToReturn,
   REMOVAL_ORDER,
@@ -125,6 +128,41 @@ describe('hive opening order', () => {
 
     state = returnComponent(state, 'roof');
     expect(focusComponent(state)).toBeNull();
+  });
+});
+
+describe('closing a box while its frames are out (R13)', () => {
+  it('names the box whose frames block each component', () => {
+    expect(componentFrameBox('queenExcluder')).toBe('brood');
+    expect(componentFrameBox('super')).toBe('brood');
+    expect(componentFrameBox('innerCover')).toBe('super');
+    expect(componentFrameBox('roof')).toBeNull();
+  });
+
+  it('blocks a component while a frame of its own box is out', () => {
+    const broodOut = new Set<FrameKind>(['brood']);
+
+    expect(isReturnBlockedByFrames('queenExcluder', broodOut)).toBe(true);
+    expect(isReturnBlockedByFrames('super', broodOut)).toBe(true);
+    expect(isReturnBlockedByFrames('innerCover', broodOut)).toBe(false);
+    expect(isReturnBlockedByFrames('roof', broodOut)).toBe(false);
+  });
+
+  it('blocks the inner cover while a super frame is out', () => {
+    const superOut = new Set<FrameKind>(['super']);
+
+    expect(isReturnBlockedByFrames('queenExcluder', superOut)).toBe(false);
+    expect(isReturnBlockedByFrames('super', superOut)).toBe(false);
+    expect(isReturnBlockedByFrames('innerCover', superOut)).toBe(true);
+    expect(isReturnBlockedByFrames('roof', superOut)).toBe(false);
+  });
+
+  it('lets every component back once all frames are in place', () => {
+    const noFramesOut = new Set<FrameKind>();
+
+    for (const component of REMOVAL_ORDER) {
+      expect(isReturnBlockedByFrames(component, noFramesOut)).toBe(false);
+    }
   });
 });
 

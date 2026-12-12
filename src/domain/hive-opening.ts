@@ -89,6 +89,40 @@ export function canReturn(state: HiveOpeningState, component: RemovableComponent
   return nextToReturn(state) === component;
 }
 
+/**
+ * The box whose frames must be back in place before a component can go on it
+ * (PRD #50, R13). A component goes back on the box below it: the queen excluder
+ * and the super go on the brood box, the inner cover on the super box. The roof
+ * rests on the inner cover, not on a box of frames, so frames never block it.
+ *
+ * The super is not paired with its own frames: it can go back on the hive empty
+ * and then take its frames from the rack, whereas a super stopped by its own
+ * frames could never accept them while it lies on the ground.
+ */
+const COMPONENT_FRAME_BOX: Readonly<Partial<Record<RemovableComponent, FrameKind>>> = {
+  queenExcluder: 'brood',
+  super: 'brood',
+  innerCover: 'super',
+};
+
+/** The box whose frames block a component's return, or null when none do. */
+export function componentFrameBox(component: RemovableComponent): FrameKind | null {
+  return COMPONENT_FRAME_BOX[component] ?? null;
+}
+
+/**
+ * Whether a component is blocked because a frame of its box is out, in hand or
+ * on the rack. A component cannot be put back on a box while any frame of that
+ * box is out (PRD #50, R13.a); once the frames are back it goes on as before.
+ */
+export function isReturnBlockedByFrames(
+  component: RemovableComponent,
+  framesOut: ReadonlySet<FrameKind>,
+): boolean {
+  const box = componentFrameBox(component);
+  return box !== null && framesOut.has(box);
+}
+
 /** Take a component off. Throws when something above it is still in place. */
 export function removeComponent(
   state: HiveOpeningState,
