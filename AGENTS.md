@@ -53,7 +53,7 @@ Al push su `main` il workflow di deploy (`.github/workflows/deploy.yml`) riesegu
 
 ## Misura delle prestazioni
 
-La scena si disegna solo su richiesta (SPEC 12.1, ADR 0010): a riposo non produce frame. Per controllarlo e per misurare i 30/60 FPS:
+La scena si disegna solo su richiesta (SPEC 12.1, ADR 0011): a riposo, senza api vive in vista, non produce frame; con api in vista si disegna di continuo. Per controllarlo e per misurare i 30/60 FPS:
 
 - **Benchmark scriptato**: apri `http://localhost:5173/bees/?bench=1`. Esegue sempre la stessa sequenza (orbita per 4 s, apre l'arnia in ordine di ispezione, estrae un telaino, lo gira, lo appende al cavalletto, lo rimette e richiude l'arnia) e alla fine mostra FPS medi, 1% low, frame peggiore, backend attivo (WebGPU o WebGL 2), livello di qualità, draw call massime e se ogni fase rispetta i budget di 30 e 60 FPS; i passi sui telaini sono fasi a sé nella tabella. Si combina con `?renderer=webgl` e con `?quality=high|medium|low|minimum` per fissare il livello. Il benchmark usa il rendering continuo solo mentre gira: quando finisce la scena torna a disegnarsi su richiesta.
 - **Overlay di debug**: apri `http://localhost:5173/bees/?debug=1`. Mostra FPS, tempo per frame e numero di frame disegnati. A scena ferma il contatore non cresce; durante orbita, zoom, lo smorzamento finale e le animazioni cresce in continuazione. Funziona anche insieme a `?renderer=webgl`.
