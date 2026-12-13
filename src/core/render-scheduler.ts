@@ -13,8 +13,8 @@ export interface FrameState {
   readonly animating: boolean;
   /**
    * Live bees are in the camera's view, so the scene is never at rest (ADR
-   * 0011). A held frame with its swarm, or a racked frame in view, keeps drawing
-   * every frame; with the hive closed and no bees in view it stays idle.
+   * 0011). A held frame with its swarm keeps drawing every frame; with the hive
+   * closed and no bees in view it stays idle.
    */
   readonly liveBees: boolean;
 }

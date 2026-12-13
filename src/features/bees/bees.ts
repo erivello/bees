@@ -160,7 +160,7 @@ function createFaceSwarm(
 /**
  * The workers of one frame as two groups of instanced bees, one per comb face.
  * The caller hangs them on the matching comb face, so the held frame's hidden
- * face hides its bees with it and a frame on the rack shows both.
+ * face hides its bees with it.
  */
 export function createBeeSwarm(
   bees: FrameBees,
