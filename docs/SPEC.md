@@ -257,7 +257,7 @@ Ronzio spaziale che cresce con il nervosismo, suoni dell'ambiente (vento, uccell
 - Rendering e interazione in `src/features/<feature>`, servizi comuni in `src/core/`.
 - Celle, opercoli, larve e api disegnati con **istanziazione** (InstancedMesh o shader) per reggere migliaia di elementi.
 - Shader, materiali personalizzati e post-processing in **TSL** (ADR 0007); niente `ShaderMaterial` né GLSL scritto a mano.
-- Il rendering avviene **su richiesta**: se nulla si muove, la scena non si ridisegna (ADR 0010).
+- Il rendering avviene **su richiesta**: se nulla si muove, la scena non si ridisegna. Dalla fase 3, mentre sono visibili api vive (telaino in mano, cassa aperta, melario a terra, telaini sul cavalletto) la scena si disegna di continuo, perché le api non smettono di muoversi (decisione dell'utente, 2026-12-13, ADR 0011).
 - Budget di prestazioni: vedi 12.1.
 
 ---
@@ -302,7 +302,7 @@ Ordine pensato per vedere presto l'arnia e un telaino ispezionabile. Le fasi 1�
 ## 12. Prestazioni e punti aperti
 
 ### 12.1 Budget di prestazioni e livelli di qualità
-Decisioni dell'utente, 2026-12-03 (ADR 0010):
+Decisioni dell'utente, 2026-12-03 (ADR 0010, sostituita dalla ADR 0011 che le conferma):
 - **Almeno 30 FPS** sul telefono di riferimento, **Xiaomi Redmi Note 12 Pro 5G**, e **60 FPS su desktop**. I 30 FPS valgono anche sulla ricaduta WebGL 2, per i dispositivi senza WebGPU.
 - Quattro **livelli di qualità**, scelti in automatico in base al dispositivo e forzabili dal pannello impostazioni:
 

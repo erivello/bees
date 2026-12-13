@@ -1,9 +1,9 @@
 # 0010. Adaptive quality tiers against a fixed performance budget
 
-- Status: Accepted
+- Status: Superseded
 - Date: 2026-12-03
 - Supersedes: —
-- Superseded by: —
+- Superseded by: 0011
 
 ## Context
 The simulator must run on mid-range Android phones and on desktop computers. Until now "mobile performance" was a requirement without numbers (SPEC §12). The user set the budget: at least 30 FPS on the reference phone, a Xiaomi Redmi Note 12 Pro 5G, and 60 FPS on desktop. The 30 FPS also apply on devices without WebGPU, which run the WebGL 2 fallback (ADR 0007). When quality and speed conflict, the user chose quality that adapts to the device, chosen automatically and overridable in the settings.
