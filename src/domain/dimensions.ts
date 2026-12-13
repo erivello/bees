@@ -197,6 +197,37 @@ export interface HardwareDimensions {
   cornerClipProud: number;
 }
 
+export interface WorkerBeeDimensions {
+  /** Length of the abdomen along the body. */
+  abdomenLength: number;
+  /** Widest across-the-body size of the abdomen. */
+  abdomenWidth: number;
+  /** Dorsal-to-ventral height of the abdomen. */
+  abdomenHeight: number;
+  /** Length of the thorax along the body. */
+  thoraxLength: number;
+  /** Widest across-the-body size of the thorax. */
+  thoraxWidth: number;
+  /** Dorsal-to-ventral height of the thorax. */
+  thoraxHeight: number;
+  /** Length of the head along the body. */
+  headLength: number;
+  /** Widest across-the-body size of the head. */
+  headWidth: number;
+  /** Dorsal-to-ventral height of the head. */
+  headHeight: number;
+  /** How far the body stands above the comb on its legs. */
+  standHeight: number;
+  /** Length of a folded wing along the abdomen. */
+  wingLength: number;
+  /** Width of a folded wing across the abdomen. */
+  wingWidth: number;
+  /** Radius of the leg tubes. */
+  legRadius: number;
+  /** Length of each antenna. */
+  antennaLength: number;
+}
+
 export interface CombDimensions {
   /** Across-the-flats size of one worker cell, the honeycomb pitch. */
   cellSize: number;
@@ -279,6 +310,7 @@ export interface HiveDimensions {
   innerCover: InnerCoverDimensions;
   roof: RoofDimensions;
   hardware: HardwareDimensions;
+  workerBee: WorkerBeeDimensions;
   comb: CombDimensions;
   frameRack: FrameRackDimensions;
   inspection: InspectionDimensions;
@@ -500,6 +532,25 @@ function readInspection(source: Record<string, unknown>): InspectionDimensions {
   };
 }
 
+function readWorkerBee(source: Record<string, unknown>): WorkerBeeDimensions {
+  return {
+    abdomenLength: readPositiveNumber(source, 'abdomenLength'),
+    abdomenWidth: readPositiveNumber(source, 'abdomenWidth'),
+    abdomenHeight: readPositiveNumber(source, 'abdomenHeight'),
+    thoraxLength: readPositiveNumber(source, 'thoraxLength'),
+    thoraxWidth: readPositiveNumber(source, 'thoraxWidth'),
+    thoraxHeight: readPositiveNumber(source, 'thoraxHeight'),
+    headLength: readPositiveNumber(source, 'headLength'),
+    headWidth: readPositiveNumber(source, 'headWidth'),
+    headHeight: readPositiveNumber(source, 'headHeight'),
+    standHeight: readPositiveNumber(source, 'standHeight'),
+    wingLength: readPositiveNumber(source, 'wingLength'),
+    wingWidth: readPositiveNumber(source, 'wingWidth'),
+    legRadius: readPositiveNumber(source, 'legRadius'),
+    antennaLength: readPositiveNumber(source, 'antennaLength'),
+  };
+}
+
 function readComb(source: Record<string, unknown>): CombDimensions {
   return {
     cellSize: readPositiveNumber(source, 'cellSize'),
@@ -514,6 +565,21 @@ function readComb(source: Record<string, unknown>): CombDimensions {
     queenCupDepth: readPositiveNumber(source, 'queenCupDepth'),
     foundationExtent: readFraction(source, 'foundationExtent'),
   };
+}
+
+/** Overall body length of a worker bee along the comb, in millimetres. */
+export function workerBeeLength(bee: WorkerBeeDimensions): number {
+  return bee.abdomenLength + bee.thoraxLength + bee.headLength;
+}
+
+/** Widest across-the-body size of a worker bee, in millimetres. */
+export function workerBeeWidth(bee: WorkerBeeDimensions): number {
+  return Math.max(bee.abdomenWidth, bee.thoraxWidth, bee.headWidth);
+}
+
+/** Overall height of a worker bee from its feet to its back, in millimetres. */
+export function workerBeeHeight(bee: WorkerBeeDimensions): number {
+  return bee.standHeight + Math.max(bee.abdomenHeight, bee.thoraxHeight, bee.headHeight);
 }
 
 export function parseDimensions(source: unknown): HiveDimensions {
@@ -541,6 +607,7 @@ export function parseDimensions(source: unknown): HiveDimensions {
     innerCover: readInnerCover(readSubObject(record, 'innerCover')),
     roof: readRoof(readSubObject(record, 'roof')),
     hardware: readHardware(readSubObject(record, 'hardware')),
+    workerBee: readWorkerBee(readSubObject(record, 'workerBee')),
     comb: readComb(readSubObject(record, 'comb')),
     frameRack: readFrameRack(readSubObject(record, 'frameRack')),
     inspection: readInspection(readSubObject(record, 'inspection')),

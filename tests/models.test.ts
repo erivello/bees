@@ -10,6 +10,9 @@ import {
   millimetresToMetres,
   queenExcluderWireCentres,
   rebateShelfInBox,
+  workerBeeHeight,
+  workerBeeLength,
+  workerBeeWidth,
   type Size3,
 } from '../src/domain/dimensions';
 import { frameRackExternalSize } from '../src/domain/frame-rack';
@@ -38,6 +41,8 @@ import {
   SUPER_FRAME_NODES,
   TRAY_MODEL_FILE,
   TRAY_NODES,
+  WORKER_BEE_MODEL_FILE,
+  WORKER_BEE_NODES,
 } from '../src/domain/model-contract';
 
 const GLB_MAGIC = 0x46546c67;
@@ -298,6 +303,7 @@ function modelSpecs(): ModelSpec[] {
     innerCover,
     roof,
     entranceCanopy,
+    workerBee,
   } = dimensions;
   const broodBoxModel = broodBoxExternalSizeMetres(broodBox);
   const rack = frameRackExternalSize();
@@ -417,6 +423,18 @@ function modelSpecs(): ModelSpec[] {
         length: mm(rack.length),
         width: mm(rack.width),
         height: mm(rack.height),
+      },
+    },
+    {
+      fileName: WORKER_BEE_MODEL_FILE,
+      nodes: Object.values(WORKER_BEE_NODES),
+      size: {
+        // The bee faces +Z, so its body length runs along the model's width
+        // axis; it is as wide as its abdomen and as tall as its legs plus the
+        // tallest body segment (SPEC §5, §9).
+        length: mm(workerBeeWidth(workerBee)),
+        width: mm(workerBeeLength(workerBee)),
+        height: mm(workerBeeHeight(workerBee)),
       },
     },
   ];
@@ -607,6 +625,21 @@ describe('materials', () => {
     for (const node of [FRAME_RACK_NODES.rails, FRAME_RACK_NODES.legs, FRAME_RACK_NODES.braces]) {
       expect(nodeMaterialNames(rack, node)).toContain('HiveWood');
     }
+  });
+
+  it('bands the worker bee body and folds pale wings over the abdomen', () => {
+    const bee = readGlb(WORKER_BEE_MODEL_FILE).json;
+
+    expect(nodeMaterialNames(bee, WORKER_BEE_NODES.abdomen)).toEqual(
+      expect.arrayContaining(['BeeAbdomen', 'BeeStripe']),
+    );
+    expect(nodeMaterialNames(bee, WORKER_BEE_NODES.head)).toEqual(
+      expect.arrayContaining(['BeeChitin', 'BeeEye']),
+    );
+    expect(nodeMaterialNames(bee, WORKER_BEE_NODES.thorax)).toContain('BeeChitin');
+    expect(nodeMaterialNames(bee, WORKER_BEE_NODES.legs)).toContain('BeeChitin');
+    expect(nodeMaterialNames(bee, WORKER_BEE_NODES.antennae)).toContain('BeeChitin');
+    expect(nodeMaterialNames(bee, WORKER_BEE_NODES.wings)).toContain('BeeWing');
   });
 });
 

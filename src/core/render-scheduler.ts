@@ -11,6 +11,12 @@ export interface FrameState {
   readonly damping: boolean;
   /** A GSAP animation is running. */
   readonly animating: boolean;
+  /**
+   * Live bees are in the camera's view, so the scene is never at rest (ADR
+   * 0011). A held frame with its swarm, or a racked frame in view, keeps drawing
+   * every frame; with the hive closed and no bees in view it stays idle.
+   */
+  readonly liveBees: boolean;
 }
 
 export interface RenderScheduler {
@@ -42,8 +48,8 @@ export function createRenderScheduler(): RenderScheduler {
       settling = Math.max(settling, settleFrames);
     },
 
-    shouldRender({ input, damping, animating }: FrameState): boolean {
-      const render = invalidated || input || damping || animating || settling > 0;
+    shouldRender({ input, damping, animating, liveBees }: FrameState): boolean {
+      const render = invalidated || input || damping || animating || liveBees || settling > 0;
       invalidated = false;
       if (settling > 0) {
         settling -= 1;

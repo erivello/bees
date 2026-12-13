@@ -1,10 +1,13 @@
 import { gsap } from 'gsap';
 import {
   BoxGeometry,
+  Frustum,
   Group,
   InstancedMesh,
+  Matrix4,
   Mesh,
   Quaternion,
+  Sphere,
   Vector2,
   Vector3,
   type Intersection,
@@ -21,6 +24,7 @@ import {
   type CellContent,
   type FrameKind,
 } from '../../domain/comb';
+import { frameBees } from '../../domain/bees';
 import { cellInfoKeys } from '../../domain/cell-info';
 import { frameRackSlotPosition, nextFreeFrameRackSlot } from '../../domain/frame-rack';
 import {
@@ -31,6 +35,7 @@ import {
 } from '../../domain/model-contract';
 import { qualitySettings, type QualityTier } from '../../domain/quality';
 import { setFrameShadowCasting } from '../hive/frame-shadows';
+import { createBeeSwarm, type WorkerBeeModel } from '../bees/bees';
 import { createComb, createSuperComb, type CombMesh } from '../comb/comb';
 import type { LoadedHive } from '../hive/hive';
 import type { Overlay } from '../ui/overlay';
@@ -127,7 +132,9 @@ function removeRackCombPicker(comb: CombMesh): void {
     picker.geometry.dispose();
   }
   comb.group.traverse((object) => {
-    if (object instanceof Mesh) {
+    // Only the comb's cell instances had their raycast replaced; the bees keep
+    // their own no-op raycast, so tapping the comb still identifies cells.
+    if (object instanceof Mesh && object.userData.cellContent !== undefined) {
       Reflect.deleteProperty(object, 'raycast');
     }
   });
@@ -167,6 +174,8 @@ export interface FrameInspectionOptions {
   requestRender(): void;
   /** The active quality tier, which sets the comb's content detail (R6). */
   getQualityTier: () => QualityTier;
+  /** The worker bee model the held frame's swarm instances (ADR 0005). */
+  readonly workerBee: WorkerBeeModel;
 }
 
 export interface FrameInspection {
@@ -198,6 +207,12 @@ export interface FrameInspection {
    * frame before the draw; does nothing when no frame is held.
    */
   updateView(): void;
+  /**
+   * Whether live bees are in the camera's view: the held frame always is, and
+   * frames on the rack count while their comb is inside the frustum. Drives
+   * continuous rendering (ADR 0011, R6.b).
+   */
+  beesInView(): boolean;
   /** Turns the held frame over, as the "Gira" button does. */
   turnFrame(): boolean;
   /** Hangs the held frame on the rack. */
@@ -281,6 +296,19 @@ export function createFrameInspection(options: FrameInspectionOptions): FrameIns
   const rackQuaternion = new Quaternion().setFromAxisAngle(WORLD_UP, RACK_ROTATION_Y);
   const cameraForward = new Vector3();
   const cameraRight = new Vector3();
+  const beesFrustum = new Frustum();
+  const beesProjectionView = new Matrix4();
+  const beesCentre = new Vector3();
+  const beesSphere = new Sphere();
+  // A comb's bounding sphere, used to tell whether a frame on the rack still
+  // has its live bees in view (ADR 0011, R6.b).
+  const rackCombRadius =
+    millimetresToMetres(
+      Math.hypot(
+        Math.max(dimensions.broodBox.frameWidth, dimensions.superBox.frameWidth),
+        Math.max(dimensions.broodBox.frameHeight, dimensions.superBox.frameHeight),
+      ),
+    ) / 2;
 
   // Every frame's own box slot, captured before anything moves, so a frame can
   // always go back to where it came from (R12.a).
@@ -491,6 +519,12 @@ export function createFrameInspection(options: FrameInspectionOptions): FrameIns
       comb.group.position.y = millimetresToMetres(
         (frameDims.bottomBarThickness + box.frameHeight - frameDims.topBarThickness) / 2,
       );
+      // The workers stand on both faces of the comb. Hanging them on the face
+      // groups means they hide, turn and show with the face they stand on
+      // (ADR 0005, ADR 0011).
+      const swarm = createBeeSwarm(frameBees(kind, number), options.workerBee, kind);
+      comb.attachToFace('front', swarm.front);
+      comb.attachToFace('back', swarm.back);
       frame.add(comb.group);
     }
 
@@ -1096,6 +1130,28 @@ export function createFrameInspection(options: FrameInspectionOptions): FrameIns
       if (held !== null) {
         held.comb.updateFacing(camera.position);
       }
+    },
+
+    beesInView(): boolean {
+      // The held frame fills the close-up view, so its bees are always live.
+      if (held !== null) {
+        return true;
+      }
+      if (rackCombs.size === 0) {
+        return false;
+      }
+
+      camera.updateMatrixWorld();
+      beesProjectionView.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+      beesFrustum.setFromProjectionMatrix(beesProjectionView);
+      for (const comb of rackCombs.values()) {
+        comb.group.getWorldPosition(beesCentre);
+        beesSphere.set(beesCentre, rackCombRadius);
+        if (beesFrustum.intersectsSphere(beesSphere)) {
+          return true;
+        }
+      }
+      return false;
     },
 
     turnFrame,

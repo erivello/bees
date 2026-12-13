@@ -113,6 +113,15 @@ Frame rack — ``public/models/frame-rack.glb``:
   - ``FrameRack_Legs``    four legs raising the rails off the ground
   - ``FrameRack_Braces``  cross braces joining the legs at each end
 
+Worker bee — ``public/models/worker-bee.glb``:
+  - ``WorkerBee``           root node, feet on the comb at the origin
+  - ``WorkerBee_Abdomen``   banded abdomen
+  - ``WorkerBee_Thorax``    thorax
+  - ``WorkerBee_Head``      head with its two compound eyes
+  - ``WorkerBee_Wings``     folded fore and hind wings
+  - ``WorkerBee_Legs``      six legs
+  - ``WorkerBee_Antennae``  two antennae
+
 Keep these names stable: the app loads the model by file and looks up the root
 node by name.
 """
@@ -174,6 +183,7 @@ SUPER_FRAME_FILE = "super-frame.glb"
 INNER_COVER_FILE = "inner-cover.glb"
 ROOF_FILE = "roof.glb"
 FRAME_RACK_FILE = "frame-rack.glb"
+WORKER_BEE_FILE = "worker-bee.glb"
 
 
 def repo_root():
@@ -1787,6 +1797,405 @@ def build_frame_rack(rack, frame, brood_box, super_box, materials):
     return root, parts
 
 
+def worker_bee_materials():
+    """Flat PBR colours for the worker bee (SPEC §5, §9).
+
+    The bee is a few millimetres wide, so its colour variation comes from the
+    geometry and these material slots rather than from a baked KTX2 texture
+    set. The app keeps these values when it layers the hive texture sets on.
+    """
+    return {
+        "chitin": make_material("BeeChitin", (0.09, 0.055, 0.03), 0.55),
+        "abdomen": make_material("BeeAbdomen", (0.36, 0.19, 0.035), 0.6),
+        "stripe": make_material("BeeStripe", (0.02, 0.012, 0.008), 0.5),
+        "wing": make_material("BeeWing", (0.28, 0.26, 0.2), 0.45),
+        "eye": make_material("BeeEye", (0.02, 0.015, 0.01), 0.2),
+    }
+
+
+# The bee model is built in final glTF coordinates (X across the body, Y up,
+# Z towards the head) and converted to Blender's Z-up space on the way out.
+def final_point_to_blender(point):
+    x, y, z = point
+    return (x, -z, y)
+
+
+def ellipsoid_piece(centre, radii, rings, segments):
+    """Vertices and faces of a smooth ellipsoid, in final glTF coordinates.
+
+    The polar axis runs along Y (dorsal to ventral), so the extremes of Z and X
+    lie exactly on the requested radii: this keeps the model bounds equal to
+    the shared worker-bee measurements.
+    """
+    cx, cy, cz = centre
+    rx, ry, rz = radii
+    vertices = [(cx, cy + ry, cz)]
+    ring_indices = []
+
+    for ring in range(1, rings):
+        theta = math.pi * ring / rings
+        sin_theta = math.sin(theta)
+        cos_theta = math.cos(theta)
+        ring_index = []
+        for segment in range(segments):
+            phi = 2 * math.pi * segment / segments
+            ring_index.append(len(vertices))
+            vertices.append(
+                (
+                    cx + rx * sin_theta * math.cos(phi),
+                    cy + ry * cos_theta,
+                    cz + rz * sin_theta * math.sin(phi),
+                )
+            )
+        ring_indices.append(ring_index)
+
+    bottom = len(vertices)
+    vertices.append((cx, cy - ry, cz))
+
+    faces = []
+    first = ring_indices[0]
+    for segment in range(segments):
+        next_segment = (segment + 1) % segments
+        faces.append((0, first[segment], first[next_segment]))
+
+    for ring in range(len(ring_indices) - 1):
+        current = ring_indices[ring]
+        following = ring_indices[ring + 1]
+        for segment in range(segments):
+            next_segment = (segment + 1) % segments
+            faces.append(
+                (
+                    current[segment],
+                    following[segment],
+                    following[next_segment],
+                    current[next_segment],
+                )
+            )
+
+    last = ring_indices[-1]
+    for segment in range(segments):
+        next_segment = (segment + 1) % segments
+        faces.append((bottom, last[next_segment], last[segment]))
+
+    return vertices, faces
+
+
+def ellipsoid_band_piece(centre, radii, start, end, segments, steps=3, outward=1.06):
+    """A thin band following an ellipsoid surface, from 0 to 1 along the body.
+
+    The band follows the cross-section at several points, so the bulge of the
+    abdomen never hides parts of it and it reads as a clean ring instead of a
+    dashed material patch.
+    """
+    cx, cy, cz = centre
+    rx, ry, rz = radii
+    vertices = []
+    for step in range(steps + 1):
+        t = start + (end - start) * step / steps
+        u = -1.0 + 2.0 * t
+        scale = math.sqrt(max(0.0, 1.0 - u * u)) * outward
+        z = cz + u * rz
+        for segment in range(segments):
+            phi = 2 * math.pi * segment / segments
+            vertices.append(
+                (
+                    cx + rx * scale * math.cos(phi),
+                    cy + ry * scale * math.sin(phi),
+                    z,
+                )
+            )
+
+    faces = []
+    for step in range(steps):
+        base = step * segments
+        following = base + segments
+        for segment in range(segments):
+            next_segment = (segment + 1) % segments
+            faces.append(
+                (base + segment, base + next_segment, following + next_segment, following + segment)
+            )
+    return vertices, faces
+
+
+def cylinder_piece(start, end, start_radius, end_radius, segments):
+    """Vertices and faces of a low-poly cylinder, in final glTF coordinates."""
+    start = tuple(start)
+    end = tuple(end)
+    axis = tuple(end[index] - start[index] for index in range(3))
+    length = math.sqrt(sum(component * component for component in axis))
+    if length == 0:
+        raise ValueError("A bee leg segment cannot have zero length.")
+    axis = tuple(component / length for component in axis)
+
+    helper = (0.0, 1.0, 0.0)
+    if abs(sum(axis[index] * helper[index] for index in range(3))) > 0.9:
+        helper = (1.0, 0.0, 0.0)
+    u = (
+        axis[1] * helper[2] - axis[2] * helper[1],
+        axis[2] * helper[0] - axis[0] * helper[2],
+        axis[0] * helper[1] - axis[1] * helper[0],
+    )
+    u_length = math.sqrt(sum(component * component for component in u))
+    u = tuple(component / u_length for component in u)
+    v = (
+        axis[1] * u[2] - axis[2] * u[1],
+        axis[2] * u[0] - axis[0] * u[2],
+        axis[0] * u[1] - axis[1] * u[0],
+    )
+
+    vertices = []
+    for radius, centre in ((start_radius, start), (end_radius, end)):
+        for segment in range(segments):
+            phi = 2 * math.pi * segment / segments
+            vertices.append(
+                (
+                    centre[0] + radius * (u[0] * math.cos(phi) + v[0] * math.sin(phi)),
+                    centre[1] + radius * (u[1] * math.cos(phi) + v[1] * math.sin(phi)),
+                    centre[2] + radius * (u[2] * math.cos(phi) + v[2] * math.sin(phi)),
+                )
+            )
+
+    faces = []
+    for segment in range(segments):
+        next_segment = (segment + 1) % segments
+        bottom = segment
+        bottom_next = next_segment
+        top = segments + segment
+        top_next = segments + next_segment
+        faces.append((bottom, bottom_next, top_next, top))
+    faces.append(tuple(range(segments)))
+    faces.append(tuple(segments + segment for segment in range(segments)))
+    return vertices, faces
+
+
+def add_worker_part(name, pieces, materials, root):
+    """One mesh of bee pieces with their material slots, parented to the root."""
+    vertices = []
+    faces = []
+    material_indices = []
+
+    for piece in pieces:
+        base = len(vertices)
+        final_vertices = piece["vertices"]
+        vertices.extend(final_point_to_blender(point) for point in final_vertices)
+        for face in piece["faces"]:
+            faces.append(tuple(base + index for index in face))
+            material = piece["material"]
+            if callable(material):
+                centre_z = sum(final_vertices[index][2] for index in face) / len(face)
+                material_indices.append(material(centre_z))
+            else:
+                material_indices.append(material)
+
+    mesh = bpy.data.meshes.new(name)
+    mesh.from_pydata(vertices, [], faces)
+    mesh.update()
+
+    obj = bpy.data.objects.new(name, mesh)
+    for material in materials:
+        obj.data.materials.append(material)
+    for polygon, material_index in zip(mesh.polygons, material_indices):
+        polygon.material_index = material_index
+        polygon.use_smooth = True
+    bpy.context.collection.objects.link(obj)
+    recalc_face_normals(obj)
+    obj.parent = root
+    return obj
+
+
+def build_worker_bee(bee, materials):
+    """Build a realistic worker bee at real size, feet on the comb (SPEC §5).
+
+    The body is an abdomen, thorax and head of smooth ellipsoids, the abdomen
+    banded with darker stripes, folded wings on the back, two compound eyes,
+    six bent legs and two antennae. The model is symmetric, sits with its feet
+    on Y = 0 and faces +Z, so the app can stand it on either comb face.
+    """
+    _ = materials  # the bee has its own material palette
+    bee_materials = worker_bee_materials()
+    chitin = bee_materials["chitin"]
+    abdomen_material = bee_materials["abdomen"]
+    stripe = bee_materials["stripe"]
+    wing_material = bee_materials["wing"]
+    eye_material = bee_materials["eye"]
+
+    abdomen_length = bee["abdomenLength"] * MM_TO_M
+    abdomen_width = bee["abdomenWidth"] * MM_TO_M
+    abdomen_height = bee["abdomenHeight"] * MM_TO_M
+    thorax_length = bee["thoraxLength"] * MM_TO_M
+    thorax_width = bee["thoraxWidth"] * MM_TO_M
+    thorax_height = bee["thoraxHeight"] * MM_TO_M
+    head_length = bee["headLength"] * MM_TO_M
+    head_width = bee["headWidth"] * MM_TO_M
+    head_height = bee["headHeight"] * MM_TO_M
+    stand_height = bee["standHeight"] * MM_TO_M
+    wing_length = bee["wingLength"] * MM_TO_M
+    wing_width = bee["wingWidth"] * MM_TO_M
+    leg_radius = bee["legRadius"] * MM_TO_M
+    antenna_length = bee["antennaLength"] * MM_TO_M
+
+    body_length = abdomen_length + thorax_length + head_length
+    half_length = body_length / 2
+    body_centre_y = stand_height + max(abdomen_height, thorax_height, head_height) / 2
+    # The three body segments overlap along Z so the body reads as one piece;
+    # the abdomen tail and the head front still sit exactly on the measured
+    # extremes, which keeps the model bounds equal to dimensions.json.
+    joint_overlap = thorax_length * 0.18
+    abdomen_centre_z = -half_length + abdomen_length / 2 + joint_overlap
+    abdomen_radius_z = abdomen_length / 2 + joint_overlap
+    head_centre_z = half_length - head_length / 2 - joint_overlap
+    head_radius_z = head_length / 2 + joint_overlap
+    thorax_centre_z = (abdomen_centre_z + head_centre_z) / 2
+    thorax_radius_z = thorax_length / 2 + joint_overlap
+
+    abdomen_vertices, abdomen_faces = ellipsoid_piece(
+        (0.0, body_centre_y, abdomen_centre_z),
+        (abdomen_width / 2, abdomen_height / 2, abdomen_radius_z),
+        rings=8,
+        segments=10,
+    )
+    abdomen_centre = (0.0, body_centre_y, abdomen_centre_z)
+    abdomen_radii = (abdomen_width / 2, abdomen_height / 2, abdomen_radius_z)
+    abdomen_pieces = [
+        {"vertices": abdomen_vertices, "faces": abdomen_faces, "material": 0}
+    ]
+    for band_start in (0.28, 0.5, 0.72):
+        band_vertices, band_faces = ellipsoid_band_piece(
+            abdomen_centre,
+            abdomen_radii,
+            band_start,
+            band_start + 0.045,
+            segments=10,
+        )
+        abdomen_pieces.append(
+            {"vertices": band_vertices, "faces": band_faces, "material": 1}
+        )
+
+    root = make_root("WorkerBee")
+    abdomen = add_worker_part(
+        "WorkerBee_Abdomen",
+        abdomen_pieces,
+        [abdomen_material, stripe],
+        root,
+    )
+
+    thorax_vertices, thorax_faces = ellipsoid_piece(
+        (0.0, body_centre_y, thorax_centre_z),
+        (thorax_width / 2, thorax_height / 2, thorax_radius_z),
+        rings=4,
+        segments=8,
+    )
+    thorax = add_worker_part(
+        "WorkerBee_Thorax",
+        [{"vertices": thorax_vertices, "faces": thorax_faces, "material": 0}],
+        [chitin],
+        root,
+    )
+
+    head_vertices, head_faces = ellipsoid_piece(
+        (0.0, body_centre_y, head_centre_z),
+        (head_width / 2, head_height / 2, head_radius_z),
+        rings=4,
+        segments=8,
+    )
+    eye_radius = (head_width * 0.16, head_height * 0.18, head_length * 0.18)
+    head_pieces = [{"vertices": head_vertices, "faces": head_faces, "material": 0}]
+    for side in (-1.0, 1.0):
+        eye_vertices, eye_faces = ellipsoid_piece(
+            (
+                side * head_width * 0.28,
+                body_centre_y + head_height * 0.1,
+                head_centre_z + head_length * 0.15,
+            ),
+            eye_radius,
+            rings=3,
+            segments=6,
+        )
+        head_pieces.append({"vertices": eye_vertices, "faces": eye_faces, "material": 1})
+    head = add_worker_part("WorkerBee_Head", head_pieces, [chitin, eye_material], root)
+
+    wing_pieces = []
+    wing_thickness = wing_width * 0.05
+    wing_centre_z = abdomen_centre_z
+    wing_centre_y = body_centre_y + abdomen_height / 2 + wing_thickness / 2
+    for side in (-1.0, 1.0):
+        for offset in (0.55, 1.2):
+            wing_vertices, wing_faces = ellipsoid_piece(
+                (side * offset * wing_width, wing_centre_y, wing_centre_z),
+                (wing_width / 2, wing_thickness / 2, wing_length / 2),
+                rings=2,
+                segments=6,
+            )
+            wing_pieces.append(
+                {"vertices": wing_vertices, "faces": wing_faces, "material": 0}
+            )
+    wings = add_worker_part("WorkerBee_Wings", wing_pieces, [wing_material], root)
+
+    leg_pieces = []
+    half_width = abdomen_width / 2
+    foot_x = half_width - 2 * leg_radius
+    knee_y = stand_height * 0.5
+    leg_attach_y = body_centre_y - thorax_height * 0.32
+    for side in (-1.0, 1.0):
+        for index in (-1, 0, 1):
+            z = thorax_centre_z + index * thorax_length * 0.3
+            start = (side * thorax_width * 0.18, leg_attach_y, z)
+            knee = (side * foot_x, knee_y, z + index * leg_radius * 2.0)
+            foot = (side * foot_x, 0.0, z + index * leg_radius * 2.0)
+            upper_vertices, upper_faces = cylinder_piece(
+                start, knee, leg_radius, leg_radius * 0.9, segments=5
+            )
+            lower_vertices, lower_faces = cylinder_piece(
+                knee, foot, leg_radius * 0.9, leg_radius * 0.7, segments=5
+            )
+            leg_pieces.append(
+                {"vertices": upper_vertices, "faces": upper_faces, "material": 0}
+            )
+            leg_pieces.append(
+                {"vertices": lower_vertices, "faces": lower_faces, "material": 0}
+            )
+    legs = add_worker_part("WorkerBee_Legs", leg_pieces, [chitin], root)
+
+    antenna_pieces = []
+    antenna_radius = leg_radius * 0.4
+    head_front = half_length
+    start_z = head_front - antenna_length * 0.6
+    mid_z = head_front - antenna_length * 0.18
+    tip_z = mid_z - antenna_length * 0.08
+    for side in (-1.0, 1.0):
+        start = (
+            side * head_width * 0.2,
+            body_centre_y + head_height * 0.35,
+            start_z,
+        )
+        middle = (
+            side * head_width * 0.4,
+            body_centre_y + head_height * 0.05,
+            mid_z,
+        )
+        tip = (
+            side * head_width * 0.5,
+            body_centre_y - head_height * 0.35,
+            tip_z,
+        )
+        first_vertices, first_faces = cylinder_piece(
+            start, middle, antenna_radius, antenna_radius * 0.9, segments=4
+        )
+        second_vertices, second_faces = cylinder_piece(
+            middle, tip, antenna_radius * 0.9, antenna_radius * 0.6, segments=4
+        )
+        antenna_pieces.append(
+            {"vertices": first_vertices, "faces": first_faces, "material": 0}
+        )
+        antenna_pieces.append(
+            {"vertices": second_vertices, "faces": second_faces, "material": 0}
+        )
+    antennae = add_worker_part("WorkerBee_Antennae", antenna_pieces, [chitin], root)
+
+    parts = [abdomen, thorax, head, wings, legs, antennae]
+    return root, parts
+
+
 def build_bottom_board(board, reducer, landing, hardware, materials):
     wood = materials["wood"]
     edge = materials["edge"]
@@ -2451,6 +2860,7 @@ def main():
             box,
             super_box,
         )
+        generate_model(WORKER_BEE_FILE, build_worker_bee, dimensions["workerBee"])
     finally:
         shutil.rmtree(texture_directory, ignore_errors=True)
 

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createRenderScheduler } from './render-scheduler';
 
-const idle = { input: false, damping: false, animating: false };
+const idle = { input: false, damping: false, animating: false, liveBees: false };
 
 describe('render scheduler', () => {
   it('draws the first frame and then stays idle at rest (R3.a)', () => {
@@ -45,6 +45,16 @@ describe('render scheduler', () => {
 
     scheduler.invalidate();
     expect(scheduler.shouldRender(idle)).toBe(true);
+    expect(scheduler.shouldRender(idle)).toBe(false);
+  });
+
+  it('keeps drawing while live bees are in view (ADR 0011)', () => {
+    const scheduler = createRenderScheduler();
+    scheduler.shouldRender(idle);
+
+    expect(scheduler.shouldRender({ ...idle, liveBees: true })).toBe(true);
+    expect(scheduler.shouldRender({ ...idle, liveBees: true })).toBe(true);
+    // With no bees in view and nothing moving, the scene comes to rest.
     expect(scheduler.shouldRender(idle)).toBe(false);
   });
 

@@ -1,4 +1,5 @@
 import { dimensions, type HiveDimensions } from './dimensions';
+import { mulberry32 } from './random';
 
 /**
  * What a single open cell shows, or how its opening is closed. Brood frames
@@ -140,16 +141,6 @@ const SUPER_NECTAR_CENTRE_Y = -0.02;
 const SUPER_NECTAR_JITTER = 0.08;
 
 /** A deterministic pseudo-random generator, so a seed always gives one comb. */
-function mulberry32(seed: number): () => number {
-  let state = seed >>> 0;
-  return () => {
-    state = (state + 0x6d2b79f5) >>> 0;
-    let value = state;
-    value = Math.imul(value ^ (value >>> 15), value | 1);
-    value ^= value + Math.imul(value ^ (value >>> 7), value | 61);
-    return ((value ^ (value >>> 14)) >>> 0) / 4294967296;
-  };
-}
 
 /**
  * Vertical pitch between honeycomb rows for a cell of the given size, in the

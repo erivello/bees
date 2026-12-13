@@ -21,6 +21,7 @@ import {
   SUPER_FRAME_NAME_PREFIX,
   SUPER_FRAME_NODES,
 } from '../../domain/model-contract';
+import type { WorkerBeeModel } from '../bees/bees';
 import { createFrameInspection, type FrameInspection } from '../frame/frame-inspection';
 import type { Overlay } from '../ui/overlay';
 import type { LoadedHive } from './hive';
@@ -166,6 +167,9 @@ function createHarness(): Harness {
 
   let hiveInspection: HiveInspection | null = null;
   let renderRequests = 0;
+  const workerBee: WorkerBeeModel = {
+    parts: [{ geometry: new BoxGeometry(0.002, 0.003, 0.01), material: new MeshBasicMaterial() }],
+  };
   const frameInspection = createFrameInspection({
     hive,
     rack,
@@ -181,6 +185,7 @@ function createHarness(): Harness {
       !(hiveInspection?.isAnimating ?? false),
     canPutBack: (kind) => hiveInspection?.canExtractFrames(kind) ?? false,
     getQualityTier: () => 'high',
+    workerBee,
     requestRender: () => {
       renderRequests += 1;
     },

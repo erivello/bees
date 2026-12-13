@@ -137,6 +137,22 @@
     "cornerClipThickness": 3,
     "cornerClipProud": 0.2
   },
+  "workerBee": {
+    "abdomenLength": 7.2,
+    "abdomenWidth": 5.0,
+    "abdomenHeight": 4.2,
+    "thoraxLength": 3.6,
+    "thoraxWidth": 4.4,
+    "thoraxHeight": 4.6,
+    "headLength": 2.6,
+    "headWidth": 3.8,
+    "headHeight": 3.2,
+    "standHeight": 1.4,
+    "wingLength": 6.6,
+    "wingWidth": 1.0,
+    "legRadius": 0.22,
+    "antennaLength": 2.0
+  },
   "comb": {
     "cellSize": 5.4,
     "droneCellSize": 6.4,

@@ -25,6 +25,9 @@ import {
   roofFrameHeight,
   roofFrameOffset,
   superFrameCentres,
+  workerBeeHeight,
+  workerBeeLength,
+  workerBeeWidth,
 } from './dimensions';
 
 describe('dimensions.json', () => {
@@ -317,6 +320,20 @@ describe('dimensions.json', () => {
     const liftedCentre = frameCentreInBox + inspection.frameLiftHeight;
 
     expect(liftedCentre - halfDiagonal).toBeGreaterThanOrEqual(broodBox.wallHeight);
+  });
+
+  it('loads the worker bee measurements from the shared file', () => {
+    const bee = dimensions.workerBee;
+
+    // A worker is about 13 mm long, 5 mm wide and 6 mm tall, the size of a
+    // real Apis mellifera worker, so the model sits at the right scale on the
+    // comb (SPEC §5).
+    expect(workerBeeLength(bee)).toBeCloseTo(13.4);
+    expect(workerBeeWidth(bee)).toBeCloseTo(5.0);
+    expect(workerBeeHeight(bee)).toBeCloseTo(6.0);
+    expect(bee.legRadius).toBeGreaterThan(0);
+    expect(bee.wingLength).toBeLessThan(bee.abdomenLength);
+    expect(bee.antennaLength).toBeGreaterThan(0);
   });
 
   it('loads the comb cell measurements from the shared file', () => {

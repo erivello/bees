@@ -81,6 +81,12 @@ paretine della tettoia sono `HivePaint`. La rete antivarroa resta un metallo
 scuro senza texture. Le venature del legno corrono lungo il lato più lungo di
 ogni faccia.
 
+L'**operaia** (`worker-bee.glb`) non ha un set KTX2: è larga pochi millimetri,
+quindi usa colori PBR piatti (`BeeChitin`, `BeeAbdomen`, `BeeStripe`, `BeeEye`,
+`BeeWing`) e le bande dell'addome sono geometria con il materiale scuro, non una
+texture. I GLB dell'arnia tengono i colori piatti di ripiego; quelli dell'ape
+sono quindi il materiale definitivo finché una fetta non ne chiederà uno cotto.
+
 ### Encoder KTX2
 
 La codifica richiede **Basis Universal**, non installato di default:
@@ -254,6 +260,36 @@ R11). Sta a destra dell'arnia guardando la porticina e ha un posto per tutti i
 | `FrameRack_Rails`  | due guide orizzontali su cui poggiano le alette dei portafavi |
 | `FrameRack_Legs`   | quattro gambe che sollevano le guide da terra                 |
 | `FrameRack_Braces` | traversine di collegamento tra le gambe, una per estremità    |
+
+### `public/models/worker-bee.glb`
+
+L'operaia a misura reale (circa 13 × 5 × 6 mm), con il ventre a Y = 0 e la testa
+verso +Z: il codice la appoggia su entrambe le facce del favo ruotandola attorno
+al dorso. Le misure stanno in `shared/dimensions.json` sotto `workerBee`.
+
+| Nodo                 | Descrizione                                    |
+| -------------------- | ---------------------------------------------- |
+| `WorkerBee`          | radice dell'operaia, zampe sull'origine        |
+| `WorkerBee_Abdomen`  | addome con le bande scure                      |
+| `WorkerBee_Thorax`   | torace                                         |
+| `WorkerBee_Head`     | testa con i due occhi composti                 |
+| `WorkerBee_Wings`    | ali anteriori e posteriori ripiegate sul dorso |
+| `WorkerBee_Legs`     | sei zampe                                      |
+| `WorkerBee_Antennae` | due antenne                                    |
+
+### Anteprime dell'operaia
+
+Le quattro immagini per l'approvazione del modello nella PR (fianco, dorso,
+ventre e ape sul favo a misura) si generano con uno script separato, dopo i
+modelli:
+
+```sh
+blender -b --python-exit-code 1 -P blender/render_worker_preview.py
+```
+
+Lo script importa il GLB committato, quindi mostra esattamente il modello
+spedito, e scrive i PNG in `docs/screenshots/80/`. Non fa parte di
+`npm run models`: le anteprime si rifanno solo quando cambia il modello.
 
 Il test `tests/models.test.ts` verifica che ogni GLB committato contenga i nodi
 documentati, che le misure siano in metri e che l'asse Y sia quello verticale,

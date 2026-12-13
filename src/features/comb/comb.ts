@@ -7,6 +7,7 @@ import {
   InstancedMesh,
   Matrix4,
   Vector3,
+  type Object3D,
 } from 'three';
 import { MeshStandardNodeMaterial } from 'three/webgpu';
 import { skipScreenSpaceAO } from '../environment/screen-space-ao';
@@ -151,6 +152,11 @@ export interface CombMesh {
   updateFacing(cameraPosition: Vector3): void;
   /** Shows both faces again, for a frame at rest on the rack (R11). */
   showAllFaces(): void;
+  /**
+   * Hangs an object on one comb face, so it moves, hides and shows with that
+   * face: the worker bees of the face live here.
+   */
+  attachToFace(face: FrameFace, object: Object3D): void;
   dispose(): void;
 }
 
@@ -1023,6 +1029,10 @@ function createCombMesh(front: Comb, back: Comb, detail: CombContentDetail): Com
     showAllFaces(): void {
       frontFace.visible = true;
       backFace.visible = true;
+    },
+
+    attachToFace(face: FrameFace, object: Object3D): void {
+      (face === 'front' ? frontFace : backFace).add(object);
     },
 
     dispose(): void {

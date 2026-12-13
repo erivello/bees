@@ -15,6 +15,7 @@ export const SUPER_FRAME_MODEL_FILE = 'super-frame.glb';
 export const INNER_COVER_MODEL_FILE = 'inner-cover.glb';
 export const ROOF_MODEL_FILE = 'roof.glb';
 export const FRAME_RACK_MODEL_FILE = 'frame-rack.glb';
+export const WORKER_BEE_MODEL_FILE = 'worker-bee.glb';
 
 export const BROOD_BOX_NODES = {
   root: 'BroodBox',
@@ -127,4 +128,14 @@ export const FRAME_RACK_NODES = {
   rails: 'FrameRack_Rails',
   legs: 'FrameRack_Legs',
   braces: 'FrameRack_Braces',
+} as const;
+
+export const WORKER_BEE_NODES = {
+  root: 'WorkerBee',
+  abdomen: 'WorkerBee_Abdomen',
+  thorax: 'WorkerBee_Thorax',
+  head: 'WorkerBee_Head',
+  wings: 'WorkerBee_Wings',
+  legs: 'WorkerBee_Legs',
+  antennae: 'WorkerBee_Antennae',
 } as const;
