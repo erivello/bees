@@ -70,7 +70,7 @@ interface NavigatorWithDeviceMemory extends Navigator {
  */
 const WARM_UP_FRAMES = 3;
 
-/** Where the throwaway warm-up comb is parked, far below the visible scene. */
+/** Where the warm-up comb is parked, far below the visible scene. */
 const COMB_WARM_UP_OFFSCREEN_Y = -50;
 
 /** Resolves on the browser's next animation frame. */
@@ -179,7 +179,7 @@ export async function createApp(
   let frameInspection: FrameInspection | null = null;
   let hiveRoot: Group | null = null;
   let rackRoot: Group | null = null;
-  // A throwaway comb drawn during the warm-up so the first lift does not stall
+  // A comb drawn during the warm-up, then kept hidden, so the first lift does not stall
   // on compiling the cell materials (SPEC §12.1, R16).
   let combWarmUp: CombMesh | null = null;
 
@@ -244,9 +244,10 @@ export async function createApp(
   }
 
   // The comb does not exist until a frame is lifted, so without this its
-  // materials would compile on that first lift and stall it. Draw a throwaway
+  // materials would compile on that first lift and stall it. Draw a warm-up
   // comb far below the camera during the warm-up, out of the visible scene but
-  // still submitted so its pipelines compile before the user interacts.
+  // still submitted so its pipelines compile before the user interacts; it then
+  // stays in the scene, hidden, to keep them cached.
   if (loaded) {
     combWarmUp = createComb(4, qualityTier);
     combWarmUp.group.position.y = COMB_WARM_UP_OFFSCREEN_Y;
