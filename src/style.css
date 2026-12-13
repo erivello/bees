@@ -145,6 +145,27 @@ body {
   font-size: 0.85rem;
 }
 
+/*
+ * On a phone the frame controls sit above the folded settings panel and their
+ * buttons wrap onto a second row instead of breaking their own text (SPEC §9).
+ * 640px is NARROW_SCREEN_MAX_WIDTH in src/domain/settings-panel.ts.
+ */
+@media (max-width: 640px) {
+  #ui .frame-controls {
+    bottom: 4rem;
+    width: calc(100vw - 1.5rem);
+  }
+
+  #ui .frame-controls__buttons {
+    flex-wrap: wrap;
+    justify-content: center;
+  }
+
+  #ui .action-button {
+    white-space: nowrap;
+  }
+}
+
 #ui .settings-panel {
   position: fixed;
   bottom: 0.75rem;
@@ -162,11 +183,54 @@ body {
   box-shadow: 0 2px 8px rgb(15 22 10 / 18%);
 }
 
+#ui .settings-panel--closed {
+  min-width: 0;
+}
+
 #ui .settings-panel h2 {
   margin: 0;
   font-size: 0.8rem;
   letter-spacing: 0.04em;
   text-transform: uppercase;
+}
+
+#ui .settings-panel__toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  text-transform: inherit;
+  cursor: pointer;
+}
+
+#ui .settings-panel__toggle::after {
+  content: '';
+  width: 0.4rem;
+  height: 0.4rem;
+  border-right: 2px solid currentcolor;
+  border-bottom: 2px solid currentcolor;
+  transform: translateY(-0.1rem) rotate(45deg);
+}
+
+#ui .settings-panel__toggle[aria-expanded='false']::after {
+  transform: translateY(0.1rem) rotate(-135deg);
+}
+
+#ui .settings-panel__body {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+#ui .settings-panel__body[hidden] {
+  display: none;
 }
 
 #ui .settings-panel__label {
