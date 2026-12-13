@@ -1,13 +1,10 @@
 import { gsap } from 'gsap';
 import {
   BoxGeometry,
-  Frustum,
   Group,
   InstancedMesh,
-  Matrix4,
   Mesh,
   Quaternion,
-  Sphere,
   Vector2,
   Vector3,
   type Intersection,
@@ -16,7 +13,7 @@ import {
 } from 'three';
 import type { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { t } from '../../core/i18n';
-import { ScenePicker, isPartOf } from '../../core/pick';
+import { ScenePicker, isPartOf, skipRaycast } from '../../core/pick';
 import { dimensions, millimetresToMetres } from '../../domain/dimensions';
 import {
   isCellContent,
@@ -35,7 +32,7 @@ import {
 } from '../../domain/model-contract';
 import { qualitySettings, type QualityTier } from '../../domain/quality';
 import { setFrameShadowCasting } from '../hive/frame-shadows';
-import { createBeeSwarm, type WorkerBeeModel } from '../bees/bees';
+import { createBeeSwarm, disposeBeeSwarm, type BeeSwarm, type WorkerBeeModel } from '../bees/bees';
 import { createComb, createSuperComb, type CombMesh } from '../comb/comb';
 import type { LoadedHive } from '../hive/hive';
 import type { Overlay } from '../ui/overlay';
@@ -64,9 +61,6 @@ const RACK_ROTATION_Y = Math.PI / 2;
 
 /** Name of the invisible box that stands in for a hanging comb when picking. */
 const RACK_COMB_PICKER_NAME = 'RackCombPicker';
-
-/** A raycast that never hits, for comb cells while their frame hangs on the rack. */
-function skipRaycast(): void {}
 
 /**
  * Whether an object and all its ancestors are visible. The picker's raycaster
@@ -208,9 +202,8 @@ export interface FrameInspection {
    */
   updateView(): void;
   /**
-   * Whether live bees are in the camera's view: the held frame always is, and
-   * frames on the rack count while their comb is inside the frustum. Drives
-   * continuous rendering (ADR 0011, R6.b).
+   * Whether live bees are in view: only the held frame carries them in this
+   * slice. Drives continuous rendering (ADR 0011, R6.b).
    */
   beesInView(): boolean;
   /** Turns the held frame over, as the "Gira" button does. */
@@ -238,6 +231,7 @@ interface HeldFrame {
   readonly halfFrame: number;
   readonly pivot: Group;
   readonly comb: CombMesh;
+  readonly bees: BeeSwarm;
   readonly savedCameraPosition: Vector3;
   readonly savedTarget: Vector3;
   /** Vector from the frame to the close-up camera at the default zoom. */
@@ -296,19 +290,6 @@ export function createFrameInspection(options: FrameInspectionOptions): FrameIns
   const rackQuaternion = new Quaternion().setFromAxisAngle(WORLD_UP, RACK_ROTATION_Y);
   const cameraForward = new Vector3();
   const cameraRight = new Vector3();
-  const beesFrustum = new Frustum();
-  const beesProjectionView = new Matrix4();
-  const beesCentre = new Vector3();
-  const beesSphere = new Sphere();
-  // A comb's bounding sphere, used to tell whether a frame on the rack still
-  // has its live bees in view (ADR 0011, R6.b).
-  const rackCombRadius =
-    millimetresToMetres(
-      Math.hypot(
-        Math.max(dimensions.broodBox.frameWidth, dimensions.superBox.frameWidth),
-        Math.max(dimensions.broodBox.frameHeight, dimensions.superBox.frameHeight),
-      ),
-    ) / 2;
 
   // Every frame's own box slot, captured before anything moves, so a frame can
   // always go back to where it came from (R12.a).
@@ -519,14 +500,16 @@ export function createFrameInspection(options: FrameInspectionOptions): FrameIns
       comb.group.position.y = millimetresToMetres(
         (frameDims.bottomBarThickness + box.frameHeight - frameDims.topBarThickness) / 2,
       );
-      // The workers stand on both faces of the comb. Hanging them on the face
-      // groups means they hide, turn and show with the face they stand on
-      // (ADR 0005, ADR 0011).
-      const swarm = createBeeSwarm(frameBees(kind, number), options.workerBee, kind);
-      comb.attachToFace('front', swarm.front);
-      comb.attachToFace('back', swarm.back);
       frame.add(comb.group);
     }
+
+    // Workers stand on both faces only while the frame is in the hand: ADR 0005
+    // calls for simplified bees elsewhere, so a racked frame stays bare until
+    // that slice arrives. Hanging them on the face groups means they hide, turn
+    // and show with the face they stand on (ADR 0005, ADR 0011).
+    const bees = createBeeSwarm(frameBees(kind, number), options.workerBee, kind);
+    comb.attachToFace('front', bees.front);
+    comb.attachToFace('back', bees.back);
 
     const savedCameraPosition = camera.position.clone();
     const savedTarget = controls.target.clone();
@@ -553,6 +536,7 @@ export function createFrameInspection(options: FrameInspectionOptions): FrameIns
       halfFrame,
       pivot,
       comb,
+      bees,
       savedCameraPosition,
       savedTarget,
       cameraOffset,
@@ -724,6 +708,9 @@ export function createFrameInspection(options: FrameInspectionOptions): FrameIns
       // A frame at rest on the rack can be seen from either side, so show both
       // faces again; only a frame in hand draws one face at a time (R16).
       hanging.comb.showAllFaces();
+      // A racked frame shows its comb without the full worker models until the
+      // level-of-detail slice adds the simplified bees (ADR 0005, SPEC §5.2).
+      disposeBeeSwarm(hanging.bees);
       addRackCombPicker(hanging.comb, hanging.kind);
       rackCombs.set(hanging.frame, hanging.comb);
       hanging.frame.removeFromParent();
@@ -1133,25 +1120,9 @@ export function createFrameInspection(options: FrameInspectionOptions): FrameIns
     },
 
     beesInView(): boolean {
-      // The held frame fills the close-up view, so its bees are always live.
-      if (held !== null) {
-        return true;
-      }
-      if (rackCombs.size === 0) {
-        return false;
-      }
-
-      camera.updateMatrixWorld();
-      beesProjectionView.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
-      beesFrustum.setFromProjectionMatrix(beesProjectionView);
-      for (const comb of rackCombs.values()) {
-        comb.group.getWorldPosition(beesCentre);
-        beesSphere.set(beesCentre, rackCombRadius);
-        if (beesFrustum.intersectsSphere(beesSphere)) {
-          return true;
-        }
-      }
-      return false;
+      // Only the held frame carries full worker models in this slice; a racked
+      // frame has no live bees to keep the scene drawing (ADR 0005).
+      return held !== null;
     },
 
     turnFrame,

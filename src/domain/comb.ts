@@ -140,8 +140,6 @@ const SUPER_NECTAR_HEIGHT = 0.42;
 const SUPER_NECTAR_CENTRE_Y = -0.02;
 const SUPER_NECTAR_JITTER = 0.08;
 
-/** A deterministic pseudo-random generator, so a seed always gives one comb. */
-
 /**
  * Vertical pitch between honeycomb rows for a cell of the given size, in the
  * same unit as the size. Shared by the domain grid and the renderer so the two
@@ -228,6 +226,15 @@ export function broodBoxWaxAge(
   return WAX_AGE.oldBrood + (WAX_AGE.outerBrood - WAX_AGE.oldBrood) * distance;
 }
 
+/**
+ * The top of the new comb on a side frame being drawn, in the same normalised
+ * vertical range as the comb cells: below it lies smooth undrawn foundation.
+ * The colony state gives the extent (R2.b, R7), so the bees use it too.
+ */
+export function combFoundationTop(dimensionsInUse: HiveDimensions = dimensions): number {
+  return -1 + 2 * dimensionsInUse.comb.foundationExtent;
+}
+
 /** How many cells one comb face holds, from the frame and comb measures. */
 function combGridFor(
   box: { frameWidth: number; frameHeight: number },
@@ -286,7 +293,6 @@ export function broodComb(
 ): Comb {
   const role = springFrameRole(frameNumber, dimensionsInUse);
   const { columns, rows } = combGrid(dimensionsInUse);
-  const { foundationExtent } = dimensionsInUse.comb;
 
   const faceSeed = face === 'back' ? 0x85ebca6b : 0x27d4eb2f;
   const seed = (SPRING_COLONY_SEED ^ Math.imul(frameNumber, 0x9e3779b1) ^ faceSeed) >>> 0;
@@ -299,7 +305,7 @@ export function broodComb(
 
   // On a side frame the lower part is still smooth foundation and only the
   // upper part carries new comb (R2.b).
-  const foundationTop = -1 + 2 * foundationExtent;
+  const foundationTop = combFoundationTop(dimensionsInUse);
 
   const cells: CellContent[] = [];
   for (let row = 0; row < rows; row += 1) {

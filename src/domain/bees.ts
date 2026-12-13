@@ -1,5 +1,6 @@
 import {
   combCellSize,
+  combFoundationTop,
   combGrid,
   combRowSpacing,
   SPRING_COLONY_SEED,
@@ -59,6 +60,12 @@ const EDGE_MARGIN = 0.03;
 const SCALE_MIN = 0.9;
 const SCALE_VARIATION = 0.18;
 
+/**
+ * Salt that keeps the worker stream independent from the comb cell stream for
+ * the same frame and face, so bee jitter is not correlated with cell contents.
+ */
+const BEE_SEED_SALT = 0x1f83d9ab;
+
 /** The colony role of a frame, with the super as its own role. */
 function frameRole(
   kind: FrameKind,
@@ -88,7 +95,17 @@ export function beesPerFace(
   return WORKERS_PER_FACE[frameRole(kind, frameNumber, dimensionsInUse)];
 }
 
-/** Width divided by height of a comb face, in cells, from the shared measures. */
+/** The normalised bottom and top of the comb a frame's bees stand on. */
+function faceVerticalRange(
+  role: FrameRole | 'super',
+  dimensionsInUse: HiveDimensions,
+): { min: number; max: number } {
+  // On a side frame the lower part is still smooth undrawn foundation, so its
+  // workers stay on the new comb above the same limit the cells use (R2.b).
+  return { min: role === 'side' ? combFoundationTop(dimensionsInUse) : -1, max: 1 };
+}
+
+/** Width divided by height of the part of a comb face its bees fill. */
 function combFaceAspect(
   kind: FrameKind,
   role: FrameRole | 'super',
@@ -98,8 +115,8 @@ function combFaceAspect(
   const cellSize = combCellSize('worker', dimensionsInUse);
   const width = grid.columns * cellSize;
   const height = grid.rows * combRowSpacing(cellSize);
-  const verticalSpan = role === 'side' ? 1 : 2;
-  return (width / height) * (2 / verticalSpan);
+  const { min, max } = faceVerticalRange(role, dimensionsInUse);
+  return (width / height) * (2 / (max - min));
 }
 
 /**
@@ -158,15 +175,19 @@ export function frameBees(
   const role = frameRole(kind, frameNumber, dimensionsInUse);
   const count = WORKERS_PER_FACE[role];
   const aspect = combFaceAspect(kind, role, dimensionsInUse);
-  const verticalMin = role === 'side' ? 0 : -1;
-  const verticalMax = 1;
+  const vertical = faceVerticalRange(role, dimensionsInUse);
 
   const makeFace = (face: FrameFace): readonly BeePlacement[] => {
     const faceSeed = face === 'back' ? 0x85ebca6b : 0x27d4eb2f;
     const kindSeed = kind === 'super' ? 0x5f3759df : 0;
     const seed =
-      (SPRING_COLONY_SEED ^ Math.imul(frameNumber, 0x9e3779b1) ^ faceSeed ^ kindSeed) >>> 0;
-    return placeWorkers(count, aspect, verticalMin, verticalMax, mulberry32(seed));
+      (SPRING_COLONY_SEED ^
+        Math.imul(frameNumber, 0x9e3779b1) ^
+        faceSeed ^
+        kindSeed ^
+        BEE_SEED_SALT) >>>
+      0;
+    return placeWorkers(count, aspect, vertical.min, vertical.max, mulberry32(seed));
   };
 
   return { front: makeFace('front'), back: makeFace('back') };

@@ -978,31 +978,25 @@ describe('the frame rack', () => {
     expect(second.parent?.name).toBe('HeldBroodFrame');
   });
 
-  it('counts live bees on the rack only while the comb is in view (R6.b, ADR 0011)', () => {
+  it('keeps full worker models only in the hand, not on the rack (ADR 0005)', () => {
     const harness = createHarness();
     expect(harness.inspection.beesInView()).toBe(false);
 
     liftFrame(harness);
     advanceAnimationTime(LIFT_SECONDS);
+    expect(harness.inspection.beesInView()).toBe(true);
+    expect(harness.frame.getObjectByName('Bees_front')).toBeDefined();
+
     harness.overlay.press('Appendi al cavalletto');
     advanceAnimationTime(HANG_SECONDS);
     expect(harness.inspection.isHeld).toBe(false);
-
-    const comb = harness.frame.getObjectByName('Comb');
-    if (!comb) {
-      throw new Error('The hanging frame has no comb.');
-    }
-    const centre = comb.getWorldPosition(new Vector3());
-    harness.camera.position.copy(centre).add(new Vector3(0, 0, 1));
-    harness.camera.lookAt(centre);
-    harness.camera.updateMatrixWorld();
-    expect(harness.inspection.beesInView()).toBe(true);
-
-    // Looking away from the rack, its bees are no longer in view.
-    harness.camera.position.copy(centre).add(new Vector3(0, 0, 1));
-    harness.camera.lookAt(centre.clone().add(new Vector3(0, 0, 3)));
-    harness.camera.updateMatrixWorld();
     expect(harness.inspection.beesInView()).toBe(false);
+
+    // The racked comb stays on show, but without the full bee swarm until the
+    // level-of-detail slice adds the simplified bees (SPEC §5.2).
+    expect(harness.frame.getObjectByName('Comb')).toBeDefined();
+    expect(harness.frame.getObjectByName('Bees_front')).toBeUndefined();
+    expect(harness.frame.getObjectByName('Bees_back')).toBeUndefined();
 
     harness.inspection.dispose();
   });

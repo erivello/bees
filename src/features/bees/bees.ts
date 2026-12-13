@@ -9,6 +9,7 @@ import {
   type Material,
 } from 'three';
 import { loadModel } from '../../core/assets';
+import { skipRaycast } from '../../core/pick';
 import type { BeePlacement, FrameBees } from '../../domain/bees';
 import {
   combCellSize,
@@ -79,12 +80,6 @@ export interface BeeSwarm {
   readonly back: Group;
 }
 
-/**
- * Bees do not answer rays yet: identifying a bee arrives with a later slice,
- * so for now a tap must still reach the cell under the swarm (R15).
- */
-function skipBeeRaycast(): void {}
-
 /** Width, height and face offset of a comb face, in metres. */
 interface FaceLayout {
   readonly width: number;
@@ -148,7 +143,9 @@ function createFaceSwarm(
     mesh.name = `BeePart_${index}_${face}`;
     mesh.castShadow = false;
     mesh.receiveShadow = false;
-    mesh.raycast = skipBeeRaycast;
+    // Bees do not answer rays yet: identifying one arrives with a later slice,
+    // so a tap still reaches the cell under the swarm (R15).
+    mesh.raycast = skipRaycast;
     for (let bee = 0; bee < matrices.length; bee += 1) {
       mesh.setMatrixAt(bee, matrices[bee] as Matrix4);
     }
@@ -176,4 +173,19 @@ export function createBeeSwarm(
     front: createFaceSwarm('front', bees.front, model, layout),
     back: createFaceSwarm('back', bees.back, model, layout),
   };
+}
+
+/**
+ * Drops a swarm from its comb faces and frees its instance buffers. The worker
+ * geometries and materials are shared for the session, so they stay.
+ */
+export function disposeBeeSwarm(swarm: BeeSwarm): void {
+  for (const group of [swarm.front, swarm.back]) {
+    group.traverse((object) => {
+      if (object instanceof InstancedMesh) {
+        object.dispose();
+      }
+    });
+    group.removeFromParent();
+  }
 }

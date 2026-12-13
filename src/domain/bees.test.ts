@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { beesPerFace, frameBees, type BeePlacement } from './bees';
+import { combFoundationTop } from './comb';
 import { dimensions } from './dimensions';
 
 /** The central brood frames of the fixed spring colony, numbered from 1. */
@@ -59,8 +60,9 @@ describe('frame bees (SPEC §5, ADR 0004)', () => {
   it('keeps the side frames being drawn to their new comb at the top', () => {
     const bees = frameBees('brood', 1);
 
+    const foundationTop = combFoundationTop();
     for (const bee of [...bees.front, ...bees.back]) {
-      expect(bee.v).toBeGreaterThanOrEqual(0);
+      expect(bee.v).toBeGreaterThanOrEqual(foundationTop);
     }
   });
 
