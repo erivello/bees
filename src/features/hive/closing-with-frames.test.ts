@@ -180,6 +180,7 @@ function createHarness(): Harness {
       (hiveInspection?.canExtractFrames('super') ?? false) &&
       !(hiveInspection?.isAnimating ?? false),
     canPutBack: (kind) => hiveInspection?.canExtractFrames(kind) ?? false,
+    getQualityTier: () => 'high',
     requestRender: () => {
       renderRequests += 1;
     },

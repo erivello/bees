@@ -7,7 +7,15 @@
  */
 
 /** The parts of the scripted benchmark, in the order it measures them. */
-export const BENCHMARK_PHASES = ['orbit', 'open', 'close'] as const;
+export const BENCHMARK_PHASES = [
+  'orbit',
+  'open',
+  'extract',
+  'turn',
+  'rack',
+  'putBack',
+  'close',
+] as const;
 
 export type BenchmarkPhase = (typeof BENCHMARK_PHASES)[number];
 

@@ -30,10 +30,12 @@ import {
 import { DEFAULT_SKY_SETTINGS, type SkySettings } from '../domain/sky';
 import type { TextureResolution } from '../domain/texture-sets';
 import { loadHive } from '../features/hive/hive';
+import { setFrameShadows } from '../features/hive/frame-shadows';
 import { loadFrameRack } from '../features/frame/rack';
 import { createHiveInspection, type HiveInspection } from '../features/hive/inspection';
 import { createSlidingTray, type SlidingTray } from '../features/hive/sliding-tray';
 import { createFrameInspection, type FrameInspection } from '../features/frame/frame-inspection';
+import { createComb, type CombMesh } from '../features/comb/comb';
 import type { Benchmark } from '../features/ui/benchmark';
 import type { DebugOverlay } from '../features/ui/debug-overlay';
 import type { Overlay } from '../features/ui/overlay';
@@ -174,6 +176,9 @@ export async function createApp(
   let frameInspection: FrameInspection | null = null;
   let hiveRoot: Group | null = null;
   let rackRoot: Group | null = null;
+  // A throwaway comb drawn during the warm-up so the first lift does not stall
+  // on compiling the cell materials (SPEC §12.1, R16).
+  let combWarmUp: CombMesh | null = null;
 
   // PBR texture sets (ADR 0009): one shared KTX2 loader, the set for the active
   // tier, and a token so a slow load cannot overwrite a newer tier's textures.
@@ -188,6 +193,7 @@ export async function createApp(
     hiveRoot = hive.root;
     rackRoot = rack;
     applyMetalEnvironment(hive.root, metalEnvironment);
+    setFrameShadows(hive.root, qualitySettings(qualityTier).frameShadows);
     try {
       hiveTextures = await loadHiveTextureSets(textureLoader, textureResolution);
       applyHiveTextureSets(hive.root, hiveTextures);
@@ -225,12 +231,26 @@ export async function createApp(
       // for the whole hold if a component happened to be animating at the end
       // of the lift.
       canPutBack: (kind) => inspection?.canExtractFrames(kind) ?? false,
+      getQualityTier: () => qualityTier,
       requestRender,
     });
     loaded = true;
   } catch (error) {
     console.error(error);
     overlay.setStatus(t('scene.error'));
+  }
+
+  // The comb does not exist until a frame is lifted, so without this its
+  // materials would compile on that first lift and stall it. Draw a throwaway
+  // comb far below the camera during the warm-up, out of the visible scene but
+  // still submitted so its pipelines compile before the user interacts.
+  if (loaded) {
+    combWarmUp = createComb(4, qualityTier);
+    combWarmUp.group.position.y = -50;
+    combWarmUp.group.traverse((object) => {
+      object.frustumCulled = false;
+    });
+    scene.add(combWarmUp.group);
   }
 
   // Precompile the scene materials asynchronously. `compileAsync` only covers
@@ -259,6 +279,11 @@ export async function createApp(
     console.error('[bees] Could not warm up the scene.', error);
   }
 
+  if (combWarmUp) {
+    scene.remove(combWarmUp.group);
+    combWarmUp.dispose();
+  }
+
   if (loaded) {
     overlay.setStatus(t('scene.hint'));
   }
@@ -269,6 +294,7 @@ export async function createApp(
     camera,
     controls,
     inspection,
+    frameInspection,
     getTier: () => qualityTier,
   });
 
@@ -362,6 +388,9 @@ export async function createApp(
       if (changed) {
         applyTier(tier);
         effects.setTier(tier);
+        if (hiveRoot) {
+          setFrameShadows(hiveRoot, qualitySettings(tier).frameShadows);
+        }
       }
       saveQualityTier(storage, tier);
 

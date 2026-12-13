@@ -22,7 +22,9 @@ import {
   type FrameFace,
   type WaxAge,
 } from '../../domain/comb';
+import { combContentDetail, type CombContentDetail } from '../../domain/comb-detail';
 import { dimensions, millimetresToMetres } from '../../domain/dimensions';
+import type { QualityTier } from '../../domain/quality';
 
 type Rgb = readonly [number, number, number];
 
@@ -324,6 +326,8 @@ function pushLarva(
   arcRadius: number,
   arc: number,
   colour: Rgb,
+  rings: number,
+  segments: number,
 ): void {
   for (let index = 0; index < spheres; index += 1) {
     const t = spheres === 1 ? 0.5 : index / (spheres - 1);
@@ -336,8 +340,8 @@ function pushLarva(
       new Vector3(radius, Math.sin(angle) * arcRadius, Math.cos(angle) * arcRadius),
       new Vector3(radius, radius, radius),
       colour,
-      2,
-      6,
+      rings,
+      segments,
     );
   }
 }
@@ -399,8 +403,8 @@ function pushDomedCap(
   baseX: number,
   height: number,
   colour: Rgb,
+  levels: number,
 ): void {
-  const levels = 3;
   let previous = ring.map((corner) => ({ point: new Vector3(baseX, corner.y, corner.z), t: 0 }));
 
   for (let level = 1; level < levels; level += 1) {
@@ -500,11 +504,11 @@ function pushQueenCup(
   width: number,
   depth: number,
   colour: Rgb,
+  levels: number,
 ): void {
   // The cup starts at the cell opening and flares out to the queen-cup width.
   const widthScale = Math.max(1, width / cellSize);
   const hang = width * 0.3;
-  const levels = 4;
   let previous = ring.map((corner) => new Vector3(baseX, corner.y, corner.z));
 
   for (let level = 1; level <= levels; level += 1) {
@@ -583,6 +587,7 @@ function buildCellGeometry(
   content: CellContent,
   shape: CellShape,
   wax: WaxPalette,
+  detail: CombContentDetail,
 ): BufferGeometry {
   const positions: number[] = [];
   const normals: number[] = [];
@@ -657,6 +662,7 @@ function buildCellGeometry(
       shape.queenCupWidth,
       shape.queenCupDepth,
       CONTENT_COLOURS.queenCup,
+      detail.queenCupLevels,
     );
   }
 
@@ -682,6 +688,7 @@ function buildCellGeometry(
       capBaseX,
       shape.droneCappingHeight,
       CONTENT_COLOURS.droneBrood,
+      detail.droneCapLevels,
     );
   }
 
@@ -697,8 +704,8 @@ function buildCellGeometry(
         new Vector3(eggRadius * 0.5, 0, 0),
         new Vector3(eggRadius * 0.5, eggRadius * 0.7, eggRadius * 1.6),
         CONTENT_COLOURS.egg,
-        3,
-        8,
+        detail.eggRings,
+        detail.eggSegments,
       );
       break;
     }
@@ -707,11 +714,13 @@ function buildCellGeometry(
         positions,
         normals,
         colors,
-        4,
+        detail.youngLarvaSpheres,
         cellSize * 0.075,
         cellSize * 0.22,
         Math.PI * 1.1,
         CONTENT_COLOURS.youngLarva,
+        detail.larvaRings,
+        detail.larvaSegments,
       );
       break;
     case 'matureLarva':
@@ -719,11 +728,13 @@ function buildCellGeometry(
         positions,
         normals,
         colors,
-        6,
+        detail.matureLarvaSpheres,
         cellSize * 0.11,
         cellSize * 0.28,
         Math.PI * 0.95,
         CONTENT_COLOURS.matureLarva,
+        detail.larvaRings,
+        detail.larvaSegments,
       );
       break;
     case 'pollenAmber':
@@ -811,12 +822,16 @@ interface FaceResources {
   readonly materials: Map<CellContent, MeshStandardNodeMaterial>;
 }
 
-function createFaceResources(shape: CellShape, wax: WaxPalette): FaceResources {
+function createFaceResources(
+  shape: CellShape,
+  wax: WaxPalette,
+  detail: CombContentDetail,
+): FaceResources {
   const geometries = new Map<CellContent, BufferGeometry>();
   const materials = new Map<CellContent, MeshStandardNodeMaterial>();
 
   for (const content of CELL_CONTENTS) {
-    geometries.set(content, buildCellGeometry(content, shape, wax));
+    geometries.set(content, buildCellGeometry(content, shape, wax, detail));
     const material = new MeshStandardNodeMaterial();
     // The colours live in the geometry's vertex colours, so one white material
     // can tint an entire kind of content by roughness alone.
@@ -906,22 +921,35 @@ function createFace(
  * the pure spring colony in the domain (ADR 0004), never from the renderer.
  * The returned group is centred on the comb and sits in the frame's local
  * space, ready to be hung under the top bar.
+ *
+ * The tier only coarsens the contents and cappings (R6): the hexagonal walls
+ * and floors that give the cells their depth are built on every tier, so a
+ * held frame keeps real 3D cells at Minimum on the WebGL 2 fallback.
  */
-export function createComb(frameNumber: number): CombMesh {
-  return createCombMesh(broodComb(frameNumber, 'front'), broodComb(frameNumber, 'back'));
+export function createComb(frameNumber: number, tier: QualityTier = 'high'): CombMesh {
+  return createCombMesh(
+    broodComb(frameNumber, 'front'),
+    broodComb(frameNumber, 'back'),
+    combContentDetail(tier),
+  );
 }
 
 /**
  * Builds both faces of a super frame's comb, numbered from the left of the
  * entrance, as instanced 3D hexagonal cells. Super combs are drawn and mostly
  * empty, with fresh nectar in the central frames and a little capped honey at
- * the top, never brood (R3, ADR 0004, ADR 0005).
+ * the top, never brood (R3, ADR 0004, ADR 0005). The tier coarsens the cell
+ * contents as it does for a brood comb (R6).
  */
-export function createSuperComb(frameNumber: number): CombMesh {
-  return createCombMesh(superComb(frameNumber, 'front'), superComb(frameNumber, 'back'));
+export function createSuperComb(frameNumber: number, tier: QualityTier = 'high'): CombMesh {
+  return createCombMesh(
+    superComb(frameNumber, 'front'),
+    superComb(frameNumber, 'back'),
+    combContentDetail(tier),
+  );
 }
 
-function createCombMesh(front: Comb, back: Comb): CombMesh {
+function createCombMesh(front: Comb, back: Comb, detail: CombContentDetail): CombMesh {
   const combDimensions = dimensions.comb;
   const shape: CellShape = {
     cellSize: millimetresToMetres(combCellSize('worker')),
@@ -937,7 +965,7 @@ function createCombMesh(front: Comb, back: Comb): CombMesh {
 
   // Both faces share the frame's wax, whose age comes from the colony state
   // (ADR 0004); the renderer only maps it to a colour (R7).
-  const resources = createFaceResources(shape, waxPalette(front.waxAge));
+  const resources = createFaceResources(shape, waxPalette(front.waxAge), detail);
 
   const group = new Group();
   group.name = 'Comb';

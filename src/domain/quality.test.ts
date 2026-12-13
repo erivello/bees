@@ -66,9 +66,23 @@ describe('quality tier table', () => {
       depthOfField: false,
       bloom: false,
       textureResolution: 512,
+      combContentDetail: 'minimal',
+      frameShadows: false,
     });
     expect(qualitySettings('minimum').renderScale).toBeLessThan(1);
     expect(hasPostProcessing(qualitySettings('minimum'))).toBe(false);
+  });
+
+  it('coarsens the comb contents and drops the frame shadows on the lower tiers (R6)', () => {
+    expect(qualitySettings('high').combContentDetail).toBe('full');
+    expect(qualitySettings('medium').combContentDetail).toBe('full');
+    expect(qualitySettings('low').combContentDetail).toBe('reduced');
+    expect(qualitySettings('minimum').combContentDetail).toBe('minimal');
+
+    expect(qualitySettings('high').frameShadows).toBe(true);
+    expect(qualitySettings('medium').frameShadows).toBe(true);
+    expect(qualitySettings('low').frameShadows).toBe(false);
+    expect(qualitySettings('minimum').frameShadows).toBe(false);
   });
 });
 

@@ -117,8 +117,16 @@ describe('budget check', () => {
 });
 
 describe('benchmark parameters', () => {
-  it('lists the phases in measurement order', () => {
-    expect(BENCHMARK_PHASES).toEqual(['orbit', 'open', 'close']);
+  it('lists the phases in measurement order, frame steps included', () => {
+    expect(BENCHMARK_PHASES).toEqual([
+      'orbit',
+      'open',
+      'extract',
+      'turn',
+      'rack',
+      'putBack',
+      'close',
+    ]);
   });
 
   it('is off by default', () => {

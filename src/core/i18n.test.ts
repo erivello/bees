@@ -15,6 +15,16 @@ describe('i18n', () => {
     expect(t('settings.qualityMinimum')).toBe('Minima');
     expect(t('benchmark.title')).toBe('Benchmark');
     expect(t('benchmark.phaseOrbit')).not.toBe('');
+    for (const phase of [
+      'phaseOpen',
+      'phaseExtract',
+      'phaseTurn',
+      'phaseRack',
+      'phasePutBack',
+      'phaseClose',
+    ]) {
+      expect(t(`benchmark.${phase}`), phase).not.toBe('');
+    }
     expect(t('benchmark.budget30')).not.toBe('');
     expect(t('frame.putBack')).not.toBe('');
     expect(t('frame.turn')).toBe('Gira');
