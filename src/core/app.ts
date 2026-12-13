@@ -70,6 +70,9 @@ interface NavigatorWithDeviceMemory extends Navigator {
  */
 const WARM_UP_FRAMES = 3;
 
+/** Where the throwaway warm-up comb is parked, far below the visible scene. */
+const COMB_WARM_UP_OFFSCREEN_Y = -50;
+
 /** Resolves on the browser's next animation frame. */
 function nextAnimationFrame(): Promise<void> {
   return new Promise((resolve) => {
@@ -246,7 +249,7 @@ export async function createApp(
   // still submitted so its pipelines compile before the user interacts.
   if (loaded) {
     combWarmUp = createComb(4, qualityTier);
-    combWarmUp.group.position.y = -50;
+    combWarmUp.group.position.y = COMB_WARM_UP_OFFSCREEN_Y;
     combWarmUp.group.traverse((object) => {
       object.frustumCulled = false;
     });
@@ -279,9 +282,14 @@ export async function createApp(
     console.error('[bees] Could not warm up the scene.', error);
   }
 
+  // Keep the warm-up comb in the scene, hidden: its render objects hold the
+  // cell pipeline and shader program in three's cache. Disposing it would drop
+  // their last reference and free them, so the first real lift would compile
+  // the whole cell pipeline again — a ~200 ms stall on the reference phone.
+  // Hiding it costs no draw call; the whole comb's resources are a few hundred
+  // kilobytes. SPEC §12.1 (R16).
   if (combWarmUp) {
-    scene.remove(combWarmUp.group);
-    combWarmUp.dispose();
+    combWarmUp.group.visible = false;
   }
 
   if (loaded) {
@@ -339,6 +347,8 @@ export async function createApp(
     // The benchmark drives the camera and the hive before the draw, then reads
     // the frame's draw calls and timing after it.
     benchmark?.beforeFrame(now);
+    // Draw only the held comb's face that opens toward the camera (R16).
+    frameInspection?.updateView();
     effects.render();
     debugOverlay?.frame(now);
     benchmark?.afterFrame(now);

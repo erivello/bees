@@ -30,6 +30,56 @@ describe('instanced comb rendering', () => {
     comb.dispose();
   });
 
+  it('shares one material per content between combs and never frees it with a comb', () => {
+    const first = createComb(4);
+    const second = createComb(5);
+    const materialOf = (
+      comb: ReturnType<typeof createComb>,
+      name: string,
+    ): Material | undefined => {
+      const mesh = comb.group.getObjectByName(name);
+      return mesh instanceof InstancedMesh && !Array.isArray(mesh.material)
+        ? mesh.material
+        : undefined;
+    };
+
+    const firstEmpty = materialOf(first, 'Comb_empty_front');
+    const secondEmpty = materialOf(second, 'Comb_empty_front');
+    expect(firstEmpty).toBeDefined();
+    // The program is shared across combs, so a lift never compiles it again.
+    expect(secondEmpty).toBe(firstEmpty);
+
+    let disposed = false;
+    firstEmpty?.addEventListener('dispose', () => {
+      disposed = true;
+    });
+    first.dispose();
+    expect(disposed).toBe(false);
+    expect(materialOf(second, 'Comb_empty_front')).toBe(firstEmpty);
+
+    second.dispose();
+  });
+
+  it('draws only the comb face that opens toward the camera while held', () => {
+    const comb = createComb(5);
+    const front = comb.group.getObjectByName('Comb_front');
+    const back = comb.group.getObjectByName('Comb_back');
+
+    comb.updateFacing(new Vector3(10, 0, 0));
+    expect(front?.visible).toBe(true);
+    expect(back?.visible).toBe(false);
+
+    comb.updateFacing(new Vector3(-10, 0, 0));
+    expect(front?.visible).toBe(false);
+    expect(back?.visible).toBe(true);
+
+    comb.showAllFaces();
+    expect(front?.visible).toBe(true);
+    expect(back?.visible).toBe(true);
+
+    comb.dispose();
+  });
+
   it('keeps every comb material out of the High-tier GTAO, which would turn the cells black', () => {
     const comb = createComb(5);
     const materials: Material[] = [];

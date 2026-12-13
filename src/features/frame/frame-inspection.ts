@@ -64,6 +64,23 @@ const RACK_COMB_PICKER_NAME = 'RackCombPicker';
 function skipRaycast(): void {}
 
 /**
+ * Whether an object and all its ancestors are visible. The picker's raycaster
+ * ignores `visible`, so a hidden object can still answer a ray: the held comb
+ * hides the face away from the camera, and a tap through a gap must not identify
+ * a cell on that hidden face (R16).
+ */
+function isVisibleInTree(object: Object3D): boolean {
+  let current: Object3D | null = object;
+  while (current) {
+    if (!current.visible) {
+      return false;
+    }
+    current = current.parent;
+  }
+  return true;
+}
+
+/**
  * The content of the comb instance a ray hit, read through its instance ID and
  * the mesh's bucket, so identification never guesses from position (ADR 0005).
  */
@@ -175,6 +192,12 @@ export interface FrameInspection {
    * moving or nothing can be lifted.
    */
   liftNextFrame(): boolean;
+  /**
+   * Shows only the face of the held comb that opens toward the camera, so the
+   * renderer draws half the cells while the frame is in hand (R16). Called each
+   * frame before the draw; does nothing when no frame is held.
+   */
+  updateView(): void;
   /** Turns the held frame over, as the "Gira" button does. */
   turnFrame(): boolean;
   /** Hangs the held frame on the rack. */
@@ -331,7 +354,11 @@ export function createFrameInspection(options: FrameInspectionOptions): FrameIns
       return;
     }
     const nearest = picker.nearest(event, camera, domElement, pickRoots);
-    if (!nearest || !isPartOf(nearest.object, held.comb.group)) {
+    if (
+      !nearest ||
+      !isPartOf(nearest.object, held.comb.group) ||
+      !isVisibleInTree(nearest.object)
+    ) {
       hideCellCard();
       return;
     }
@@ -660,6 +687,9 @@ export function createFrameInspection(options: FrameInspectionOptions): FrameIns
     );
     timeline.eventCallback('onComplete', () => {
       hanging.pivot.quaternion.copy(rackQuaternion);
+      // A frame at rest on the rack can be seen from either side, so show both
+      // faces again; only a frame in hand draws one face at a time (R16).
+      hanging.comb.showAllFaces();
       addRackCombPicker(hanging.comb, hanging.kind);
       rackCombs.set(hanging.frame, hanging.comb);
       hanging.frame.removeFromParent();
@@ -1061,6 +1091,13 @@ export function createFrameInspection(options: FrameInspectionOptions): FrameIns
     },
 
     liftNextFrame,
+
+    updateView(): void {
+      if (held !== null) {
+        held.comb.updateFacing(camera.position);
+      }
+    },
+
     turnFrame,
 
     hangFrame(): boolean {
