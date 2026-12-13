@@ -42,6 +42,10 @@ export interface SettingsPanelOptions {
   onChange(tier: QualityTier): void;
   /** Called when the user changes the hour, month or weather. */
   onSkyChange(settings: SkySettings): void;
+  /** Whether the panel starts open, or folded down to its title. */
+  readonly open: boolean;
+  /** Called when the user opens or closes the panel. */
+  onOpenChange(open: boolean): void;
 }
 
 function formatHour(hour: number): string {
@@ -71,7 +75,8 @@ function addOption(select: HTMLSelectElement, value: string, text: string): void
  * Settings panel above the 3D scene: quality tier plus the hour, month and
  * weather that drive the procedural sky and sun. All text comes from the
  * translation file; a choice updates the scene without reloading and is
- * remembered by the app between visits.
+ * remembered by the app between visits. Its title is a button that folds the
+ * panel down, so on a phone it does not cover the frame controls (SPEC §9).
  */
 export function createSettingsPanel(root: HTMLElement, options: SettingsPanelOptions): HTMLElement {
   const panel = document.createElement('section');
@@ -79,7 +84,28 @@ export function createSettingsPanel(root: HTMLElement, options: SettingsPanelOpt
   panel.setAttribute('aria-label', t('settings.title'));
 
   const heading = document.createElement('h2');
-  heading.textContent = t('settings.title');
+  const toggle = document.createElement('button');
+  toggle.type = 'button';
+  toggle.className = 'settings-panel__toggle';
+  toggle.textContent = t('settings.title');
+  heading.append(toggle);
+
+  const body = document.createElement('div');
+  body.className = 'settings-panel__body';
+  body.id = 'settings-panel-body';
+  toggle.setAttribute('aria-controls', body.id);
+
+  const setOpen = (open: boolean): void => {
+    body.hidden = !open;
+    toggle.setAttribute('aria-expanded', String(open));
+    panel.classList.toggle('settings-panel--closed', !open);
+  };
+  setOpen(options.open);
+  toggle.addEventListener('click', () => {
+    const open = body.hidden;
+    setOpen(open);
+    options.onOpenChange(open);
+  });
 
   const { field: qualityField, select: qualitySelect } = createField(t('settings.quality'));
   for (const tier of QUALITY_TIERS) {
@@ -126,7 +152,8 @@ export function createSettingsPanel(root: HTMLElement, options: SettingsPanelOpt
   monthSelect.addEventListener('change', emitSkyChange);
   weatherSelect.addEventListener('change', emitSkyChange);
 
-  panel.append(heading, qualityField, hourField, monthField, weatherField);
+  body.append(qualityField, hourField, monthField, weatherField);
+  panel.append(heading, body);
   root.append(panel);
 
   return panel;

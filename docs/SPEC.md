@@ -238,6 +238,7 @@ Ronzio spaziale che cresce con il nervosismo, suoni dell'ambiente (vento, uccell
 - Testi **solo in italiano**, ma tutti in file di traduzione centralizzati, pronti per l'inglese *(tecnica: `src/core/i18n/it.json`)*.
 - Interfaccia minimale sopra la scena: pannello impostazioni (livello di qualità, ora, mese e meteo), attrezzo in uso, scheda di identificazione.
 - Il pannello impostazioni **ricorda le scelte nel browser** tra una visita e l'altra, compreso un livello di qualità forzato dall'utente (decisione dell'utente, 2026-12-03).
+- Il pannello impostazioni è **richiudibile**: il suo titolo «Impostazioni» lo apre e lo chiude. Alla prima visita parte **chiuso sugli schermi stretti** (telefono) e aperto su desktop, così non copre i pulsanti del telaino in mano; poi ricorda nel browser se l'utente l'ha lasciato aperto o chiuso (decisione dell'utente, 2026-12-13). Uno schermo è stretto fino a 640 px di larghezza *(tecnica)*.
 
 ---
 

@@ -1,7 +1,10 @@
 import './style.css';
 import { createApp } from './core/app';
 import { applyDocumentTranslations, t } from './core/i18n';
+import { getBrowserStorage } from './core/quality-store';
+import { loadSettingsPanelOpen, saveSettingsPanelOpen } from './core/settings-panel-store';
 import { isBenchmarkEnabled } from './domain/benchmark';
+import { initialSettingsPanelOpen } from './domain/settings-panel';
 import { createBenchmark } from './features/ui/benchmark';
 import { createDebugOverlay, isDebugEnabled } from './features/ui/debug-overlay';
 import { createOverlay } from './features/ui/overlay';
@@ -27,6 +30,8 @@ createApp(canvas, overlay, debugOverlay, benchmark)
       sky: app.skySettings,
       onChange: (tier) => app.setQualityTier(tier),
       onSkyChange: (sky) => app.setSkySettings(sky),
+      open: initialSettingsPanelOpen(loadSettingsPanelOpen(getBrowserStorage()), window.innerWidth),
+      onOpenChange: (open) => saveSettingsPanelOpen(getBrowserStorage(), open),
     });
   })
   .catch((error: unknown) => {
