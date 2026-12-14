@@ -70,6 +70,9 @@ interface NavigatorWithDeviceMemory extends Navigator {
  */
 const WARM_UP_FRAMES = 3;
 
+/** Where the warm-up comb is parked, far below the visible scene. */
+const COMB_WARM_UP_OFFSCREEN_Y = -50;
+
 /** Resolves on the browser's next animation frame. */
 function nextAnimationFrame(): Promise<void> {
   return new Promise((resolve) => {
@@ -176,7 +179,7 @@ export async function createApp(
   let frameInspection: FrameInspection | null = null;
   let hiveRoot: Group | null = null;
   let rackRoot: Group | null = null;
-  // A throwaway comb drawn during the warm-up so the first lift does not stall
+  // A comb drawn during the warm-up, then kept hidden, so the first lift does not stall
   // on compiling the cell materials (SPEC §12.1, R16).
   let combWarmUp: CombMesh | null = null;
 
@@ -241,12 +244,13 @@ export async function createApp(
   }
 
   // The comb does not exist until a frame is lifted, so without this its
-  // materials would compile on that first lift and stall it. Draw a throwaway
+  // materials would compile on that first lift and stall it. Draw a warm-up
   // comb far below the camera during the warm-up, out of the visible scene but
-  // still submitted so its pipelines compile before the user interacts.
+  // still submitted so its pipelines compile before the user interacts; it then
+  // stays in the scene, hidden, to keep them cached.
   if (loaded) {
     combWarmUp = createComb(4, qualityTier);
-    combWarmUp.group.position.y = -50;
+    combWarmUp.group.position.y = COMB_WARM_UP_OFFSCREEN_Y;
     combWarmUp.group.traverse((object) => {
       object.frustumCulled = false;
     });
@@ -279,9 +283,14 @@ export async function createApp(
     console.error('[bees] Could not warm up the scene.', error);
   }
 
+  // Keep the warm-up comb in the scene, hidden: its render objects hold the
+  // cell pipeline and shader program in three's cache. Disposing it would drop
+  // their last reference and free them, so the first real lift would compile
+  // the whole cell pipeline again — a ~200 ms stall on the reference phone.
+  // Hiding it costs no draw call; the whole comb's resources are a few hundred
+  // kilobytes. SPEC §12.1 (R16).
   if (combWarmUp) {
-    scene.remove(combWarmUp.group);
-    combWarmUp.dispose();
+    combWarmUp.group.visible = false;
   }
 
   if (loaded) {
@@ -339,6 +348,8 @@ export async function createApp(
     // The benchmark drives the camera and the hive before the draw, then reads
     // the frame's draw calls and timing after it.
     benchmark?.beforeFrame(now);
+    // Draw only the held comb's face that opens toward the camera (R16).
+    frameInspection?.updateView();
     effects.render();
     debugOverlay?.frame(now);
     benchmark?.afterFrame(now);

@@ -1027,6 +1027,35 @@ describe('the frame rack', () => {
     expect(harness.frame.getObjectByName('Comb')).toBeUndefined();
   });
 
+  it('draws one comb face in hand and both on the rack (R16)', () => {
+    const harness = createHarness();
+    liftFrame(harness);
+    advanceAnimationTime(LIFT_SECONDS);
+
+    const comb = harness.frame.getObjectByName('Comb');
+    const front = comb?.getObjectByName('Comb_front');
+    const back = comb?.getObjectByName('Comb_back');
+
+    // The lifted frame is upright, its front face opens toward +X.
+    harness.camera.position.set(10, 0, 0);
+    harness.inspection.updateView();
+    expect(front?.visible).toBe(true);
+    expect(back?.visible).toBe(false);
+
+    harness.camera.position.set(-10, 0, 0);
+    harness.inspection.updateView();
+    expect(front?.visible).toBe(false);
+    expect(back?.visible).toBe(true);
+
+    // A frame at rest on the rack can be seen from either side.
+    hangHeldFrame(harness);
+    expect(harness.frame.parent).toBe(harness.rack);
+    expect(front?.visible).toBe(true);
+    expect(back?.visible).toBe(true);
+
+    harness.inspection.dispose();
+  });
+
   it('hangs both a super frame and a brood frame on the rack (R11.c)', () => {
     const harness = createHarness({
       extraFrames: [{ kind: 'super', frameNumber: 5, x: -0.2 }],

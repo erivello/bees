@@ -142,8 +142,22 @@ const CONTENT_ROUGHNESS: Record<CellContent, number> = {
 /** A built comb face, ready to hang on a frame, plus its GPU resources. */
 export interface CombMesh {
   readonly group: Group;
+  /**
+   * Shows only the face whose cell openings point at the camera, hiding the
+   * other. Both faces share the same silhouette and sit a millimetre apart on
+   * either side of the midrib, so the shadow stays the same while the renderer
+   * draws half the cells. Called each frame while a frame is held (R16).
+   */
+  updateFacing(cameraPosition: Vector3): void;
+  /** Shows both faces again, for a frame at rest on the rack (R11). */
+  showAllFaces(): void;
   dispose(): void;
 }
+
+/** Scratch vectors so updating the facing allocates nothing per frame. */
+const facingNormal = new Vector3();
+const facingWorldPosition = new Vector3();
+const facingTowardCamera = new Vector3();
 
 function pushVertex(
   positions: number[],
@@ -819,7 +833,34 @@ const MIDRIB_OFFSET_MM = dimensions.comb.midribThickness / 2;
 
 interface FaceResources {
   readonly geometries: Map<CellContent, BufferGeometry>;
-  readonly materials: Map<CellContent, MeshStandardNodeMaterial>;
+}
+
+/**
+ * One material per content kind, shared by every comb in the scene. The shader
+ * depends only on the content's roughness and vertex colours, never on the
+ * frame, so building a second comb step reuses the same programs instead of
+ * compiling new ones. They live for the whole session: disposing a comb must
+ * never free a material another comb is still drawing with.
+ */
+const SHARED_MATERIALS = new Map<CellContent, MeshStandardNodeMaterial>();
+
+function sharedMaterial(content: CellContent): MeshStandardNodeMaterial {
+  const existing = SHARED_MATERIALS.get(content);
+  if (existing) {
+    return existing;
+  }
+
+  const material = new MeshStandardNodeMaterial();
+  // The colours live in the geometry's vertex colours, so one white material
+  // can tint an entire kind of content by roughness alone.
+  material.color = new Color(0xffffff);
+  material.roughness = CONTENT_ROUGHNESS[content];
+  material.metalness = 0;
+  material.side = DoubleSide;
+  material.vertexColors = true;
+  skipScreenSpaceAO(material);
+  SHARED_MATERIALS.set(content, material);
+  return material;
 }
 
 function createFaceResources(
@@ -828,23 +869,12 @@ function createFaceResources(
   detail: CombContentDetail,
 ): FaceResources {
   const geometries = new Map<CellContent, BufferGeometry>();
-  const materials = new Map<CellContent, MeshStandardNodeMaterial>();
 
   for (const content of CELL_CONTENTS) {
     geometries.set(content, buildCellGeometry(content, shape, wax, detail));
-    const material = new MeshStandardNodeMaterial();
-    // The colours live in the geometry's vertex colours, so one white material
-    // can tint an entire kind of content by roughness alone.
-    material.color = new Color(0xffffff);
-    material.roughness = CONTENT_ROUGHNESS[content];
-    material.metalness = 0;
-    material.side = DoubleSide;
-    material.vertexColors = true;
-    skipScreenSpaceAO(material);
-    materials.set(content, material);
   }
 
-  return { geometries, materials };
+  return { geometries };
 }
 
 /** Places one comb face's instanced cells in the frame's local Y/Z plane. */
@@ -886,12 +916,11 @@ function createFace(
       continue;
     }
     const geometry = resources.geometries.get(content);
-    const material = resources.materials.get(content);
-    if (!geometry || !material) {
+    if (!geometry) {
       continue;
     }
 
-    const mesh = new InstancedMesh(geometry, material, count);
+    const mesh = new InstancedMesh(geometry, sharedMaterial(content), count);
     mesh.name = `Comb_${content}_${face}`;
     // The identification card reads the content from the instance's bucket, so
     // the pick never has to reverse-engineer a cell from its position (R15).
@@ -979,10 +1008,27 @@ function createCombMesh(front: Comb, back: Comb, detail: CombContentDetail): Com
 
   return {
     group,
+
+    updateFacing(cameraPosition: Vector3): void {
+      // getWorldPosition refreshes the world matrix chain up to the front face,
+      // which the animation may have just moved through its pivot.
+      frontFace.getWorldPosition(facingWorldPosition);
+      facingNormal.set(1, 0, 0).transformDirection(frontFace.matrixWorld);
+      const frontTowardCamera =
+        facingTowardCamera.subVectors(cameraPosition, facingWorldPosition).dot(facingNormal) >= 0;
+      frontFace.visible = frontTowardCamera;
+      backFace.visible = !frontTowardCamera;
+    },
+
+    showAllFaces(): void {
+      frontFace.visible = true;
+      backFace.visible = true;
+    },
+
     dispose(): void {
-      // InstancedMesh.dispose() releases the per-instance matrix buffer; the
-      // geometries and materials are shared between the two faces, so free
-      // them once afterwards.
+      // InstancedMesh.dispose() releases the per-instance matrix buffer; this
+      // comb's geometries are its own (they bake its wax colour) so free them
+      // too. The materials are shared with every other comb, so they stay.
       group.traverse((child) => {
         if (child instanceof InstancedMesh) {
           child.dispose();
@@ -991,11 +1037,7 @@ function createCombMesh(front: Comb, back: Comb, detail: CombContentDetail): Com
       for (const geometry of resources.geometries.values()) {
         geometry.dispose();
       }
-      for (const material of resources.materials.values()) {
-        material.dispose();
-      }
       resources.geometries.clear();
-      resources.materials.clear();
     },
   };
 }
