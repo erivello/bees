@@ -1,12 +1,72 @@
 import { describe, expect, it, vi } from 'vitest';
-import { BufferGeometry, InstancedMesh, Mesh, Vector3, type Material } from 'three';
+import { BufferGeometry, Group, InstancedMesh, Mesh, Vector3, type Material } from 'three';
 import { broodComb, CELL_CONTENTS, springFrameRole } from '../../domain/comb';
 import { dimensions, millimetresToMetres } from '../../domain/dimensions';
 import { skipsScreenSpaceAO } from '../environment/screen-space-ao';
 import { createComb, createIncrementalComb, createSuperComb } from './comb';
 
 describe('instanced comb rendering', () => {
-  it('builds one bucket per step, including both faces before a turn', () => {
+  it('stops at a face boundary and caps meshes and instances for every frame number', () => {
+    for (const kind of ['brood', 'super'] as const) {
+      const last =
+        kind === 'brood' ? dimensions.broodBox.frameCount : dimensions.superBox.frameCount;
+      for (let number = 1; number <= last; number += 1) {
+        const comb = createIncrementalComb(kind, number, 'medium');
+        const first = comb.group.getObjectByName('Comb_front') as Group;
+        const other = comb.group.getObjectByName('Comb_back') as Group;
+        let draws = 0;
+        while (!comb.firstFaceReady) {
+          const before = first.children.length;
+          comb.prepareStep();
+          const added = first.children.slice(before) as InstancedMesh[];
+          expect(added.length).toBeLessThanOrEqual(2);
+          expect(added.reduce((total, mesh) => total + mesh.count, 0)).toBeLessThanOrEqual(1600);
+          expect(other.children).toHaveLength(0);
+          draws += 1;
+          expect(draws).toBeLessThanOrEqual(12);
+        }
+        expect(draws).toBeGreaterThan(1);
+        let finished = false;
+        let hiddenDraws = 0;
+        while (!finished) {
+          const before = other.children.length;
+          finished = comb.prepareStep(1);
+          const added = other.children.slice(before) as InstancedMesh[];
+          expect(added.length).toBeLessThanOrEqual(1);
+          expect(added.reduce((total, mesh) => total + mesh.count, 0)).toBeLessThanOrEqual(800);
+          hiddenDraws += 1;
+          expect(hiddenDraws).toBeLessThan(30);
+        }
+        expect(other.children.length).toBeGreaterThan(0);
+        comb.dispose();
+      }
+    }
+  });
+
+  it('never begins the other face in the same step as the last first-face mesh', () => {
+    for (const [kind, number] of [
+      ['brood', 4],
+      ['brood', 1],
+      ['super', 5],
+    ] as const) {
+      const reference = kind === 'brood' ? createComb(number) : createSuperComb(number);
+      const expected = (reference.group.getObjectByName('Comb_front') as Group).children.length;
+      reference.dispose();
+      const comb = createIncrementalComb(kind, number, 'medium');
+      const first = comb.group.getObjectByName('Comb_front') as Group;
+      const other = comb.group.getObjectByName('Comb_back') as Group;
+      for (let step = 0; first.children.length < expected - 1; step += 1) {
+        expect(step).toBeLessThan(30);
+        comb.prepareStep(1);
+      }
+      comb.prepareStep(2);
+      expect(first.children).toHaveLength(expected);
+      expect(other.children).toHaveLength(0);
+      comb.dispose();
+    }
+  });
+
+  it('bounds each preparation step and completes both faces before a turn', () => {
     const comb = createIncrementalComb('brood', 5, 'medium');
     expect(comb.group.getObjectByName('Comb_empty_front')).toBeUndefined();
     let steps = 0;
@@ -23,7 +83,7 @@ describe('instanced comb rendering', () => {
     const first = createIncrementalComb('brood', 4, 'medium');
     const second = createIncrementalComb('brood', 5, 'medium');
     const superComb = createIncrementalComb('super', 2, 'minimum');
-    first.prepareStep();
+    for (let step = 0; step < 4; step += 1) first.prepareStep();
     first.dispose();
     expect(first.prepareStep()).toBe(false);
     while (!second.prepareStep()) {
@@ -44,7 +104,7 @@ describe('instanced comb rendering', () => {
   it('disposes every owned geometry and instance buffer, including an interrupted build', () => {
     const first = createIncrementalComb('brood', 4, 'medium');
     const second = createComb(5, 'medium');
-    first.prepareStep();
+    for (let step = 0; step < 4; step += 1) first.prepareStep();
     const tracked = (comb: ReturnType<typeof createComb>) => {
       const meshes: InstancedMesh[] = [];
       const geometries = new Set<InstancedMesh['geometry']>();
@@ -82,6 +142,7 @@ describe('instanced comb rendering', () => {
     expect(live.events.filter((event) => event === 'geometry')).toHaveLength(live.geometries.size);
     disposedGeometry.mockRestore();
   });
+
   it('builds both faces as instanced cells, never one mesh per cell (ADR 0005)', () => {
     const comb = createComb(5);
     const instanced: InstancedMesh[] = [];
@@ -96,12 +157,16 @@ describe('instanced comb rendering', () => {
     });
 
     expect(instanced.length).toBeGreaterThan(0);
-    // One draw call per content per face, never one per cell.
-    expect(instanced.length).toBeLessThanOrEqual(CELL_CONTENTS.length * 2);
+    // Large buckets are split into bounded chunks, never per-cell meshes.
+    expect(instanced.length).toBeLessThanOrEqual(CELL_CONTENTS.length * 2 + 10);
     expect(singles).toHaveLength(0);
     for (const mesh of instanced) {
       expect(mesh.count).toBeGreaterThan(0);
+      expect(mesh.count).toBeLessThanOrEqual(800);
     }
+    expect(instanced.reduce((total, mesh) => total + mesh.count, 0)).toBe(
+      broodComb(5, 'front').cells.length + broodComb(5, 'back').cells.length,
+    );
 
     comb.dispose();
   });

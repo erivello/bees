@@ -27,7 +27,7 @@ export function advanceAnimationFrames(
   // Tests simulate the brief pre-rise draws separately from tween time.
   let prepared = false;
   for (let step = 0; isPreparing(); step += 1) {
-    if (step > 20) throw new Error('Comb preparation did not finish');
+    if (step > 50) throw new Error('Comb preparation did not finish');
     frame();
     prepared = true;
   }

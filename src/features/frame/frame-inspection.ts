@@ -31,7 +31,7 @@ import {
 } from '../../domain/model-contract';
 import { qualitySettings, type QualityTier } from '../../domain/quality';
 import { setFrameShadowCasting } from '../hive/frame-shadows';
-import { createIncrementalComb, type CombMesh } from '../comb/comb';
+import { COMB_OFFSCREEN_Y, createIncrementalComb, type CombMesh } from '../comb/comb';
 import type { LoadedHive } from '../hive/hive';
 import type { Overlay } from '../ui/overlay';
 import { frameLabel } from './frame-label';
@@ -56,8 +56,6 @@ const CAMERA_FORWARD_RATIO = 0.12;
 const WORLD_UP = new Vector3(0, 1, 0);
 /** A frame on the rack is turned a quarter turn, so it hangs across the rails. */
 const RACK_ROTATION_Y = Math.PI / 2;
-/** Prepare cells outside the camera and shadow frusta before the frame rises. */
-const COMB_PREPARATION_Y = -1000;
 
 /** Name of the invisible box that stands in for a hanging comb when picking. */
 const RACK_COMB_PICKER_NAME = 'RackCombPicker';
@@ -233,12 +231,14 @@ interface HeldFrame {
   readonly cameraOffset: Vector3;
   /** Multiplier of `cameraOffset`: 1 at the default distance. */
   zoom: number;
-  /** The camera-facing face has had a complete offscreen draw. */
-  firstFaceDrawn: boolean;
+  /** The camera-facing face is built; its offscreen draw runs on this tick. */
+  firstFaceBuilt: boolean;
   /** Both faces have had a complete draw; turn and rack can be offered. */
   bothFacesSubmitted: boolean;
   /** The other face is built but needs its final offscreen draw. */
   otherFaceBuilt: boolean;
+  /** A camera behind the frame must not cross to an unprepared face mid-rise. */
+  waitForOtherFace: boolean;
   liftFinished: boolean;
   finishLift: () => void;
 }
@@ -494,18 +494,20 @@ export function createFrameInspection(options: FrameInspectionOptions): FrameIns
 
     // A frame from the rack brings its comb along; one from a box gets a new one.
     let comb = rackCombs.get(frame);
+    let waitForOtherFace = false;
     rackCombs.delete(frame);
     if (comb) {
       removeRackCombPicker(comb);
     } else {
       const tier = options.getQualityTier();
       const firstFace = frame.worldToLocal(camera.position.clone()).x >= 0 ? 'front' : 'back';
+      waitForOtherFace = firstFace === 'back';
       comb = createIncrementalComb(kind, number, tier, firstFace);
       comb.group.position.y = millimetresToMetres(
         (frameDims.bottomBarThickness + box.frameHeight - frameDims.topBarThickness) / 2,
       );
       frame.add(comb.group);
-      comb.setPreparationPosition(COMB_PREPARATION_Y);
+      comb.setPreparationPosition(COMB_OFFSCREEN_Y);
     }
 
     const savedCameraPosition = camera.position.clone();
@@ -537,9 +539,10 @@ export function createFrameInspection(options: FrameInspectionOptions): FrameIns
       savedTarget,
       cameraOffset,
       zoom: 1,
-      firstFaceDrawn: fromRack,
+      firstFaceBuilt: fromRack,
       bothFacesSubmitted: fromRack,
       otherFaceBuilt: fromRack,
+      waitForOtherFace,
       liftFinished: false,
       finishLift: () => {},
     };
@@ -1091,7 +1094,10 @@ export function createFrameInspection(options: FrameInspectionOptions): FrameIns
     },
 
     get isPreparing(): boolean {
-      return held !== null && !held.firstFaceDrawn;
+      return (
+        held !== null &&
+        (!held.firstFaceBuilt || (held.waitForOtherFace && !held.bothFacesSubmitted))
+      );
     },
 
     get isHeld(): boolean {
@@ -1123,15 +1129,25 @@ export function createFrameInspection(options: FrameInspectionOptions): FrameIns
 
     updateView(): void {
       if (held !== null) {
-        if (!held.firstFaceDrawn) {
+        if (!held.firstFaceBuilt) {
           // Keep the frame still while the camera-facing face is built and
           // submitted offscreen. The next tick restores the complete face.
           held.comb.prepareStep();
-          held.firstFaceDrawn = held.comb.firstFaceReady;
+          held.firstFaceBuilt = held.comb.firstFaceReady;
         } else {
-          if (held.comb.group.position.y === COMB_PREPARATION_Y) {
+          if (held.waitForOtherFace && !held.bothFacesSubmitted) {
+            // The camera will end on the opposite side. Keep the whole comb
+            // offscreen until that side has also had a complete draw.
+            if (held.otherFaceBuilt) {
+              held.bothFacesSubmitted = true;
+            } else {
+              held.otherFaceBuilt = held.comb.prepareStep(1);
+            }
+            return;
+          }
+          if (held.comb.isOffscreen) {
             held.comb.setPreparationPosition(null);
-            held.comb.setOtherFacePreparationPosition(COMB_PREPARATION_Y);
+            if (!held.waitForOtherFace) held.comb.setOtherFacePreparationPosition(COMB_OFFSCREEN_Y);
             motion?.play();
           }
           if (!held.bothFacesSubmitted) {
@@ -1140,7 +1156,7 @@ export function createFrameInspection(options: FrameInspectionOptions): FrameIns
               held.comb.setOtherFacePreparationPosition(null);
               held.bothFacesSubmitted = true;
             } else {
-              held.otherFaceBuilt = held.comb.prepareStep();
+              held.otherFaceBuilt = held.comb.prepareStep(1);
             }
           }
           held.comb.updateFacing(camera.position);

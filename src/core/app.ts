@@ -35,7 +35,7 @@ import { loadFrameRack } from '../features/frame/rack';
 import { createHiveInspection, type HiveInspection } from '../features/hive/inspection';
 import { createSlidingTray, type SlidingTray } from '../features/hive/sliding-tray';
 import { createFrameInspection, type FrameInspection } from '../features/frame/frame-inspection';
-import { createComb, type CombMesh } from '../features/comb/comb';
+import { COMB_OFFSCREEN_Y, createComb, type CombMesh } from '../features/comb/comb';
 import type { Benchmark } from '../features/ui/benchmark';
 import type { DebugOverlay } from '../features/ui/debug-overlay';
 import type { Overlay } from '../features/ui/overlay';
@@ -71,7 +71,6 @@ interface NavigatorWithDeviceMemory extends Navigator {
 const WARM_UP_FRAMES = 3;
 
 /** Where the warm-up comb is parked, far below the visible scene. */
-const COMB_WARM_UP_OFFSCREEN_Y = -50;
 
 /** Resolves on the browser's next animation frame. */
 function nextAnimationFrame(): Promise<void> {
@@ -250,7 +249,7 @@ export async function createApp(
   // stays in the scene, hidden, to keep them cached.
   if (loaded) {
     combWarmUp = createComb(4, qualityTier);
-    combWarmUp.group.position.y = COMB_WARM_UP_OFFSCREEN_Y;
+    combWarmUp.group.position.y = COMB_OFFSCREEN_Y;
     combWarmUp.group.traverse((object) => {
       object.frustumCulled = false;
     });

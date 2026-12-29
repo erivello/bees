@@ -143,9 +143,11 @@ const CONTENT_ROUGHNESS: Record<CellContent, number> = {
 /** A comb being prepared or ready to hang on a frame, plus its GPU resources. */
 export interface CombMesh {
   readonly group: Group;
-  /** Builds at most six content buckets per call; true once both faces are ready. */
-  prepareStep(): boolean;
+  /** Builds bounded chunks of one face per call; true once both faces are ready. */
+  prepareStep(maxMeshes?: number): boolean;
+  /** All instances of the face chosen for the camera are built. */
   readonly firstFaceReady: boolean;
+  readonly isOffscreen: boolean;
   /** Submits the meshes outside the camera while preparing a box frame. */
   setPreparationPosition(y: number | null): void;
   /** Submits the second face offscreen while the first face rises into view. */
@@ -154,7 +156,8 @@ export interface CombMesh {
    * Shows only the face whose cell openings point at the camera, hiding the
    * other. Both faces share the same silhouette and sit a millimetre apart on
    * either side of the midrib, so the shadow stays the same while the renderer
-   * draws half the cells. Called each frame while a frame is held (R16).
+   * draws half the cells. While the other face is parked offscreen, both stay
+   * submitted so its buffers are uploaded before it can be shown (R16).
    */
   updateFacing(cameraPosition: Vector3): void;
   /** Shows both faces again, for a frame at rest on the rack (R11). */
@@ -843,6 +846,15 @@ interface FaceResources {
   readonly geometries: Map<CellContent, BufferGeometry>;
 }
 
+/** Limit first-time render objects and matrix uploads independently of content diversity. */
+const MAX_INSTANCES_PER_MESH = 800;
+const MAX_MESHES_PER_DRAW = 2;
+const MAX_INSTANCES_PER_DRAW = MAX_INSTANCES_PER_MESH * MAX_MESHES_PER_DRAW;
+/** Park GPU warm-up meshes outside the camera and shadow frusta. */
+export const COMB_OFFSCREEN_Y = -50;
+
+type BuildStep = 'work' | 'face' | { readonly instances: number };
+
 /**
  * One material per content kind, shared by every comb in the scene. The shader
  * depends only on the content's roughness and vertex colours, never on the
@@ -878,7 +890,8 @@ function* populateFace(
   resources: FaceResources,
   cellSize: number,
   group: Group,
-): Generator<void> {
+  onBucketed: (meshCount: number) => void,
+): Generator<BuildStep> {
   const { columns, rows, cells } = comb;
 
   // Group the instances by content so each kind is one draw call (ADR 0005).
@@ -900,7 +913,13 @@ function* populateFace(
       }
     }
   }
-  yield;
+  onBucketed(
+    [...buckets.values()].reduce(
+      (total, placements) => total + Math.ceil(placements.length / 2 / MAX_INSTANCES_PER_MESH),
+      0,
+    ),
+  );
+  yield 'work';
 
   const matrix = new Matrix4();
   for (const [content, placements] of buckets) {
@@ -913,21 +932,29 @@ function* populateFace(
       continue;
     }
 
-    const mesh = new InstancedMesh(geometry, sharedMaterial(content), count);
-    mesh.name = `Comb_${content}_${face}`;
-    // The identification card reads the content from the instance's bucket, so
-    // the pick never has to reverse-engineer a cell from its position (R15).
-    mesh.userData.cellContent = content;
-    mesh.castShadow = true;
-    mesh.receiveShadow = true;
+    for (let start = 0; start < count; start += MAX_INSTANCES_PER_MESH) {
+      const batch = Math.min(MAX_INSTANCES_PER_MESH, count - start);
+      const mesh = new InstancedMesh(geometry, sharedMaterial(content), batch);
+      mesh.name = `Comb_${content}_${face}`;
+      // Picking reads the content through the instance's bucket (R15).
+      mesh.userData.cellContent = content;
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
 
-    for (let index = 0; index < count; index += 1) {
-      matrix.makeTranslation(0, placements[index * 2] ?? 0, placements[index * 2 + 1] ?? 0);
-      mesh.setMatrixAt(index, matrix);
+      for (let index = 0; index < batch; index += 1) {
+        matrix.makeTranslation(
+          0,
+          placements[(start + index) * 2] ?? 0,
+          placements[(start + index) * 2 + 1] ?? 0,
+        );
+        mesh.setMatrixAt(index, matrix);
+      }
+      mesh.instanceMatrix.needsUpdate = true;
+      // A turn must not pay to compute the bounds of its previously hidden face.
+      mesh.computeBoundingSphere();
+      group.add(mesh);
+      yield { instances: batch };
     }
-    mesh.instanceMatrix.needsUpdate = true;
-    group.add(mesh);
-    yield;
   }
 }
 
@@ -965,7 +992,7 @@ function completeComb(kind: FrameKind, frameNumber: number, tier: QualityTier): 
   return comb;
 }
 
-/** Prepare a frame's comb during its lift, rather than blocking its tap handler. */
+/** Prepare a face before the lift and the other during it, without blocking the tap handler. */
 export function createIncrementalComb(
   kind: FrameKind,
   frameNumber: number,
@@ -1000,47 +1027,33 @@ export function createIncrementalComb(
   backFace.rotation.y = Math.PI;
 
   group.add(frontFace, backFace);
-  let expectedMeshes = 0;
-  let expectedFirstMeshes = 0;
+  let expectedFirstMeshes = Number.POSITIVE_INFINITY;
   const firstGroup = firstFace === 'front' ? frontFace : backFace;
   const otherGroup = firstFace === 'front' ? backFace : frontFace;
 
-  function* build(): Generator<void> {
+  function* build(): Generator<BuildStep> {
     const generate = kind === 'super' ? superComb : broodComb;
     const front = generate(frameNumber, 'front');
     const back = generate(frameNumber, 'back');
+    yield 'work';
     // Both faces share the frame's wax, derived from colony state (ADR 0004).
     const wax = waxPalette(front.waxAge);
     const detail = combContentDetail(tier);
     const present = new Set([...front.cells, ...back.cells]);
-    const frontContents = new Set(front.cells);
-    const backContents = new Set(back.cells);
-    expectedFirstMeshes = [...CELL_CONTENTS].filter((content) =>
-      (firstFace === 'front' ? frontContents : backContents).has(content),
-    ).length;
-    expectedMeshes =
-      [...CELL_CONTENTS].filter((content) => frontContents.has(content)).length +
-      [...CELL_CONTENTS].filter((content) => backContents.has(content)).length;
     for (const content of CELL_CONTENTS) {
       if (present.has(content)) {
         resources.geometries.set(content, buildCellGeometry(content, shape, wax, detail));
       }
     }
-    yield* populateFace(
-      firstFace,
-      firstFace === 'front' ? front : back,
-      resources,
-      shape.cellSize,
-      firstGroup,
-    );
+    yield 'work';
+    const firstComb = firstFace === 'front' ? front : back;
     const otherFace = firstFace === 'front' ? 'back' : 'front';
-    yield* populateFace(
-      otherFace,
-      otherFace === 'front' ? front : back,
-      resources,
-      shape.cellSize,
-      otherGroup,
-    );
+    const otherComb = firstFace === 'front' ? back : front;
+    yield* populateFace(firstFace, firstComb, resources, shape.cellSize, firstGroup, (count) => {
+      expectedFirstMeshes = count;
+    });
+    yield 'face'; // Never start the second face in the same draw as the first.
+    yield* populateFace(otherFace, otherComb, resources, shape.cellSize, otherGroup, () => {});
   }
   const steps = build();
   let prepared = false;
@@ -1053,22 +1066,29 @@ export function createIncrementalComb(
     group,
 
     get firstFaceReady(): boolean {
-      return firstGroup.children.length === expectedFirstMeshes && expectedFirstMeshes > 0;
+      return firstGroup.children.length === expectedFirstMeshes;
     },
 
-    prepareStep(): boolean {
+    get isOffscreen(): boolean {
+      return offscreenY !== null;
+    },
+
+    prepareStep(maxMeshes = MAX_MESHES_PER_DRAW): boolean {
       if (!prepared && !disposed) {
         let meshesAdded = 0;
-        while (meshesAdded < 6 && !prepared) {
-          // Non-visual domain, geometry and bucketing work fits in the same
-          // step; cap the first-time matrix uploads at six meshes per draw.
-          const before = frontFace.children.length + backFace.children.length;
-          prepared = steps.next().done === true;
-          meshesAdded += frontFace.children.length + backFace.children.length - before;
-        }
-        if (frontFace.children.length + backFace.children.length === expectedMeshes) {
-          prepared = true;
-          steps.return(undefined);
+        let instancesAdded = 0;
+        while (
+          meshesAdded < maxMeshes &&
+          instancesAdded <= MAX_INSTANCES_PER_DRAW - MAX_INSTANCES_PER_MESH &&
+          !prepared
+        ) {
+          const next = steps.next();
+          prepared = next.done === true;
+          if (next.value && typeof next.value === 'object') {
+            meshesAdded += 1;
+            instancesAdded += next.value.instances;
+          }
+          if (next.value === 'work' || next.value === 'face') break;
         }
         if (offscreenY !== null || otherOffscreenY !== null) {
           group.traverse((child) => {
