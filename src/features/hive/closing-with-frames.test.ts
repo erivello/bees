@@ -9,7 +9,7 @@ import {
   type Object3D,
 } from 'three';
 import type { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { advanceAnimationTime, resetAnimationTime } from '../../../tests/support/gsap-clock';
+import { advanceAnimationFrames, resetAnimationTime } from '../../../tests/support/gsap-clock';
 import type { FrameKind } from '../../domain/comb';
 import { dimensions, millimetresToMetres } from '../../domain/dimensions';
 import { focusTarget } from '../../domain/focus';
@@ -31,6 +31,15 @@ const UPRIGHT_SECONDS = 0.3;
 const RETURN_SECONDS = 0.7;
 const HANG_SECONDS = UPRIGHT_SECONDS + RETURN_SECONDS;
 const MOVE_SECONDS = 1;
+let activeFrameInspection: FrameInspection | null = null;
+
+function advanceAnimationTime(seconds: number): void {
+  advanceAnimationFrames(
+    seconds,
+    () => activeFrameInspection?.updateView(),
+    () => activeFrameInspection?.isPreparing ?? false,
+  );
+}
 
 type PointerListener = (event: PointerEvent) => void;
 
@@ -185,6 +194,7 @@ function createHarness(): Harness {
       renderRequests += 1;
     },
   });
+  activeFrameInspection = frameInspection;
 
   const blocked: RemovableComponent[] = [];
   hiveInspection = createHiveInspection(hive, camera, fakeDomElement(hiveListeners), {
@@ -268,7 +278,10 @@ function frameCentre(frame: Object3D): Vector3 {
   return centre;
 }
 
-beforeEach(resetAnimationTime);
+beforeEach(() => {
+  resetAnimationTime();
+  activeFrameInspection = null;
+});
 
 describe('closing the hive with real frames out (R13, end to end)', () => {
   it('extracts frames from both boxes, is blocked when closing, puts them back and closes', () => {

@@ -17,3 +17,24 @@ export function resetAnimationTime(): void {
 export function advanceAnimationTime(seconds: number): void {
   gsap.updateRoot(gsap.globalTimeline.time() + seconds);
 }
+
+/** Drives the real render-loop callback while advancing scene tweens frame by frame. */
+export function advanceAnimationFrames(
+  seconds: number,
+  frame: () => void,
+  isPreparing: () => boolean,
+): void {
+  // Tests simulate the brief pre-rise draws separately from tween time.
+  let prepared = false;
+  for (let step = 0; isPreparing(); step += 1) {
+    if (step > 50) throw new Error('Comb preparation did not finish');
+    frame();
+    prepared = true;
+  }
+  if (prepared) frame(); // Show the complete comb and start the GSAP rise.
+  const steps = Math.ceil(seconds * 60);
+  for (let step = 0; step < steps; step += 1) {
+    advanceAnimationTime(seconds / steps);
+    frame();
+  }
+}

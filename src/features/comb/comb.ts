@@ -20,6 +20,7 @@ import {
   type CellContent,
   type Comb,
   type FrameFace,
+  type FrameKind,
   type WaxAge,
 } from '../../domain/comb';
 import { combContentDetail, type CombContentDetail } from '../../domain/comb-detail';
@@ -139,14 +140,24 @@ const CONTENT_ROUGHNESS: Record<CellContent, number> = {
   undrawnFoundation: 0.72,
 };
 
-/** A built comb face, ready to hang on a frame, plus its GPU resources. */
+/** A comb being prepared or ready to hang on a frame, plus its GPU resources. */
 export interface CombMesh {
   readonly group: Group;
+  /** Builds bounded chunks of one face per call; true once both faces are ready. */
+  prepareStep(maxMeshes?: number): boolean;
+  /** All instances of the face chosen for the camera are built. */
+  readonly firstFaceReady: boolean;
+  readonly isOffscreen: boolean;
+  /** Submits the meshes outside the camera while preparing a box frame. */
+  setPreparationPosition(y: number | null): void;
+  /** Submits the second face offscreen while the first face rises into view. */
+  setOtherFacePreparationPosition(y: number | null): void;
   /**
    * Shows only the face whose cell openings point at the camera, hiding the
    * other. Both faces share the same silhouette and sit a millimetre apart on
    * either side of the midrib, so the shadow stays the same while the renderer
-   * draws half the cells. Called each frame while a frame is held (R16).
+   * draws half the cells. While the other face is parked offscreen, both stay
+   * submitted so its buffers are uploaded before it can be shown (R16).
    */
   updateFacing(cameraPosition: Vector3): void;
   /** Shows both faces again, for a frame at rest on the rack (R11). */
@@ -835,6 +846,15 @@ interface FaceResources {
   readonly geometries: Map<CellContent, BufferGeometry>;
 }
 
+/** Limit first-time render objects and matrix uploads independently of content diversity. */
+const MAX_INSTANCES_PER_MESH = 800;
+const MAX_MESHES_PER_DRAW = 2;
+const MAX_INSTANCES_PER_DRAW = MAX_INSTANCES_PER_MESH * MAX_MESHES_PER_DRAW;
+/** Park GPU warm-up meshes outside the camera and shadow frusta. */
+export const COMB_OFFSCREEN_Y = -50;
+
+type BuildStep = 'work' | 'face' | { readonly instances: number };
+
 /**
  * One material per content kind, shared by every comb in the scene. The shader
  * depends only on the content's roughness and vertex colours, never on the
@@ -863,30 +883,15 @@ function sharedMaterial(content: CellContent): MeshStandardNodeMaterial {
   return material;
 }
 
-function createFaceResources(
-  shape: CellShape,
-  wax: WaxPalette,
-  detail: CombContentDetail,
-): FaceResources {
-  const geometries = new Map<CellContent, BufferGeometry>();
-
-  for (const content of CELL_CONTENTS) {
-    geometries.set(content, buildCellGeometry(content, shape, wax, detail));
-  }
-
-  return { geometries };
-}
-
 /** Places one comb face's instanced cells in the frame's local Y/Z plane. */
-function createFace(
+function* populateFace(
   face: FrameFace,
   comb: Comb,
   resources: FaceResources,
   cellSize: number,
-): Group {
-  const group = new Group();
-  group.name = `Comb_${face}`;
-
+  group: Group,
+  onBucketed: (meshCount: number) => void,
+): Generator<BuildStep> {
   const { columns, rows, cells } = comb;
 
   // Group the instances by content so each kind is one draw call (ADR 0005).
@@ -908,6 +913,13 @@ function createFace(
       }
     }
   }
+  onBucketed(
+    [...buckets.values()].reduce(
+      (total, placements) => total + Math.ceil(placements.length / 2 / MAX_INSTANCES_PER_MESH),
+      0,
+    ),
+  );
+  yield 'work';
 
   const matrix = new Matrix4();
   for (const [content, placements] of buckets) {
@@ -920,28 +932,30 @@ function createFace(
       continue;
     }
 
-    const mesh = new InstancedMesh(geometry, sharedMaterial(content), count);
-    mesh.name = `Comb_${content}_${face}`;
-    // The identification card reads the content from the instance's bucket, so
-    // the pick never has to reverse-engineer a cell from its position (R15).
-    mesh.userData.cellContent = content;
-    mesh.castShadow = true;
-    mesh.receiveShadow = true;
+    for (let start = 0; start < count; start += MAX_INSTANCES_PER_MESH) {
+      const batch = Math.min(MAX_INSTANCES_PER_MESH, count - start);
+      const mesh = new InstancedMesh(geometry, sharedMaterial(content), batch);
+      mesh.name = `Comb_${content}_${face}`;
+      // Picking reads the content through the instance's bucket (R15).
+      mesh.userData.cellContent = content;
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
 
-    for (let index = 0; index < count; index += 1) {
-      matrix.makeTranslation(0, placements[index * 2] ?? 0, placements[index * 2 + 1] ?? 0);
-      mesh.setMatrixAt(index, matrix);
+      for (let index = 0; index < batch; index += 1) {
+        matrix.makeTranslation(
+          0,
+          placements[(start + index) * 2] ?? 0,
+          placements[(start + index) * 2 + 1] ?? 0,
+        );
+        mesh.setMatrixAt(index, matrix);
+      }
+      mesh.instanceMatrix.needsUpdate = true;
+      // A turn must not pay to compute the bounds of its previously hidden face.
+      mesh.computeBoundingSphere();
+      group.add(mesh);
+      yield { instances: batch };
     }
-    mesh.instanceMatrix.needsUpdate = true;
-    group.add(mesh);
   }
-
-  // The back face mirrors the front one across the midrib, opening towards -X.
-  if (face === 'back') {
-    group.rotation.y = Math.PI;
-  }
-
-  return group;
 }
 
 /**
@@ -956,11 +970,7 @@ function createFace(
  * held frame keeps real 3D cells at Minimum on the WebGL 2 fallback.
  */
 export function createComb(frameNumber: number, tier: QualityTier = 'high'): CombMesh {
-  return createCombMesh(
-    broodComb(frameNumber, 'front'),
-    broodComb(frameNumber, 'back'),
-    combContentDetail(tier),
-  );
+  return completeComb('brood', frameNumber, tier);
 }
 
 /**
@@ -971,14 +981,24 @@ export function createComb(frameNumber: number, tier: QualityTier = 'high'): Com
  * contents as it does for a brood comb (R6).
  */
 export function createSuperComb(frameNumber: number, tier: QualityTier = 'high'): CombMesh {
-  return createCombMesh(
-    superComb(frameNumber, 'front'),
-    superComb(frameNumber, 'back'),
-    combContentDetail(tier),
-  );
+  return completeComb('super', frameNumber, tier);
 }
 
-function createCombMesh(front: Comb, back: Comb, detail: CombContentDetail): CombMesh {
+function completeComb(kind: FrameKind, frameNumber: number, tier: QualityTier): CombMesh {
+  const comb = createIncrementalComb(kind, frameNumber, tier);
+  while (!comb.prepareStep()) {
+    /* Synchronous use for warm-up and callers needing a complete comb. */
+  }
+  return comb;
+}
+
+/** Prepare a face before the lift and the other during it, without blocking the tap handler. */
+export function createIncrementalComb(
+  kind: FrameKind,
+  frameNumber: number,
+  tier: QualityTier,
+  firstFace: FrameFace = 'front',
+): CombMesh {
   const combDimensions = dimensions.comb;
   const shape: CellShape = {
     cellSize: millimetresToMetres(combCellSize('worker')),
@@ -992,24 +1012,120 @@ function createCombMesh(front: Comb, back: Comb, detail: CombContentDetail): Com
   };
   const midribOffset = millimetresToMetres(MIDRIB_OFFSET_MM);
 
-  // Both faces share the frame's wax, whose age comes from the colony state
-  // (ADR 0004); the renderer only maps it to a colour (R7).
-  const resources = createFaceResources(shape, waxPalette(front.waxAge), detail);
+  const resources: FaceResources = { geometries: new Map() };
 
   const group = new Group();
   group.name = 'Comb';
 
-  const frontFace = createFace('front', front, resources, shape.cellSize);
+  const frontFace = new Group();
+  frontFace.name = 'Comb_front';
   frontFace.position.x = midribOffset;
-  const backFace = createFace('back', back, resources, shape.cellSize);
+  const backFace = new Group();
+  backFace.name = 'Comb_back';
   backFace.position.x = -midribOffset;
+  // The back face mirrors the front across the comb's midrib.
+  backFace.rotation.y = Math.PI;
 
   group.add(frontFace, backFace);
+  let expectedFirstMeshes = Number.POSITIVE_INFINITY;
+  const firstGroup = firstFace === 'front' ? frontFace : backFace;
+  const otherGroup = firstFace === 'front' ? backFace : frontFace;
+
+  function* build(): Generator<BuildStep> {
+    const generate = kind === 'super' ? superComb : broodComb;
+    const front = generate(frameNumber, 'front');
+    const back = generate(frameNumber, 'back');
+    yield 'work';
+    // Both faces share the frame's wax, derived from colony state (ADR 0004).
+    const wax = waxPalette(front.waxAge);
+    const detail = combContentDetail(tier);
+    const present = new Set([...front.cells, ...back.cells]);
+    for (const content of CELL_CONTENTS) {
+      if (present.has(content)) {
+        resources.geometries.set(content, buildCellGeometry(content, shape, wax, detail));
+      }
+    }
+    yield 'work';
+    const firstComb = firstFace === 'front' ? front : back;
+    const otherFace = firstFace === 'front' ? 'back' : 'front';
+    const otherComb = firstFace === 'front' ? back : front;
+    yield* populateFace(firstFace, firstComb, resources, shape.cellSize, firstGroup, (count) => {
+      expectedFirstMeshes = count;
+    });
+    yield 'face'; // Never start the second face in the same draw as the first.
+    yield* populateFace(otherFace, otherComb, resources, shape.cellSize, otherGroup, () => {});
+  }
+  const steps = build();
+  let prepared = false;
+  let disposed = false;
+  let normalY = group.position.y;
+  let offscreenY: number | null = null;
+  let otherOffscreenY: number | null = null;
 
   return {
     group,
 
+    get firstFaceReady(): boolean {
+      return firstGroup.children.length === expectedFirstMeshes;
+    },
+
+    get isOffscreen(): boolean {
+      return offscreenY !== null;
+    },
+
+    prepareStep(maxMeshes = MAX_MESHES_PER_DRAW): boolean {
+      if (!prepared && !disposed) {
+        let meshesAdded = 0;
+        let instancesAdded = 0;
+        while (
+          meshesAdded < maxMeshes &&
+          instancesAdded <= MAX_INSTANCES_PER_DRAW - MAX_INSTANCES_PER_MESH &&
+          !prepared
+        ) {
+          const next = steps.next();
+          prepared = next.done === true;
+          if (next.value && typeof next.value === 'object') {
+            meshesAdded += 1;
+            instancesAdded += next.value.instances;
+          }
+          if (next.value === 'work' || next.value === 'face') break;
+        }
+        if (offscreenY !== null || otherOffscreenY !== null) {
+          group.traverse((child) => {
+            if (child instanceof InstancedMesh) {
+              child.frustumCulled =
+                offscreenY === null && (otherOffscreenY === null || child.parent !== otherGroup);
+            }
+          });
+        }
+      }
+      return prepared;
+    },
+
+    setPreparationPosition(y: number | null): void {
+      if (y !== null && offscreenY === null) normalY = group.position.y;
+      offscreenY = y;
+      group.position.y = y ?? normalY;
+      group.traverse((child) => {
+        if (child instanceof InstancedMesh) child.frustumCulled = y === null;
+      });
+    },
+
+    setOtherFacePreparationPosition(y: number | null): void {
+      if (otherOffscreenY === y) return;
+      otherOffscreenY = y;
+      otherGroup.position.y = y ?? 0;
+      otherGroup.traverse((child) => {
+        if (child instanceof InstancedMesh) child.frustumCulled = y === null;
+      });
+    },
+
     updateFacing(cameraPosition: Vector3): void {
+      if (otherOffscreenY !== null) {
+        firstGroup.visible = true;
+        otherGroup.visible = true;
+        return;
+      }
       // getWorldPosition refreshes the world matrix chain up to the front face,
       // which the animation may have just moved through its pivot.
       frontFace.getWorldPosition(facingWorldPosition);
@@ -1026,6 +1142,8 @@ function createCombMesh(front: Comb, back: Comb, detail: CombContentDetail): Com
     },
 
     dispose(): void {
+      disposed = true;
+      steps.return(undefined);
       // InstancedMesh.dispose() releases the per-instance matrix buffer; this
       // comb's geometries are its own (they bake its wax colour) so free them
       // too. The materials are shared with every other comb, so they stay.
