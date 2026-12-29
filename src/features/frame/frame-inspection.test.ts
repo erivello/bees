@@ -14,6 +14,7 @@ import {
 } from 'three';
 import type { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import {
+  advanceAnimationFrames,
   advanceAnimationTime as advanceClock,
   resetAnimationTime,
 } from '../../../tests/support/gsap-clock';
@@ -60,11 +61,11 @@ interface Harness {
 const activeInspections: FrameInspection[] = [];
 
 function advanceAnimationTime(seconds: number): void {
-  const steps = Math.ceil(seconds * 60);
-  for (let step = 0; step < steps; step += 1) {
-    advanceClock(seconds / steps);
-    for (const inspection of activeInspections) inspection.updateView();
-  }
+  advanceAnimationFrames(
+    seconds,
+    () => activeInspections.forEach((inspection) => inspection.updateView()),
+    () => activeInspections.some((inspection) => inspection.isPreparing),
+  );
 }
 
 function pointer(overrides: Partial<PointerEvent>): PointerEvent {
@@ -1377,8 +1378,107 @@ describe('rendering on demand with a frame held (R16.c)', () => {
   });
 });
 
-describe('scripted benchmark frame steps (R16)', () => {
-  it('does not build the whole comb on lift, and finishes both faces before turning or racking', () => {
+describe('comb preparation before a lift (R16)', () => {
+  it('shows a complete camera-facing face before rising and submits the hidden face before turn', () => {
+    const harness = createHarness({ tier: 'medium' });
+    expect(harness.inspection.liftNextFrame()).toBe(true);
+    const pivot = harness.frame.parent as Group;
+    const startY = pivot.position.y;
+    const comb = harness.frame.getObjectByName('Comb') as Group;
+    const front = comb.getObjectByName('Comb_front') as Group;
+    const back = comb.getObjectByName('Comb_back') as Group;
+    for (let frame = 0; frame < 2; frame += 1) {
+      harness.inspection.updateView();
+      expect(pivot.position.y).toBe(startY);
+      expect(comb.position.y).toBeLessThan(-100);
+      expect(front.visible).toBe(true);
+      expect(back.visible).toBe(true);
+      expect(harness.overlay.actions).not.toContain('Gira');
+      expect(harness.inspection.turnFrame()).toBe(false);
+    }
+    expect(harness.inspection.isPreparing).toBe(false);
+    expect(front.children.length).toBeGreaterThan(0);
+    expect(back.children.length).toBe(0);
+    harness.inspection.updateView();
+    expect(comb.position.y).toBeGreaterThan(0);
+    expect(front.children.length).toBeGreaterThan(0);
+    expect(back.position.y).toBeLessThan(-100);
+    expect(harness.overlay.actions).not.toContain('Gira');
+    harness.inspection.updateView();
+    harness.inspection.updateView();
+    expect(back.children.length).toBeGreaterThan(0);
+    expect(back.position.y).toBe(0);
+    expect(Number(front.visible) + Number(back.visible)).toBe(1);
+    // At 30 FPS the normal 0.8 s rise takes 24 frames; no post-rise wait.
+    for (let frame = 0; frame < 24; frame += 1) {
+      advanceClock(LIFT_SECONDS / 24);
+      harness.inspection.updateView();
+      expect(comb.position.y).toBeGreaterThan(0);
+      expect(front.children.length).toBeGreaterThan(0);
+      expect(back.children.length).toBeGreaterThan(0);
+    }
+    // GSAP's first scheduled sample starts at zero; allow its final tick.
+    advanceClock(LIFT_SECONDS / 24);
+    harness.inspection.updateView();
+    expect(harness.inspection.isAnimating).toBe(false);
+    expect(harness.overlay.actions).toContain('Gira');
+    harness.inspection.dispose();
+  });
+
+  it('frees the partially built comb when inspection is interrupted', () => {
+    const harness = createHarness();
+    expect(harness.inspection.liftNextFrame()).toBe(true);
+    harness.inspection.updateView();
+    const mesh = harness.frame.getObjectByName('Comb_empty_front') as InstancedMesh;
+    expect(mesh).toBeInstanceOf(InstancedMesh);
+    let instanceDisposed = false;
+    let geometryDisposed = false;
+    mesh.addEventListener('dispose', () => (instanceDisposed = true));
+    mesh.geometry.addEventListener('dispose', () => (geometryDisposed = true));
+    harness.inspection.dispose();
+    expect(instanceDisposed).toBe(true);
+    expect(geometryDisposed).toBe(true);
+    expect(harness.frame.getObjectByName('Comb')).toBeUndefined();
+  });
+
+  it('prepares the back first when the camera starts behind the frame', () => {
+    const harness = createHarness();
+    harness.camera.position.x = -2;
+    harness.camera.updateMatrixWorld(true);
+    expect(harness.inspection.liftNextFrame()).toBe(true);
+    harness.inspection.updateView();
+    const comb = harness.frame.getObjectByName('Comb') as Group;
+    const back = comb.getObjectByName('Comb_back') as Group;
+    const front = comb.getObjectByName('Comb_front') as Group;
+    expect(back.children.length).toBeGreaterThan(0);
+    expect(front.children.length).toBe(0);
+    harness.inspection.updateView();
+    expect(harness.inspection.isPreparing).toBe(false);
+    harness.inspection.updateView();
+    expect(front.position.y).toBeLessThan(-100);
+    expect(back.children.length).toBeGreaterThan(0);
+    harness.inspection.dispose();
+  });
+
+  it('does not offer turn or rack if the rise finishes before the other face is uploaded', () => {
+    const harness = createHarness();
+    expect(harness.inspection.liftNextFrame()).toBe(true);
+    harness.inspection.updateView();
+    harness.inspection.updateView();
+    harness.inspection.updateView(); // starts rise; other face only half prepared
+    advanceClock(LIFT_SECONDS + 0.1);
+    expect(harness.inspection.isAnimating).toBe(true);
+    expect(harness.overlay.actions).not.toContain('Gira');
+    expect(harness.inspection.turnFrame()).toBe(false);
+    harness.inspection.updateView(); // finishes building, but not yet drawn
+    expect(harness.overlay.actions).not.toContain('Gira');
+    harness.inspection.updateView(); // the completed other face has been submitted
+    expect(harness.inspection.isAnimating).toBe(false);
+    expect(harness.overlay.actions).toContain('Gira');
+    harness.inspection.dispose();
+  });
+
+  it('finishes both faces before turning or racking', () => {
     const harness = createHarness({ tier: 'minimum' });
     expect(harness.inspection.liftNextFrame()).toBe(true);
     expect(harness.frame.getObjectByName('Comb_empty_front')).toBeUndefined();
@@ -1408,7 +1508,9 @@ describe('scripted benchmark frame steps (R16)', () => {
     expect(high.geometry.getAttribute('position').count).toBeGreaterThan(minimumVertices);
     harness.inspection.dispose();
   });
+});
 
+describe('scripted benchmark frame steps (R16)', () => {
   it('lifts a frame, turns it, racks it and puts it back through the benchmark actions', () => {
     const harness = createHarness({ frameNumber: 4 });
 

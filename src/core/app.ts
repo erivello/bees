@@ -348,7 +348,7 @@ export async function createApp(
     // The benchmark drives the camera and the hive before the draw, then reads
     // the frame's draw calls and timing after it.
     benchmark?.beforeFrame(now);
-    // Draw only the held comb's face that opens toward the camera (R16).
+    // Prepare the comb before the rise, then draw its camera-facing face (R16).
     frameInspection?.updateView();
     effects.render();
     debugOverlay?.frame(now);

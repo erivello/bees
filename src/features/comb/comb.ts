@@ -20,6 +20,7 @@ import {
   type CellContent,
   type Comb,
   type FrameFace,
+  type FrameKind,
   type WaxAge,
 } from '../../domain/comb';
 import { combContentDetail, type CombContentDetail } from '../../domain/comb-detail';
@@ -139,11 +140,16 @@ const CONTENT_ROUGHNESS: Record<CellContent, number> = {
   undrawnFoundation: 0.72,
 };
 
-/** A built comb face, ready to hang on a frame, plus its GPU resources. */
+/** A comb being prepared or ready to hang on a frame, plus its GPU resources. */
 export interface CombMesh {
   readonly group: Group;
-  /** Builds at most one content bucket per call; true once both faces are ready. */
+  /** Builds at most six content buckets per call; true once both faces are ready. */
   prepareStep(): boolean;
+  readonly firstFaceReady: boolean;
+  /** Submits the meshes outside the camera while preparing a box frame. */
+  setPreparationPosition(y: number | null): void;
+  /** Submits the second face offscreen while the first face rises into view. */
+  setOtherFacePreparationPosition(y: number | null): void;
   /**
    * Shows only the face whose cell openings point at the camera, hiding the
    * other. Both faces share the same silhouette and sit a millimetre apart on
@@ -937,11 +943,7 @@ function* populateFace(
  * held frame keeps real 3D cells at Minimum on the WebGL 2 fallback.
  */
 export function createComb(frameNumber: number, tier: QualityTier = 'high'): CombMesh {
-  const comb = createIncrementalComb('brood', frameNumber, tier);
-  while (!comb.prepareStep()) {
-    /* Synchronous use for warm-up and callers needing a complete comb. */
-  }
-  return comb;
+  return completeComb('brood', frameNumber, tier);
 }
 
 /**
@@ -952,7 +954,11 @@ export function createComb(frameNumber: number, tier: QualityTier = 'high'): Com
  * contents as it does for a brood comb (R6).
  */
 export function createSuperComb(frameNumber: number, tier: QualityTier = 'high'): CombMesh {
-  const comb = createIncrementalComb('super', frameNumber, tier);
+  return completeComb('super', frameNumber, tier);
+}
+
+function completeComb(kind: FrameKind, frameNumber: number, tier: QualityTier): CombMesh {
+  const comb = createIncrementalComb(kind, frameNumber, tier);
   while (!comb.prepareStep()) {
     /* Synchronous use for warm-up and callers needing a complete comb. */
   }
@@ -961,9 +967,10 @@ export function createSuperComb(frameNumber: number, tier: QualityTier = 'high')
 
 /** Prepare a frame's comb during its lift, rather than blocking its tap handler. */
 export function createIncrementalComb(
-  kind: 'brood' | 'super',
+  kind: FrameKind,
   frameNumber: number,
   tier: QualityTier,
+  firstFace: FrameFace = 'front',
 ): CombMesh {
   const combDimensions = dimensions.comb;
   const shape: CellShape = {
@@ -978,8 +985,6 @@ export function createIncrementalComb(
   };
   const midribOffset = millimetresToMetres(MIDRIB_OFFSET_MM);
 
-  // Both faces share the frame's wax, whose age comes from the colony state
-  // (ADR 0004); the renderer only maps it to a colour (R7).
   const resources: FaceResources = { geometries: new Map() };
 
   const group = new Group();
@@ -991,40 +996,116 @@ export function createIncrementalComb(
   const backFace = new Group();
   backFace.name = 'Comb_back';
   backFace.position.x = -midribOffset;
+  // The back face mirrors the front across the comb's midrib.
   backFace.rotation.y = Math.PI;
 
   group.add(frontFace, backFace);
+  let expectedMeshes = 0;
+  let expectedFirstMeshes = 0;
+  const firstGroup = firstFace === 'front' ? frontFace : backFace;
+  const otherGroup = firstFace === 'front' ? backFace : frontFace;
 
   function* build(): Generator<void> {
     const generate = kind === 'super' ? superComb : broodComb;
     const front = generate(frameNumber, 'front');
-    yield;
     const back = generate(frameNumber, 'back');
-    yield;
+    // Both faces share the frame's wax, derived from colony state (ADR 0004).
     const wax = waxPalette(front.waxAge);
     const detail = combContentDetail(tier);
+    const present = new Set([...front.cells, ...back.cells]);
+    const frontContents = new Set(front.cells);
+    const backContents = new Set(back.cells);
+    expectedFirstMeshes = [...CELL_CONTENTS].filter((content) =>
+      (firstFace === 'front' ? frontContents : backContents).has(content),
+    ).length;
+    expectedMeshes =
+      [...CELL_CONTENTS].filter((content) => frontContents.has(content)).length +
+      [...CELL_CONTENTS].filter((content) => backContents.has(content)).length;
     for (const content of CELL_CONTENTS) {
-      resources.geometries.set(content, buildCellGeometry(content, shape, wax, detail));
-      yield;
+      if (present.has(content)) {
+        resources.geometries.set(content, buildCellGeometry(content, shape, wax, detail));
+      }
     }
-    yield* populateFace('front', front, resources, shape.cellSize, frontFace);
-    yield* populateFace('back', back, resources, shape.cellSize, backFace);
+    yield* populateFace(
+      firstFace,
+      firstFace === 'front' ? front : back,
+      resources,
+      shape.cellSize,
+      firstGroup,
+    );
+    const otherFace = firstFace === 'front' ? 'back' : 'front';
+    yield* populateFace(
+      otherFace,
+      otherFace === 'front' ? front : back,
+      resources,
+      shape.cellSize,
+      otherGroup,
+    );
   }
   const steps = build();
   let prepared = false;
   let disposed = false;
+  let normalY = group.position.y;
+  let offscreenY: number | null = null;
+  let otherOffscreenY: number | null = null;
 
   return {
     group,
 
+    get firstFaceReady(): boolean {
+      return firstGroup.children.length === expectedFirstMeshes && expectedFirstMeshes > 0;
+    },
+
     prepareStep(): boolean {
       if (!prepared && !disposed) {
-        prepared = steps.next().done === true;
+        let meshesAdded = 0;
+        while (meshesAdded < 6 && !prepared) {
+          // Non-visual domain, geometry and bucketing work fits in the same
+          // step; cap the first-time matrix uploads at six meshes per draw.
+          const before = frontFace.children.length + backFace.children.length;
+          prepared = steps.next().done === true;
+          meshesAdded += frontFace.children.length + backFace.children.length - before;
+        }
+        if (frontFace.children.length + backFace.children.length === expectedMeshes) {
+          prepared = true;
+          steps.return(undefined);
+        }
+        if (offscreenY !== null || otherOffscreenY !== null) {
+          group.traverse((child) => {
+            if (child instanceof InstancedMesh) {
+              child.frustumCulled =
+                offscreenY === null && (otherOffscreenY === null || child.parent !== otherGroup);
+            }
+          });
+        }
       }
       return prepared;
     },
 
+    setPreparationPosition(y: number | null): void {
+      if (y !== null && offscreenY === null) normalY = group.position.y;
+      offscreenY = y;
+      group.position.y = y ?? normalY;
+      group.traverse((child) => {
+        if (child instanceof InstancedMesh) child.frustumCulled = y === null;
+      });
+    },
+
+    setOtherFacePreparationPosition(y: number | null): void {
+      if (otherOffscreenY === y) return;
+      otherOffscreenY = y;
+      otherGroup.position.y = y ?? 0;
+      otherGroup.traverse((child) => {
+        if (child instanceof InstancedMesh) child.frustumCulled = y === null;
+      });
+    },
+
     updateFacing(cameraPosition: Vector3): void {
+      if (otherOffscreenY !== null) {
+        firstGroup.visible = true;
+        otherGroup.visible = true;
+        return;
+      }
       // getWorldPosition refreshes the world matrix chain up to the front face,
       // which the animation may have just moved through its pivot.
       frontFace.getWorldPosition(facingWorldPosition);

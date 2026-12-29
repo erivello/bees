@@ -1,6 +1,6 @@
-import { describe, expect, it } from 'vitest';
-import { InstancedMesh, Mesh, Vector3, type Material } from 'three';
-import { CELL_CONTENTS, springFrameRole } from '../../domain/comb';
+import { describe, expect, it, vi } from 'vitest';
+import { BufferGeometry, InstancedMesh, Mesh, Vector3, type Material } from 'three';
+import { broodComb, CELL_CONTENTS, springFrameRole } from '../../domain/comb';
 import { dimensions, millimetresToMetres } from '../../domain/dimensions';
 import { skipsScreenSpaceAO } from '../environment/screen-space-ao';
 import { createComb, createIncrementalComb, createSuperComb } from './comb';
@@ -14,7 +14,7 @@ describe('instanced comb rendering', () => {
       steps += 1;
       expect(steps).toBeLessThan(50);
     }
-    expect(steps).toBeGreaterThan(20);
+    expect(steps).toBeGreaterThan(2);
     expect(comb.group.getObjectByName('Comb_empty_back')).toBeInstanceOf(InstancedMesh);
     comb.dispose();
   });
@@ -23,7 +23,7 @@ describe('instanced comb rendering', () => {
     const first = createIncrementalComb('brood', 4, 'medium');
     const second = createIncrementalComb('brood', 5, 'medium');
     const superComb = createIncrementalComb('super', 2, 'minimum');
-    for (let step = 0; step < 20; step += 1) first.prepareStep();
+    first.prepareStep();
     first.dispose();
     expect(first.prepareStep()).toBe(false);
     while (!second.prepareStep()) {
@@ -39,6 +39,48 @@ describe('instanced comb rendering', () => {
     second.dispose();
     expect(b.geometry.getAttribute('position').count).toBeGreaterThan(0);
     superComb.dispose();
+  });
+
+  it('disposes every owned geometry and instance buffer, including an interrupted build', () => {
+    const first = createIncrementalComb('brood', 4, 'medium');
+    const second = createComb(5, 'medium');
+    first.prepareStep();
+    const tracked = (comb: ReturnType<typeof createComb>) => {
+      const meshes: InstancedMesh[] = [];
+      const geometries = new Set<InstancedMesh['geometry']>();
+      const events: string[] = [];
+      comb.group.traverse((child) => {
+        if (!(child instanceof InstancedMesh)) return;
+        meshes.push(child);
+        child.addEventListener('dispose', () => events.push('instance'));
+        if (!geometries.has(child.geometry)) {
+          geometries.add(child.geometry);
+          child.geometry.addEventListener('dispose', () => events.push('geometry'));
+        }
+      });
+      return { meshes, geometries, events };
+    };
+    const partial = tracked(first);
+    const live = tracked(second);
+    expect(partial.meshes.length).toBeGreaterThan(0);
+    expect(partial.meshes.length).toBeLessThan(live.meshes.length);
+    const disposedGeometry = vi.spyOn(BufferGeometry.prototype, 'dispose');
+    first.dispose();
+    expect(partial.events.filter((event) => event === 'instance')).toHaveLength(
+      partial.meshes.length,
+    );
+    expect(partial.events.filter((event) => event === 'geometry')).toHaveLength(
+      partial.geometries.size,
+    );
+    // The first step also built geometries whose meshes have not been added yet.
+    expect(disposedGeometry).toHaveBeenCalledTimes(
+      new Set([...broodComb(4, 'front').cells, ...broodComb(4, 'back').cells]).size,
+    );
+    expect(live.events).toHaveLength(0);
+    second.dispose();
+    expect(live.events.filter((event) => event === 'instance')).toHaveLength(live.meshes.length);
+    expect(live.events.filter((event) => event === 'geometry')).toHaveLength(live.geometries.size);
+    disposedGeometry.mockRestore();
   });
   it('builds both faces as instanced cells, never one mesh per cell (ADR 0005)', () => {
     const comb = createComb(5);
