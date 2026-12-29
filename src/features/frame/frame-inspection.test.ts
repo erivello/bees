@@ -13,7 +13,10 @@ import {
   type Object3D,
 } from 'three';
 import type { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { advanceAnimationTime, resetAnimationTime } from '../../../tests/support/gsap-clock';
+import {
+  advanceAnimationTime as advanceClock,
+  resetAnimationTime,
+} from '../../../tests/support/gsap-clock';
 import { springFrameRole, type FrameKind } from '../../domain/comb';
 import { dimensions, frameBottomInBox, millimetresToMetres } from '../../domain/dimensions';
 import { frameRackSlotOffsets } from '../../domain/frame-rack';
@@ -52,6 +55,16 @@ interface Harness {
   setTier(value: QualityTier): void;
   fire(type: 'pointerdown' | 'pointermove' | 'pointerup', event: PointerEvent): void;
   wheel(deltaY: number): void;
+}
+
+const activeInspections: FrameInspection[] = [];
+
+function advanceAnimationTime(seconds: number): void {
+  const steps = Math.ceil(seconds * 60);
+  for (let step = 0; step < steps; step += 1) {
+    advanceClock(seconds / steps);
+    for (const inspection of activeInspections) inspection.updateView();
+  }
 }
 
 function pointer(overrides: Partial<PointerEvent>): PointerEvent {
@@ -217,6 +230,7 @@ function createHarness(options: HarnessOptions = {}): Harness {
       renderRequests += 1;
     },
   });
+  activeInspections.push(inspection);
 
   return {
     inspection,
@@ -334,7 +348,10 @@ const RETURN_SECONDS = 0.7;
 const TURN_SECONDS = 0.6;
 const HANG_SECONDS = UPRIGHT_SECONDS + RETURN_SECONDS;
 
-beforeEach(resetAnimationTime);
+beforeEach(() => {
+  resetAnimationTime();
+  activeInspections.length = 0;
+});
 
 describe('lifting each of the ten brood frames', () => {
   for (let frameNumber = 1; frameNumber <= dimensions.broodBox.frameCount; frameNumber += 1) {
@@ -1361,6 +1378,37 @@ describe('rendering on demand with a frame held (R16.c)', () => {
 });
 
 describe('scripted benchmark frame steps (R16)', () => {
+  it('does not build the whole comb on lift, and finishes both faces before turning or racking', () => {
+    const harness = createHarness({ tier: 'minimum' });
+    expect(harness.inspection.liftNextFrame()).toBe(true);
+    expect(harness.frame.getObjectByName('Comb_empty_front')).toBeUndefined();
+    advanceAnimationTime(LIFT_SECONDS);
+    expect(harness.inspection.isAnimating).toBe(false);
+    expect(harness.frame.getObjectByName('Comb_empty_back')).toBeInstanceOf(InstancedMesh);
+    expect(harness.inspection.turnFrame()).toBe(true);
+    advanceAnimationTime(TURN_SECONDS);
+    expect(harness.inspection.hangFrame()).toBe(true);
+    advanceAnimationTime(HANG_SECONDS);
+    expect(harness.frame.getObjectByName('Comb_empty_back')).toBeInstanceOf(InstancedMesh);
+    harness.inspection.dispose();
+  });
+
+  it('uses the new tier when a frame is lifted again after a tier change', () => {
+    const harness = createHarness({ tier: 'minimum' });
+    expect(harness.inspection.liftNextFrame()).toBe(true);
+    advanceAnimationTime(LIFT_SECONDS);
+    const minimum = harness.frame.getObjectByName('Comb_matureLarva_front') as InstancedMesh;
+    const minimumVertices = minimum.geometry.getAttribute('position').count;
+    expect(harness.inspection.putBackFrame()).toBe(true);
+    advanceAnimationTime(UPRIGHT_SECONDS + RETURN_SECONDS);
+    harness.setTier('high');
+    expect(harness.inspection.liftNextFrame()).toBe(true);
+    advanceAnimationTime(LIFT_SECONDS);
+    const high = harness.frame.getObjectByName('Comb_matureLarva_front') as InstancedMesh;
+    expect(high.geometry.getAttribute('position').count).toBeGreaterThan(minimumVertices);
+    harness.inspection.dispose();
+  });
+
   it('lifts a frame, turns it, racks it and puts it back through the benchmark actions', () => {
     const harness = createHarness({ frameNumber: 4 });
 

@@ -9,7 +9,10 @@ import {
   type Object3D,
 } from 'three';
 import type { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { advanceAnimationTime, resetAnimationTime } from '../../../tests/support/gsap-clock';
+import {
+  advanceAnimationTime as advanceClock,
+  resetAnimationTime,
+} from '../../../tests/support/gsap-clock';
 import type { FrameKind } from '../../domain/comb';
 import { dimensions, millimetresToMetres } from '../../domain/dimensions';
 import { focusTarget } from '../../domain/focus';
@@ -31,6 +34,15 @@ const UPRIGHT_SECONDS = 0.3;
 const RETURN_SECONDS = 0.7;
 const HANG_SECONDS = UPRIGHT_SECONDS + RETURN_SECONDS;
 const MOVE_SECONDS = 1;
+let activeFrameInspection: FrameInspection | null = null;
+
+function advanceAnimationTime(seconds: number): void {
+  const steps = Math.ceil(seconds * 60);
+  for (let step = 0; step < steps; step += 1) {
+    advanceClock(seconds / steps);
+    activeFrameInspection?.updateView();
+  }
+}
 
 type PointerListener = (event: PointerEvent) => void;
 
@@ -185,6 +197,7 @@ function createHarness(): Harness {
       renderRequests += 1;
     },
   });
+  activeFrameInspection = frameInspection;
 
   const blocked: RemovableComponent[] = [];
   hiveInspection = createHiveInspection(hive, camera, fakeDomElement(hiveListeners), {

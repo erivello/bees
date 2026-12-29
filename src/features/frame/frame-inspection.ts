@@ -31,7 +31,7 @@ import {
 } from '../../domain/model-contract';
 import { qualitySettings, type QualityTier } from '../../domain/quality';
 import { setFrameShadowCasting } from '../hive/frame-shadows';
-import { createComb, createSuperComb, type CombMesh } from '../comb/comb';
+import { createIncrementalComb, type CombMesh } from '../comb/comb';
 import type { LoadedHive } from '../hive/hive';
 import type { Overlay } from '../ui/overlay';
 import { frameLabel } from './frame-label';
@@ -229,6 +229,10 @@ interface HeldFrame {
   readonly cameraOffset: Vector3;
   /** Multiplier of `cameraOffset`: 1 at the default distance. */
   zoom: number;
+  /** One complete draw of both faces must happen before the back is hidden. */
+  preparationDrawn: boolean;
+  liftFinished: boolean;
+  finishLift: () => void;
 }
 
 interface PickedFrame {
@@ -487,7 +491,7 @@ export function createFrameInspection(options: FrameInspectionOptions): FrameIns
       removeRackCombPicker(comb);
     } else {
       const tier = options.getQualityTier();
-      comb = kind === 'super' ? createSuperComb(number, tier) : createComb(number, tier);
+      comb = createIncrementalComb(kind, number, tier);
       comb.group.position.y = millimetresToMetres(
         (frameDims.bottomBarThickness + box.frameHeight - frameDims.topBarThickness) / 2,
       );
@@ -523,6 +527,9 @@ export function createFrameInspection(options: FrameInspectionOptions): FrameIns
       savedTarget,
       cameraOffset,
       zoom: 1,
+      preparationDrawn: fromRack,
+      liftFinished: false,
+      finishLift: () => {},
     };
 
     const timeline = gsap.timeline();
@@ -568,7 +575,8 @@ export function createFrameInspection(options: FrameInspectionOptions): FrameIns
         0,
       );
     }
-    timeline.eventCallback('onComplete', () => {
+    const finishLift = (): void => {
+      if (held?.liftFinished !== true || !held.preparationDrawn || motion !== timeline) return;
       frame.quaternion.copy(frameNeutral);
       if (motion === timeline) {
         motion = null;
@@ -576,6 +584,11 @@ export function createFrameInspection(options: FrameInspectionOptions): FrameIns
       // Offer the ways to work on the frame only once it has arrived, so the
       // buttons never ignore the first click during the lift.
       showHeldControls(label, kind);
+    };
+    held.finishLift = finishLift;
+    timeline.eventCallback('onComplete', () => {
+      if (held) held.liftFinished = true;
+      finishLift();
     });
     motion = timeline;
     return true;
@@ -1094,7 +1107,17 @@ export function createFrameInspection(options: FrameInspectionOptions): FrameIns
 
     updateView(): void {
       if (held !== null) {
-        held.comb.updateFacing(camera.position);
+        if (!held.preparationDrawn) {
+          // A single bucket is added per draw, spreading matrix uploads and
+          // render-object creation over the lift. Both faces are submitted so
+          // turning (or showing both on the rack) has no first-draw upload.
+          if (held.comb.prepareStep()) {
+            held.preparationDrawn = true;
+          }
+        } else {
+          held.comb.updateFacing(camera.position);
+          held.finishLift();
+        }
       }
     },
 

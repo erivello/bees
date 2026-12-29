@@ -3,9 +3,43 @@ import { InstancedMesh, Mesh, Vector3, type Material } from 'three';
 import { CELL_CONTENTS, springFrameRole } from '../../domain/comb';
 import { dimensions, millimetresToMetres } from '../../domain/dimensions';
 import { skipsScreenSpaceAO } from '../environment/screen-space-ao';
-import { createComb, createSuperComb } from './comb';
+import { createComb, createIncrementalComb, createSuperComb } from './comb';
 
 describe('instanced comb rendering', () => {
+  it('builds one bucket per step, including both faces before a turn', () => {
+    const comb = createIncrementalComb('brood', 5, 'medium');
+    expect(comb.group.getObjectByName('Comb_empty_front')).toBeUndefined();
+    let steps = 0;
+    while (!comb.prepareStep()) {
+      steps += 1;
+      expect(steps).toBeLessThan(50);
+    }
+    expect(steps).toBeGreaterThan(20);
+    expect(comb.group.getObjectByName('Comb_empty_back')).toBeInstanceOf(InstancedMesh);
+    comb.dispose();
+  });
+
+  it('keeps independent instance buffers for concurrent combs and frees partial builds', () => {
+    const first = createIncrementalComb('brood', 4, 'medium');
+    const second = createIncrementalComb('brood', 5, 'medium');
+    const superComb = createIncrementalComb('super', 2, 'minimum');
+    for (let step = 0; step < 20; step += 1) first.prepareStep();
+    first.dispose();
+    expect(first.prepareStep()).toBe(false);
+    while (!second.prepareStep()) {
+      /* drain */
+    }
+    while (!superComb.prepareStep()) {
+      /* drain */
+    }
+    const a = second.group.getObjectByName('Comb_empty_front') as InstancedMesh;
+    const b = superComb.group.getObjectByName('Comb_empty_front') as InstancedMesh;
+    expect(a.instanceMatrix).not.toBe(b.instanceMatrix);
+    expect(a.count).toBeGreaterThan(0);
+    second.dispose();
+    expect(b.geometry.getAttribute('position').count).toBeGreaterThan(0);
+    superComb.dispose();
+  });
   it('builds both faces as instanced cells, never one mesh per cell (ADR 0005)', () => {
     const comb = createComb(5);
     const instanced: InstancedMesh[] = [];
