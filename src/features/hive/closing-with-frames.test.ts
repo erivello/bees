@@ -177,6 +177,7 @@ function createHarness(): Harness {
   let hiveInspection: HiveInspection | null = null;
   let renderRequests = 0;
   const workerBee: WorkerBeeModel = {
+    advance: () => {},
     parts: [{ geometry: new BoxGeometry(0.002, 0.003, 0.01), material: new MeshBasicMaterial() }],
   };
   const frameInspection = createFrameInspection({

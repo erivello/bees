@@ -37,6 +37,36 @@ export interface BeePlacement {
   readonly scale: number;
   /** How far the cappings under the bee lift it off the cell openings, in millimetres. */
   readonly rise: number;
+  /** Seeded motion; a zero radius means this worker stays at its cell. */
+  readonly walk: BeeWalk;
+}
+
+export interface BeeWalk {
+  /** Radius of a closed route, in millimetres; zero for a stationary bee. */
+  readonly radius: number;
+  /** Radians per second, signed so neighbours move in different directions. */
+  readonly speed: number;
+  readonly phase: number;
+}
+
+/** Heading tangent to the circular walk, or the original heading when still. */
+export function beeHeadingAt(bee: BeePlacement, seconds: number): number {
+  return bee.walk.radius === 0 ? bee.heading : bee.heading + seconds * bee.walk.speed;
+}
+
+/** A closed, head-first path shared by the CPU and the TSL vertex transform. */
+export function beePositionAt(
+  bee: BeePlacement,
+  seconds: number,
+  kind: FrameKind,
+  dimensionsInUse: HiveDimensions = dimensions,
+): { u: number; v: number } {
+  const { width, height } = combFaceSize(kind, dimensionsInUse);
+  const angle = bee.walk.phase + seconds * bee.walk.speed;
+  return {
+    u: bee.u + (2 * bee.walk.radius * (Math.cos(angle) - Math.cos(bee.walk.phase))) / width,
+    v: bee.v - (2 * bee.walk.radius * (Math.sin(angle) - Math.sin(bee.walk.phase))) / height,
+  };
 }
 
 /** The workers on both faces of a frame, generated together from the seed. */
@@ -74,12 +104,18 @@ const HEADING_TRIES = 8;
 const NEAR_ROWS = 2;
 /** Points along the body, as fractions of its half length, that rest on the comb. */
 const BODY_POINTS = [-0.6, 0, 0.6] as const;
+const WALKER_FRACTION = 0.22;
+const WALK_RADIUS_CELLS = 2.5;
+const WALK_SPEED_MIN = 0.3;
+const WALK_SPEED_SPAN = 0.3;
+const WALK_SAMPLES = 32;
 
 /**
  * Salt that keeps the worker stream independent from the comb cell stream for
  * the same frame and face, so bee jitter is not correlated with cell contents.
  */
 const BEE_SEED_SALT = 0x1f83d9ab;
+const WALK_SEED_SALT = 0x5be0cd19;
 
 /** The colony role of a frame, with the super as its own role. */
 function frameRole(
@@ -140,6 +176,7 @@ function placeWorkers(
   size: { width: number; height: number },
   verticalMin: number,
   random: () => number,
+  walkRandom: () => number,
   dimensionsInUse: HiveDimensions,
 ): BeePlacement[] {
   const { workerBee } = dimensionsInUse;
@@ -189,19 +226,57 @@ function placeWorkers(
       }
     }
 
-    const rise = Math.max(
-      ...BODY_POINTS.map((point) =>
-        cappingRise(
-          combContentAt(
-            comb,
-            x + body.alongX * point * halfLength,
-            y + body.alongY * point * halfLength,
+    // Reserve the entire path plus a body-length from the comb boundary. A
+    // fixed capping clearance sampled over the swept path prevents a walker
+    // from disappearing into raised brood and honey caps.
+    const available = Math.min(
+      size.width / 2 - Math.abs(x),
+      size.height / 2 - Math.abs(y),
+      y - (verticalMin * size.height) / 2,
+    );
+    // Same draw from the placement stream as before walking was added.
+    const scale = SCALE_MIN + random() * SCALE_VARIATION;
+    const bodyReach = (halfLength + workerBee.legSpan / 2) * scale;
+    const radius =
+      walkRandom() < WALKER_FRACTION
+        ? Math.max(
+            0,
+            Math.min(
+              dimensionsInUse.comb.cellSize * WALK_RADIUS_CELLS,
+              (available - bodyReach) / 2,
+            ),
+          )
+        : 0;
+    const speed =
+      radius > 0
+        ? (walkRandom() < 0.5 ? -1 : 1) * (WALK_SPEED_MIN + walkRandom() * WALK_SPEED_SPAN)
+        : 0;
+    const walk: BeeWalk = {
+      radius,
+      speed,
+      phase: radius > 0 ? heading - (Math.sign(speed) * Math.PI) / 2 : walkRandom() * Math.PI * 2,
+    };
+    let rise = 0;
+    for (let sample = 0; sample <= (radius > 0 ? WALK_SAMPLES : 0); sample += 1) {
+      const angle = walk.phase + (2 * Math.PI * sample) / WALK_SAMPLES;
+      const offsetX = radius * (Math.cos(angle) - Math.cos(walk.phase));
+      const offsetY = -radius * (Math.sin(angle) - Math.sin(walk.phase));
+      const direction = radius > 0 ? angle + (Math.sign(speed) * Math.PI) / 2 : heading;
+      for (const point of BODY_POINTS) {
+        rise = Math.max(
+          rise,
+          cappingRise(
+            combContentAt(
+              comb,
+              x + offsetX + Math.cos(direction) * point * halfLength,
+              y + offsetY - Math.sin(direction) * point * halfLength,
+              dimensionsInUse,
+            ),
             dimensionsInUse,
           ),
-          dimensionsInUse,
-        ),
-      ),
-    );
+        );
+      }
+    }
 
     bodies.push(body);
     bees.push({
@@ -209,8 +284,9 @@ function placeWorkers(
       u,
       v,
       heading,
-      scale: SCALE_MIN + random() * SCALE_VARIATION,
+      scale,
       rise,
+      walk,
     });
   }
 
@@ -240,6 +316,7 @@ export function faceBees(
     // workers stay on the new comb above the same limit the cells use (R2.b).
     role === 'side' ? combFoundationTop(dimensionsInUse) : -1,
     mulberry32((frameFaceSeed(kind, frameNumber, face, colonySeed) ^ BEE_SEED_SALT) >>> 0),
+    mulberry32((frameFaceSeed(kind, frameNumber, face, colonySeed) ^ WALK_SEED_SALT) >>> 0),
     dimensionsInUse,
   );
 }

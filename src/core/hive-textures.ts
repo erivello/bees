@@ -8,7 +8,7 @@ import {
   type Object3D,
   type Texture,
 } from 'three';
-import type { WebGPURenderer } from 'three/webgpu';
+import { MeshStandardNodeMaterial, type WebGPURenderer } from 'three/webgpu';
 import { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js';
 import {
   HIVE_TEXTURE_SETS,
@@ -96,7 +96,9 @@ export function applyTextureSetsToMaterials(
   sets: HiveTextureSets,
 ): void {
   for (const material of materials) {
-    if (!(material instanceof MeshStandardMaterial)) {
+    if (!(
+      material instanceof MeshStandardMaterial || material instanceof MeshStandardNodeMaterial
+    )) {
       continue;
     }
 

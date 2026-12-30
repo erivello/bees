@@ -13,7 +13,7 @@ import { applyTextureSetsToMaterials } from '../../core/hive-textures';
 import type { BeePlacement } from '../../domain/bees';
 import { dimensions, millimetresToMetres } from '../../domain/dimensions';
 import { WORKER_BEE_MATERIALS, WORKER_BEE_NODES } from '../../domain/model-contract';
-import { createBeeSwarm, mergeWorkerBeeParts } from './bees';
+import { createBeeSwarm, disposeBeeSwarm, mergeWorkerBeeParts } from './bees';
 
 /** A stand-in for the worker GLB: one box per documented node. */
 function createModel(skipped?: string): Group {
@@ -71,7 +71,15 @@ describe('worker bee model', () => {
 describe('bee swarm', () => {
   it('stands each bee on the comb, back outwards, lifted by the cappings', () => {
     const model = mergeWorkerBeeParts(createModel());
-    const bee: BeePlacement = { type: 'worker', u: 0, v: 0, heading: 0, scale: 1, rise: 2 };
+    const bee: BeePlacement = {
+      type: 'worker',
+      u: 0,
+      v: 0,
+      heading: 0,
+      scale: 1,
+      rise: 2,
+      walk: { radius: 15, speed: 0.7, phase: 0 },
+    };
     const mesh = createBeeSwarm([bee], model, 'brood', 'front').children[0] as InstancedMesh;
 
     const matrix = new Matrix4();
@@ -82,5 +90,36 @@ describe('bee swarm', () => {
     // The body lies along the direction the domain calls heading 0.
     expect(new Vector3(0, 0, 1).transformDirection(matrix).z).toBeCloseTo(1);
     expect(mesh.castShadow).toBe(false);
+    expect(mesh.frustumCulled).toBe(false);
+    expect(mesh.geometry.getAttribute('beeMotion').array.slice(0, 4)).toEqual(
+      new Float32Array([0, 0.7, 0.015, 1]),
+    );
+  });
+
+  it('disposes private instance data without releasing shared model buffers', () => {
+    const model = mergeWorkerBeeParts(createModel());
+    const bee: BeePlacement = {
+      type: 'worker',
+      u: 0,
+      v: 0,
+      heading: 0,
+      scale: 1,
+      rise: 0,
+      walk: { radius: 0, speed: 0, phase: 0 },
+    };
+    const first = createBeeSwarm([bee], model, 'brood', 'front');
+    const second = createBeeSwarm([bee], model, 'brood', 'back');
+    const mesh = first.children[0] as InstancedMesh;
+    const other = second.children[0] as InstancedMesh;
+    const shared = model.parts[0]?.geometry.getAttribute('position');
+    expect(mesh.geometry.getAttribute('position')).toBe(shared);
+    expect(other.geometry.getAttribute('position')).toBe(shared);
+
+    disposeBeeSwarm(first);
+    expect(mesh.geometry.getAttribute('position')).toBeUndefined();
+    expect(mesh.geometry.getIndex()).toBeNull();
+    expect(other.geometry.getAttribute('position')).toBe(shared);
+    expect(model.parts[0]?.geometry.getAttribute('position')).toBe(shared);
+    disposeBeeSwarm(second);
   });
 });

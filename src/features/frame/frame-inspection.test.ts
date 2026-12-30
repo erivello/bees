@@ -221,6 +221,7 @@ function createHarness(options: HarnessOptions = {}): Harness {
   // A two-part stand-in for the worker GLB, enough to check that bees are
   // instanced, one InstancedMesh per part.
   const workerBee: WorkerBeeModel = {
+    advance: () => {},
     parts: [
       {
         geometry: new BoxGeometry(0.002, 0.003, 0.01),

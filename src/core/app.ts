@@ -82,6 +82,7 @@ const WARM_UP_BEE: BeePlacement = {
   heading: 0.5,
   scale: 1,
   rise: 0,
+  walk: { radius: 5, speed: 0.8, phase: 0.5 - Math.PI / 2 },
 };
 
 /** Resolves on the browser's next animation frame. */
@@ -347,6 +348,7 @@ export async function createApp(
   };
   window.addEventListener('resize', resize);
 
+  let lastBeeFrame: number | null = null;
   startLoop(() => {
     const now = performance.now();
     const benchmarkRunning = benchmark?.isRunning ?? false;
@@ -365,7 +367,15 @@ export async function createApp(
     const liveBees = frameInspection?.beesInView() ?? false;
     const render = scheduler.shouldRender({ input: interacting, damping, animating, liveBees });
     if (!render) {
+      lastBeeFrame = null;
       return;
+    }
+
+    if (liveBees && workerBee !== null) {
+      workerBee.advance(lastBeeFrame === null ? 0 : (now - lastBeeFrame) / 1000);
+      lastBeeFrame = now;
+    } else {
+      lastBeeFrame = null;
     }
 
     // Advancing the controls only while drawing keeps their damping tail

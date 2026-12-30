@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { beesPerFace, frameBees } from './bees';
+import { beeHeadingAt, beePositionAt, beesPerFace, frameBees } from './bees';
 import {
   broodComb,
   cappingRise,
@@ -88,6 +88,103 @@ describe('frame bees (SPEC §5, ADR 0004)', () => {
     const foundationTop = combFoundationTop();
     for (const bee of [...bees.front, ...bees.back]) {
       expect(bee.v).toBeGreaterThanOrEqual(foundationTop);
+    }
+  });
+
+  it('mixes stationary workers with walkers whose seeded paths uncover cells', () => {
+    const bees = frameBees('brood', CENTRAL_BROOD_FRAME).front;
+    const walkers = bees.filter((bee) => bee.walk.radius > 0);
+    expect(walkers.length).toBeGreaterThan(150);
+    expect(walkers.length).toBeLessThan(300);
+    expect(bees.some((bee) => bee.walk.radius === 0)).toBe(true);
+    expect(walkers.some((bee) => bee.walk.speed < 0)).toBe(true);
+    expect(walkers.some((bee) => bee.walk.speed > 0)).toBe(true);
+    const walker = walkers.find((bee) => bee.walk.radius > dimensions.comb.cellSize);
+    expect(walker).toBeDefined();
+    if (walker) {
+      const start = beePositionAt(walker, 0, 'brood');
+      const later = beePositionAt(walker, Math.PI / Math.abs(walker.walk.speed), 'brood');
+      const { width, height } = combFaceSize('brood');
+      expect(
+        Math.hypot(((start.u - later.u) * width) / 2, ((start.v - later.v) * height) / 2),
+      ).toBeGreaterThan(dimensions.comb.cellSize);
+    }
+  });
+
+  it('faces the tangent of travel in either direction, including after a full lap', () => {
+    const walkers = frameBees('brood', CENTRAL_BROOD_FRAME).front.filter(
+      (bee) => bee.walk.radius > 0,
+    );
+    const { width, height } = combFaceSize('brood');
+    for (const bee of walkers) {
+      for (const seconds of [0, 2, 9, 25]) {
+        const before = beePositionAt(bee, seconds, 'brood');
+        const after = beePositionAt(bee, seconds + 0.001, 'brood');
+        const heading = beeHeadingAt(bee, seconds);
+        const dx = (after.u - before.u) * width;
+        const dy = (after.v - before.v) * height;
+        const agreement = (dx * Math.cos(heading) - dy * Math.sin(heading)) / Math.hypot(dx, dy);
+        expect(agreement).toBeGreaterThan(0.999);
+      }
+    }
+  });
+
+  it('clears capped cells throughout each route over brood, pollen and honey', () => {
+    const comb = broodComb(CENTRAL_BROOD_FRAME, 'front');
+    const { width, height } = combFaceSize('brood');
+    for (const bee of frameBees('brood', CENTRAL_BROOD_FRAME).front) {
+      if (bee.walk.radius === 0) continue;
+      for (let sample = 0; sample < 32; sample += 1) {
+        const seconds = (sample * 2 * Math.PI) / (32 * Math.abs(bee.walk.speed));
+        const { u, v } = beePositionAt(bee, seconds, 'brood');
+        expect(bee.rise).toBeGreaterThanOrEqual(
+          cappingRise(combContentAt(comb, (u * width) / 2, (v * height) / 2)),
+        );
+      }
+    }
+  });
+
+  it('keeps the full path within the drawn comb on both faces and every frame role', () => {
+    for (const [kind, number] of [
+      ['brood', 1],
+      ['brood', dimensions.broodBox.frameCount],
+      ['brood', 2],
+      ['brood', 5],
+      ['super', 5],
+    ] as const) {
+      for (const bees of Object.values(frameBees(kind, number))) {
+        const bottom =
+          kind === 'brood' && (number === 1 || number === dimensions.broodBox.frameCount)
+            ? combFoundationTop()
+            : -1;
+        for (const bee of bees) {
+          for (let step = 0; step < 20; step += 1) {
+            const { u, v } = beePositionAt(bee, step * 0.4, kind);
+            expect(Math.abs(u)).toBeLessThanOrEqual(1);
+            expect(v).toBeLessThanOrEqual(1);
+            expect(v).toBeGreaterThanOrEqual(bottom);
+            if (bee.walk.radius > 0) {
+              // The head and tail must also remain inside as the body turns.
+              const half =
+                (dimensions.workerBee.abdomenLength +
+                  dimensions.workerBee.thoraxLength +
+                  dimensions.workerBee.headLength) /
+                2;
+              const heading = beeHeadingAt(bee, step * 0.4);
+              const size = combFaceSize(kind);
+              expect(
+                Math.abs((u * size.width) / 2) + half * Math.abs(Math.cos(heading)),
+              ).toBeLessThanOrEqual(size.width / 2 + 0.001);
+              expect(
+                (v * size.height) / 2 - half * Math.abs(Math.sin(heading)),
+              ).toBeGreaterThanOrEqual((bottom * size.height) / 2 - 0.001);
+              expect(
+                (v * size.height) / 2 + half * Math.abs(Math.sin(heading)),
+              ).toBeLessThanOrEqual(size.height / 2 + 0.001);
+            }
+          }
+        }
+      }
     }
   });
 
