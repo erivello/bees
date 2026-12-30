@@ -1,3 +1,4 @@
+import { gsap } from 'gsap';
 import { Vector3, type PerspectiveCamera } from 'three';
 import type { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import type { WebGPURenderer } from 'three/webgpu';
@@ -9,8 +10,12 @@ import {
   frameStatistics,
   meetsBudget,
   PHONE_BUDGET_FPS,
+  worstFrame,
   type BenchmarkPhase,
+  type FrameActivity,
+  type FrameSample,
   type FrameStatistics,
+  type WorstFrame,
 } from '../../domain/benchmark';
 import { REMOVAL_ORDER } from '../../domain/hive-opening';
 import type { QualityTier } from '../../domain/quality';
@@ -46,6 +51,12 @@ const PHASE_LABEL_KEYS: Record<BenchmarkPhase, string> = {
   close: 'benchmark.phaseClose',
 };
 
+const ACTIVITY_LABEL_KEYS: Record<FrameActivity, string> = {
+  preparing: 'benchmark.activityPreparing',
+  moving: 'benchmark.activityMoving',
+  still: 'benchmark.activityStill',
+};
+
 const BUDGETS = [PHONE_BUDGET_FPS, DESKTOP_BUDGET_FPS] as const;
 const BUDGET_LABEL_KEYS = ['benchmark.budget30', 'benchmark.budget60'] as const;
 const Y_AXIS = new Vector3(0, 1, 0);
@@ -68,6 +79,9 @@ export interface Benchmark {
   attach(context: BenchmarkContext): void;
   /** Drives the camera and the hive before the frame is drawn. */
   beforeFrame(timestampMs: number): void;
+  /** Marks the start and the end of the draw, to time it on its own. */
+  beforeDraw(): void;
+  afterDraw(): void;
   /** Records the drawn frame and its draw calls. */
   afterFrame(timestampMs: number): void;
 }
@@ -101,6 +115,21 @@ function formatWorstFrame(statistics: FrameStatistics): string {
   return `${statistics.worstFrameMs.toFixed(1)} ${t('benchmark.milliseconds')}`;
 }
 
+/** The cells that say when a phase's worst frame fell and where its time went. */
+function worstFrameCells(worst: WorstFrame | null): string[] {
+  if (worst === null) {
+    return ['—', '—', '—', '—', '—'];
+  }
+  const { sample, waitMs, slowFrames } = worst;
+  return [
+    `${sample.atMs.toFixed(0)} ${t(ACTIVITY_LABEL_KEYS[sample.activity])}`,
+    sample.codeMs.toFixed(1),
+    sample.drawMs.toFixed(1),
+    waitMs.toFixed(1),
+    String(slowFrames),
+  ];
+}
+
 function formatBudget(statistics: FrameStatistics, targetFps: number): string {
   return meetsBudget(statistics, targetFps) ? t('benchmark.pass') : t('benchmark.fail');
 }
@@ -111,6 +140,8 @@ function formatBudget(statistics: FrameStatistics, targetFps: number): string {
  * order, close it again. Each drawn frame is timed; at the end the overlay
  * shows the average FPS, the 1% low, the worst frame, the backend, the tier,
  * the peak draw calls and whether each phase meets the 30 and 60 FPS budgets.
+ * A second table says when each phase's worst frame fell and how its time splits
+ * between our code, the draw and the wait for the GPU or the browser.
  * The scene still renders on demand once the sequence ends.
  */
 export function createBenchmark(root: HTMLElement): Benchmark {
@@ -136,15 +167,21 @@ export function createBenchmark(root: HTMLElement): Benchmark {
 
   const orbitOffset = new Vector3();
   const phaseResults = new Map<BenchmarkPhase, FrameStatistics>();
+  const phaseWorstFrames = new Map<BenchmarkPhase, WorstFrame | null>();
 
   let context: BenchmarkContext | null = null;
   let running = false;
   let phase: BenchmarkPhase = 'orbit';
   let phaseStarted = 0;
-  let phaseLastFrame: number | null = null;
+  /** The drawn frame whose interval ends when the next one starts. */
+  let openFrame: (Omit<FrameSample, 'durationMs'> & { readonly startedAt: number }) | null = null;
+  /** When the current animation tick began, before GSAP moved anything. */
+  let tickStarted = 0;
+  let drawStarted = 0;
+  let drawMs = 0;
   let lastBefore: number | null = null;
   let lastStatusUpdate = 0;
-  let samples: number[] = [];
+  let samples: FrameSample[] = [];
   let overallSamples: number[] = [];
   let stepsRemaining = 0;
   let stepFailures = 0;
@@ -155,6 +192,21 @@ export function createBenchmark(root: HTMLElement): Benchmark {
   let frameStep: 'idle' | 'lift' | 'turn' | 'rack' | 'putBack' | 'giveUp' = 'idle';
   /** When the current frame step first found the scene at rest. */
   let frameRestStarted: number | null = null;
+
+  const markTickStart = (): void => {
+    tickStarted = performance.now();
+  };
+
+  function currentActivity(): FrameActivity {
+    if (context?.frameInspection?.isPreparing) {
+      return 'preparing';
+    }
+    const moving =
+      phase === 'orbit' ||
+      context?.inspection?.isAnimating === true ||
+      context?.frameInspection?.isAnimating === true;
+    return moving ? 'moving' : 'still';
+  }
 
   function showRunning(): void {
     const heading = document.createElement('h2');
@@ -213,16 +265,42 @@ export function createBenchmark(root: HTMLElement): Benchmark {
       ...BUDGETS.map((target) => formatBudget(overall, target)),
     ]);
 
+    const worstHeading = document.createElement('h2');
+    worstHeading.textContent = t('benchmark.worstTitle');
+
+    const worstTable = document.createElement('table');
+    appendRow(
+      worstTable,
+      [
+        '',
+        t('benchmark.moment'),
+        t('benchmark.code'),
+        t('benchmark.draw'),
+        t('benchmark.wait'),
+        t('benchmark.slowFrames'),
+      ],
+      true,
+    );
+    for (const measuredPhase of BENCHMARK_PHASES) {
+      appendRow(worstTable, [
+        t(PHASE_LABEL_KEYS[measuredPhase]),
+        ...worstFrameCells(phaseWorstFrames.get(measuredPhase) ?? null),
+      ]);
+    }
+
+    const hint = document.createElement('p');
+    hint.textContent = t('benchmark.worstHint');
+
     const done = document.createElement('p');
     done.textContent = t('benchmark.done');
 
-    setContent(heading, meta, table, done);
+    setContent(heading, meta, table, worstHeading, worstTable, hint, done);
   }
 
   function beginPhase(next: BenchmarkPhase, timestampMs: number): void {
     phase = next;
     phaseStarted = timestampMs;
-    phaseLastFrame = null;
+    openFrame = null;
     lastBefore = timestampMs;
     samples = [];
     stepFailures = 0;
@@ -235,7 +313,8 @@ export function createBenchmark(root: HTMLElement): Benchmark {
   }
 
   function completePhase(): void {
-    phaseResults.set(phase, frameStatistics(samples));
+    phaseResults.set(phase, frameStatistics(samples.map((sample) => sample.durationMs)));
+    phaseWorstFrames.set(phase, worstFrame(samples));
   }
 
   /** Records the phase and moves on, finishing the benchmark after the last. */
@@ -404,6 +483,7 @@ export function createBenchmark(root: HTMLElement): Benchmark {
   function finish(): void {
     const overall = frameStatistics(overallSamples);
     running = false;
+    gsap.ticker.remove(markTickStart);
     if (context !== null) {
       context.renderer.info.autoReset = originalAutoReset;
       console.info('[bees] Benchmark', {
@@ -411,6 +491,7 @@ export function createBenchmark(root: HTMLElement): Benchmark {
         tier: context.getTier(),
         drawCalls: maxDrawCalls,
         phases: Object.fromEntries(phaseResults),
+        worstFrames: Object.fromEntries(phaseWorstFrames),
         overall,
       });
     }
@@ -468,8 +549,11 @@ export function createBenchmark(root: HTMLElement): Benchmark {
       overallSamples = [];
       samples = [];
       phaseResults.clear();
+      phaseWorstFrames.clear();
       maxDrawCalls = 0;
       running = true;
+      // First in the ticker, so the tweens GSAP runs before our loop are timed too.
+      gsap.ticker.add(markTickStart, false, true);
       phaseStarted = 0;
       lastBefore = null;
       beginPhase('orbit', 0);
@@ -494,19 +578,37 @@ export function createBenchmark(root: HTMLElement): Benchmark {
       }
     },
 
+    beforeDraw(): void {
+      drawStarted = performance.now();
+    },
+
+    afterDraw(): void {
+      drawMs = performance.now() - drawStarted;
+    },
+
     afterFrame(timestampMs: number): void {
       if (!running || context === null) {
         return;
       }
 
-      if (phaseLastFrame !== null) {
-        const delta = timestampMs - phaseLastFrame;
-        if (delta > 0 && delta <= MAX_FRAME_GAP_MS) {
-          samples.push(delta);
-          overallSamples.push(delta);
+      if (openFrame !== null) {
+        const { startedAt, ...frame } = openFrame;
+        const durationMs = timestampMs - startedAt;
+        if (durationMs > 0 && durationMs <= MAX_FRAME_GAP_MS) {
+          // This tick's tweens ran before the frame began, so they belong to
+          // the interval that ends here.
+          const tweensMs = Math.max(0, timestampMs - Math.max(tickStarted, startedAt));
+          samples.push({ ...frame, codeMs: frame.codeMs + tweensMs, durationMs });
+          overallSamples.push(durationMs);
         }
       }
-      phaseLastFrame = timestampMs;
+      openFrame = {
+        startedAt: timestampMs,
+        atMs: timestampMs - phaseStarted,
+        codeMs: Math.max(0, performance.now() - timestampMs - drawMs),
+        drawMs,
+        activity: currentActivity(),
+      };
 
       maxDrawCalls = Math.max(maxDrawCalls, context.renderer.info.render.drawCalls);
     },

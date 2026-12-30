@@ -349,7 +349,9 @@ export async function createApp(
     benchmark?.beforeFrame(now);
     // Prepare the comb before the rise, then draw its camera-facing face (R16).
     frameInspection?.updateView();
+    benchmark?.beforeDraw();
     effects.render();
+    benchmark?.afterDraw();
     debugOverlay?.frame(now);
     benchmark?.afterFrame(now);
   });
