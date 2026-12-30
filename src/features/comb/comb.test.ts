@@ -1,9 +1,26 @@
 import { describe, expect, it, vi } from 'vitest';
-import { BufferGeometry, Group, InstancedMesh, Mesh, Vector3, type Material } from 'three';
+import {
+  BufferGeometry,
+  Group,
+  InstancedMesh,
+  Mesh,
+  Vector3,
+  type Material,
+  type Object3D,
+} from 'three';
 import { broodComb, CELL_CONTENTS, springFrameRole } from '../../domain/comb';
 import { dimensions, millimetresToMetres } from '../../domain/dimensions';
 import { skipsScreenSpaceAO } from '../environment/screen-space-ao';
 import { createComb, createIncrementalComb, createSuperComb } from './comb';
+
+/** The cells a comb face draws right now. */
+function drawnCells(face: Object3D | undefined): number {
+  let cells = 0;
+  face?.traverseVisible((child) => {
+    if (child instanceof InstancedMesh) cells += child.count;
+  });
+  return cells;
+}
 
 describe('instanced comb rendering', () => {
   it('stops at a face boundary and caps meshes and instances for every frame number', () => {
@@ -201,22 +218,22 @@ describe('instanced comb rendering', () => {
     second.dispose();
   });
 
-  it('draws only the comb face that opens toward the camera while held', () => {
+  it('draws the face toward the camera and only the edge of the other', () => {
     const comb = createComb(5);
     const front = comb.group.getObjectByName('Comb_front');
     const back = comb.group.getObjectByName('Comb_back');
+    const { columns, rows } = broodComb(5, 'front');
+    const all = columns * rows;
+    const edge = 2 * (columns + rows) - 4;
+    expect(edge / all).toBeLessThan(0.1);
 
     comb.updateFacing(new Vector3(10, 0, 0));
-    expect(front?.visible).toBe(true);
-    expect(back?.visible).toBe(false);
+    expect(drawnCells(front)).toBe(all);
+    expect(drawnCells(back)).toBe(edge);
 
     comb.updateFacing(new Vector3(-10, 0, 0));
-    expect(front?.visible).toBe(false);
-    expect(back?.visible).toBe(true);
-
-    comb.showAllFaces();
-    expect(front?.visible).toBe(true);
-    expect(back?.visible).toBe(true);
+    expect(drawnCells(front)).toBe(edge);
+    expect(drawnCells(back)).toBe(all);
 
     comb.dispose();
   });
@@ -255,15 +272,20 @@ describe('instanced comb rendering', () => {
         }
         const positions = child.geometry.getAttribute('position');
         const normals = child.geometry.getAttribute('normal');
-        for (let start = 0; start < positions.count; start += 3) {
-          a.fromBufferAttribute(positions, start);
-          b.fromBufferAttribute(positions, start + 1).sub(a);
-          c.fromBufferAttribute(positions, start + 2).sub(a);
+        const index = child.geometry.getIndex();
+        expect(index).not.toBeNull();
+        for (let start = 0; start < (index?.count ?? 0); start += 3) {
+          const [first, second, third] = [0, 1, 2].map(
+            (corner) => index?.getX(start + corner) ?? 0,
+          );
+          a.fromBufferAttribute(positions, first ?? 0);
+          b.fromBufferAttribute(positions, second ?? 0).sub(a);
+          c.fromBufferAttribute(positions, third ?? 0).sub(a);
           const winding = b.cross(c);
           normal
-            .fromBufferAttribute(normals, start)
-            .add(new Vector3().fromBufferAttribute(normals, start + 1))
-            .add(new Vector3().fromBufferAttribute(normals, start + 2));
+            .fromBufferAttribute(normals, first ?? 0)
+            .add(new Vector3().fromBufferAttribute(normals, second ?? 0))
+            .add(new Vector3().fromBufferAttribute(normals, third ?? 0));
           expect(winding.dot(normal), `${child.name} triangle ${start / 3}`).toBeGreaterThanOrEqual(
             0,
           );
@@ -272,6 +294,24 @@ describe('instanced comb rendering', () => {
 
       comb.dispose();
     }
+  });
+
+  it('shares the vertices of each cell and leaves out triangles nobody can see (R16)', () => {
+    const comb = createComb(4, 'medium');
+    const empty = comb.group.getObjectByName('Comb_empty_front') as InstancedMesh;
+    // Six walls of four corners each plus a hexagonal floor of six.
+    expect(empty.geometry.getAttribute('position').count).toBe(6 * 4 + 6);
+    expect(empty.geometry.getIndex()?.count).toBe((6 * 2 + 4) * 3);
+
+    comb.group.traverse((child) => {
+      if (!(child instanceof InstancedMesh)) return;
+      const index = child.geometry.getIndex();
+      for (let start = 0; start < (index?.count ?? 0); start += 3) {
+        const corners = new Set([0, 1, 2].map((corner) => index?.getX(start + corner)));
+        expect(corners.size, child.name).toBe(3);
+      }
+    });
+    comb.dispose();
   });
 
   it('turns the cell walls towards the inside of the cell, where they are seen', () => {

@@ -355,6 +355,15 @@ beforeEach(() => {
   activeInspections.length = 0;
 });
 
+/** The cells a comb face draws right now. */
+function drawnCells(face: Object3D | undefined): number {
+  let cells = 0;
+  face?.traverseVisible((child) => {
+    if (child instanceof InstancedMesh) cells += child.count;
+  });
+  return cells;
+}
+
 describe('lifting each of the ten brood frames', () => {
   for (let frameNumber = 1; frameNumber <= dimensions.broodBox.frameCount; frameNumber += 1) {
     it(`shows the comb of frame ${frameNumber} (R2, end to end)`, () => {
@@ -1046,7 +1055,7 @@ describe('the frame rack', () => {
     expect(harness.frame.getObjectByName('Comb')).toBeUndefined();
   });
 
-  it('draws one comb face in hand and both on the rack (R16)', () => {
+  it('draws only the comb face the camera sees, in hand and on the rack (R16)', () => {
     const harness = createHarness();
     liftFrame(harness);
     advanceAnimationTime(LIFT_SECONDS);
@@ -1058,19 +1067,24 @@ describe('the frame rack', () => {
     // The lifted frame is upright, its front face opens toward +X.
     harness.camera.position.set(10, 0, 0);
     harness.inspection.updateView();
-    expect(front?.visible).toBe(true);
-    expect(back?.visible).toBe(false);
+    expect(drawnCells(front)).toBeGreaterThan(10 * drawnCells(back));
 
     harness.camera.position.set(-10, 0, 0);
     harness.inspection.updateView();
-    expect(front?.visible).toBe(false);
-    expect(back?.visible).toBe(true);
+    expect(drawnCells(back)).toBeGreaterThan(10 * drawnCells(front));
 
-    // A frame at rest on the rack can be seen from either side.
+    // On the rack the camera orbits around it, and the visible face follows.
     hangHeldFrame(harness);
     expect(harness.frame.parent).toBe(harness.rack);
-    expect(front?.visible).toBe(true);
-    expect(back?.visible).toBe(true);
+    const place = harness.frame.getWorldPosition(new Vector3());
+    const facing = new Vector3(1, 0, 0).transformDirection(harness.frame.matrixWorld);
+    harness.camera.position.copy(place).addScaledVector(facing, 5);
+    harness.inspection.updateView();
+    expect(drawnCells(front)).toBeGreaterThan(10 * drawnCells(back));
+
+    harness.camera.position.copy(place).addScaledVector(facing, -5);
+    harness.inspection.updateView();
+    expect(drawnCells(back)).toBeGreaterThan(10 * drawnCells(front));
 
     harness.inspection.dispose();
   });
@@ -1404,8 +1418,7 @@ describe('comb preparation before a lift (R16)', () => {
         harness.inspection.updateView();
         expect(pivot.position.y).toBe(startY);
         expect(comb.position.y).toBe(COMB_OFFSCREEN_Y);
-        expect(front.visible).toBe(true);
-        expect(back.visible).toBe(true);
+        for (const mesh of faceMeshes(front)) expect(mesh.count).toBe(mesh.userData.cellCount);
         for (const mesh of faceMeshes(front)) expect(mesh.frustumCulled).toBe(false);
         expect(back.children).toHaveLength(0);
         expect(harness.overlay.actions).not.toContain('Gira');
@@ -1430,8 +1443,11 @@ describe('comb preparation before a lift (R16)', () => {
         advanceClock(1 / 30);
         harness.inspection.updateView();
         if (back.position.y === COMB_OFFSCREEN_Y) {
-          expect(front.visible).toBe(true);
-          expect(back.visible).toBe(true);
+          for (const mesh of [...faceMeshes(front), ...faceMeshes(back)]) {
+            // Every cell is drawn once before its face can be shown.
+            expect(mesh.visible).toBe(true);
+            expect(mesh.count).toBe(mesh.userData.cellCount);
+          }
           for (const mesh of faceMeshes(back)) {
             expect(mesh.frustumCulled).toBe(false);
             sawHiddenUpload = true;
@@ -1442,10 +1458,11 @@ describe('comb preparation before a lift (R16)', () => {
       }
       expect(sawHiddenUpload).toBe(true);
       expect(back.position.y).toBe(0);
-      expect(Number(front.visible) + Number(back.visible)).toBe(1);
+      const drawn = [drawnCells(front), drawnCells(back)].sort((a, b) => a - b);
+      expect(drawn[1]).toBeGreaterThan(8 * (drawn[0] ?? 0));
       const otherCells =
         kind === 'brood' ? broodComb(frameNumber, 'back') : superComb(frameNumber, 'back');
-      expect(faceMeshes(back).reduce((total, mesh) => total + mesh.count, 0)).toBe(
+      expect(faceMeshes(back).reduce((total, mesh) => total + mesh.userData.cellCount, 0)).toBe(
         otherCells.cells.length,
       );
       for (let frame = hiddenDraws; frame < 25; frame += 1) {

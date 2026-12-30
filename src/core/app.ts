@@ -13,6 +13,7 @@ import { applyQualityTier } from './quality';
 import { getBrowserStorage, loadQualityTier, saveQualityTier } from './quality-store';
 import { loadSkySettings, saveSkySettings } from './environment-store';
 import { createRenderScheduler } from './render-scheduler';
+import { createShadowUpdates, type ShadowUpdates } from './shadow-updates';
 import { backendLabel, createRenderer, waitForGpu, type RendererBackend } from './renderer';
 import { applyMetalEnvironment, createDaylightEnvironment } from '../features/environment/daylight';
 import type { FrameKind } from '../domain/comb';
@@ -120,9 +121,13 @@ export async function createApp(
   const daylight = createDaylightEnvironment(scene, renderer, skySettings, shadowBounds);
   const { environment: metalEnvironment, sun } = daylight;
 
+  // Set once the warm-up is over: its draws must all run the shadow pass.
+  let shadowUpdates: ShadowUpdates | null = null;
+
   const applyTier = (tier: QualityTier): void => {
     applyQualityTier(renderer, sun, tier);
     daylight.setShadowQuality(qualitySettings(tier).shadows);
+    shadowUpdates?.invalidate();
   };
   applyTier(qualityTier);
 
@@ -292,6 +297,9 @@ export async function createApp(
     combWarmUp.group.visible = false;
   }
 
+  // From here on the shadow map is drawn again only when it would change (R16).
+  shadowUpdates = createShadowUpdates(scene, sun);
+
   if (loaded) {
     overlay.setStatus(t('scene.hint'));
   }
@@ -349,6 +357,8 @@ export async function createApp(
     benchmark?.beforeFrame(now);
     // Prepare the comb before the rise, then draw its camera-facing face (R16).
     frameInspection?.updateView();
+    // Everything has its final pose for this frame: see if the shadows changed.
+    shadowUpdates?.update();
     benchmark?.beforeDraw();
     effects.render();
     benchmark?.afterDraw();
