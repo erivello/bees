@@ -43,19 +43,20 @@ esce a **1024** per il livello Alto e **512** per i livelli inferiori, ed è
 codificata in **KTX2** (Basis Universal, ETC1S, mipmap incluse). I file stanno
 in `public/models/textures/<risoluzione>/`:
 
-| Set                 | Mappe                                                 | Materiali GLB     |
-| ------------------- | ----------------------------------------------------- | ----------------- |
-| `hive-wood`         | `basecolor`, `normal`, `roughness`, `ao`              | `HiveWood`        |
-| `hive-wax-propolis` | `basecolor`, `normal`, `roughness`, `ao`              | `HiveWaxPropolis` |
-| `hive-metal`        | `basecolor`, `normal`, `roughness`, `ao`, `metalness` | `HiveMetal`       |
-| `hive-paint`        | `basecolor`, `normal`, `roughness`, `ao`              | `HivePaint`       |
+| Set                 | Mappe                                                 | Materiali GLB        |
+| ------------------- | ----------------------------------------------------- | -------------------- |
+| `hive-wood`         | `basecolor`, `normal`, `roughness`, `ao`              | `HiveWood`           |
+| `hive-wax-propolis` | `basecolor`, `normal`, `roughness`, `ao`              | `HiveWaxPropolis`    |
+| `hive-metal`        | `basecolor`, `normal`, `roughness`, `ao`, `metalness` | `HiveMetal`          |
+| `hive-paint`        | `basecolor`, `normal`, `roughness`, `ao`              | `HivePaint`          |
+| `worker-bee`        | `basecolor` (con alfa), `normal`, `roughness`, `ao`   | `BeeBody`, `BeeWing` |
 
 L'elenco condiviso è in `shared/textures.json`, letto sia dallo script Blender
 sia dal codice TypeScript. I GLB contengono solo geometria e valori PBR piatti
 di ripiego; l'app carica il set della risoluzione giusta con `KTX2Loader` e lo
 sovrappone ai materiali in base al livello di qualità attivo (ADR 0009,
 `src/core/hive-textures.ts`). Nessuna texture supera 1024×1024 e l'intera
-cartella `public/models/` resta intorno ai 2,3 MB.
+cartella `public/models/` resta intorno ai 2,7 MB.
 
 Le facce esterne sono verniciate di giallo (SPEC §3.3): `HivePaint` è una
 vernice satinata sopra l'abete, con la venatura appena visibile. Nelle pareti di
@@ -263,17 +264,17 @@ R11). Sta a destra dell'arnia guardando la porticina e ha un posto per tutti i
 
 ### `public/models/worker-bee.glb`
 
-L'operaia a misura reale: corpo di 12,5 mm più le antenne, piedi a Y = 0 e testa
-verso +Z. Il codice la appoggia su entrambe le facce del favo e **unisce i nodi
+L'operaia a misura reale: corpo di 12,4 mm più le antenne, piedi a Y = 0 e testa
+verso +Z. Le zampe partono da dentro il torace. Il codice la appoggia su entrambe le facce del favo e **unisce i nodi
 per materiale**, così una faccia di api costa due draw call. Le misure stanno in
-`shared/dimensions.json` sotto `workerBee`. In tutto 401 vertici e 604 triangoli.
+`shared/dimensions.json` sotto `workerBee`. In tutto 389 vertici e 607 triangoli.
 
 | Nodo                      | Materiale | Descrizione                                               |
 | ------------------------- | --------- | --------------------------------------------------------- |
 | `WorkerBee`               |           | radice dell'operaia, piedi sull'origine                   |
 | `WorkerBee_Abdomen`       | `BeeBody` | addome a goccia, bande nella texture                      |
 | `WorkerBee_Thorax`        | `BeeBody` | torace peloso                                             |
-| `WorkerBee_Head`          | `BeeBody` | testa triangolare con i due occhi composti                |
+| `WorkerBee_Head`          | `BeeBody` | testa triangolare, occhi composti nella texture           |
 | `WorkerBee_Legs`          | `BeeBody` | sei zampe piegate alle articolazioni                      |
 | `WorkerBee_Antennae`      | `BeeBody` | due antenne a gomito                                      |
 | `WorkerBee_ContactShadow` | `BeeWing` | ombra morbida sul favo, al posto dell'ombra proiettata    |

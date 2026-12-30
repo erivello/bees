@@ -48,6 +48,7 @@ const GLB_MAGIC = 0x46546c67;
 const GLB_JSON_CHUNK = 0x4e4f534a;
 const GLB_BIN_CHUNK = 0x004e4942;
 const GLTF_FLOAT = 5126;
+const GLTF_UNSIGNED_SHORT = 5123;
 
 interface GltfNode {
   name?: string;
@@ -657,6 +658,19 @@ describe('worker bee shape (SPEC §5.1)', () => {
     expect(size(WORKER_BEE_NODES.thorax, 0)).toBeLessThan(size(WORKER_BEE_NODES.abdomen, 0));
   });
 
+  it('roots all six legs inside the thorax, so no open tube end shows', () => {
+    const thorax = nodeTriangles(glb, WORKER_BEE_NODES.thorax);
+    // Only the root rings come this close to the middle of the body.
+    const roots = nodePositions(glb, WORKER_BEE_NODES.legs).filter(
+      ([x]) => Math.abs(x) < millimetresToMetres(1),
+    );
+
+    expect(roots).toHaveLength(6 * 3);
+    for (const root of roots) {
+      expect(windingNumber(root, thorax)).toBeCloseTo(1, 1);
+    }
+  });
+
   it('folds thin wings back to just short of the sting', () => {
     const wings = nodeBounds(glb.json, WORKER_BEE_NODES.wings);
     const abdomen = nodeBounds(glb.json, WORKER_BEE_NODES.abdomen);
@@ -674,6 +688,52 @@ describe('worker bee shape (SPEC §5.1)', () => {
     expect(triangleCount(glb.json)).toBeLessThanOrEqual(620);
   });
 });
+
+type Point = [number, number, number];
+
+/** The triangles of a node, read through its index buffer. */
+function nodeTriangles(glb: Glb, nodeName: string): [Point, Point, Point][] {
+  const positions = nodePositions(glb, nodeName);
+  const node = (glb.json.nodes ?? []).find((candidate) => candidate.name === nodeName);
+  const primitive = glb.json.meshes?.[node?.mesh ?? -1]?.primitives[0];
+  const accessor = glb.json.accessors?.[primitive?.indices ?? -1];
+  const view = glb.json.bufferViews?.[accessor?.bufferView ?? -1];
+  if (!accessor || !view || accessor.componentType !== GLTF_UNSIGNED_SHORT) {
+    throw new Error(`GLB node "${nodeName}" has no 16-bit index buffer.`);
+  }
+
+  const start = (view.byteOffset ?? 0) + (accessor.byteOffset ?? 0);
+  const corner = (index: number): Point =>
+    positions[glb.bin.readUInt16LE(start + index * 2)] as Point;
+  return Array.from({ length: (accessor.count ?? 0) / 3 }, (_, triangle) => [
+    corner(triangle * 3),
+    corner(triangle * 3 + 1),
+    corner(triangle * 3 + 2),
+  ]);
+}
+
+/** How many times a closed surface wraps a point: 1 inside, 0 outside. */
+function windingNumber(point: Point, triangles: readonly [Point, Point, Point][]): number {
+  const dot = (a: Point, b: Point): number => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  let angle = 0;
+  for (const triangle of triangles) {
+    const [a, b, c] = triangle.map((corner) => [
+      corner[0] - point[0],
+      corner[1] - point[1],
+      corner[2] - point[2],
+    ]) as [Point, Point, Point];
+    const [la, lb, lc] = [Math.hypot(...a), Math.hypot(...b), Math.hypot(...c)];
+    const cross: Point = [
+      b[1] * c[2] - b[2] * c[1],
+      b[2] * c[0] - b[0] * c[2],
+      b[0] * c[1] - b[1] * c[0],
+    ];
+    angle +=
+      2 *
+      Math.atan2(dot(a, cross), la * lb * lc + dot(a, b) * lc + dot(a, c) * lb + dot(b, c) * la);
+  }
+  return angle / (4 * Math.PI);
+}
 
 function uniqueSorted(values: number[]): number[] {
   return Array.from(new Set(values.map((value) => value.toFixed(6))))

@@ -81,7 +81,10 @@ export function mergeWorkerBeeParts(model: Group): WorkerBeeModel {
     if (!group) {
       throw new Error(`Model ${WORKER_BEE_MODEL_FILE} has no "${name}" material.`);
     }
-    const geometry = mergeGeometries(group.geometries);
+    const geometry = mergeGeometries(group.geometries) as BufferGeometry | null;
+    if (geometry === null) {
+      throw new Error(`Model ${WORKER_BEE_MODEL_FILE} has mismatched "${name}" meshes.`);
+    }
     for (const source of group.geometries) {
       source.dispose();
     }
@@ -100,6 +103,9 @@ function prepareMaterial(material: Material): void {
   // The hive-sized occlusion radius would blacken a bee, as it does the comb.
   skipScreenSpaceAO(material);
   if (material.name === WORKER_BEE_MATERIALS.sheer) {
+    // The outlines live in the texture's alpha: without it the sheets would be
+    // pale rectangles, so they stay hidden until the maps are applied.
+    material.visible = false;
     material.transparent = true;
     // Wings must not hide the wings and bees behind them.
     material.depthWrite = false;

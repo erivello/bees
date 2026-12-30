@@ -1081,7 +1081,8 @@ describe('the frame rack', () => {
     advanceAnimationTime(HANG_SECONDS);
     expect(harness.inspection.beesInView()).toBe(false);
     expect(harness.frame.getObjectByName('Bees_front')).toBeUndefined();
-    expect(disposed).toBeGreaterThanOrEqual(4);
+    // Two parts on each of the two faces, each freed exactly once.
+    expect(disposed).toBe(4);
     harness.inspection.dispose();
   });
 

@@ -145,7 +145,7 @@ function placeWorkers(
   const { workerBee } = dimensionsInUse;
   const halfLength = workerBeeLength(workerBee) / 2;
   // Farther apart than this, no two of the points along the bodies can touch.
-  const reach = 1.2 * halfLength + workerBee.abdomenWidth;
+  const reach = 2 * Math.max(...BODY_POINTS) * halfLength + workerBee.abdomenWidth;
   const verticalSpan = 1 - verticalMin;
   const aspect = (size.width / size.height) * (2 / verticalSpan);
   const columns = Math.max(1, Math.round(Math.sqrt(count * aspect)));
@@ -233,7 +233,7 @@ export function faceBees(
   const role = frameRole(kind, frameNumber, dimensionsInUse);
   const generate = kind === 'super' ? superComb : broodComb;
   return placeWorkers(
-    WORKERS_PER_FACE[role],
+    beesPerFace(kind, frameNumber, dimensionsInUse),
     generate(frameNumber, face, dimensionsInUse),
     combFaceSize(kind, dimensionsInUse),
     // On a side frame the lower part is still smooth undrawn foundation, so its

@@ -5,9 +5,11 @@ import {
   Matrix4,
   Mesh,
   MeshStandardMaterial,
+  Texture,
   Vector3,
 } from 'three';
 import { describe, expect, it } from 'vitest';
+import { applyTextureSetsToMaterials } from '../../core/hive-textures';
 import type { BeePlacement } from '../../domain/bees';
 import { dimensions, millimetresToMetres } from '../../domain/dimensions';
 import { WORKER_BEE_MATERIALS, WORKER_BEE_NODES } from '../../domain/model-contract';
@@ -44,6 +46,21 @@ describe('worker bee model', () => {
     expect(parts[0]?.material.transparent).toBe(false);
     expect(parts[1]?.material.transparent).toBe(true);
     expect(parts[1]?.material.depthWrite).toBe(false);
+  });
+
+  it('hides the sheer parts until their alpha map is there', () => {
+    const materials = mergeWorkerBeeParts(createModel()).parts.map((part) => part.material);
+    expect(materials.map((material) => material.visible)).toEqual([true, false]);
+
+    applyTextureSetsToMaterials(materials, new Map());
+    expect(materials.map((material) => material.visible)).toEqual([true, false]);
+
+    const maps = { basecolor: new Texture() };
+    applyTextureSetsToMaterials(
+      materials,
+      new Map(materials.map((material) => [material.name, maps])),
+    );
+    expect(materials.map((material) => material.visible)).toEqual([true, true]);
   });
 
   it('rejects a model without a documented node', () => {

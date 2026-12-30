@@ -1201,11 +1201,12 @@ export function createIncrementalComb(
       // InstancedMesh.dispose() releases the per-instance matrix buffer; this
       // comb's geometries are its own (they bake its wax colour) so free them
       // too. The materials are shared with every other comb, so they stay.
-      group.traverse((child) => {
+      // Attached objects belong to their caller, which disposes them.
+      for (const child of [...frontFace.children, ...backFace.children]) {
         if (child instanceof InstancedMesh) {
           child.dispose();
         }
-      });
+      }
       for (const geometry of resources.geometries.values()) {
         geometry.dispose();
       }

@@ -114,6 +114,8 @@ export function applyTextureSetsToMaterials(
     if (material.map) {
       material.color.setRGB(1, 1, 1);
       material.opacity = 1;
+      // Sheer materials wait hidden for the alpha that cuts their outline.
+      material.visible = true;
     }
     if (material.roughnessMap) {
       material.roughness = 1;
