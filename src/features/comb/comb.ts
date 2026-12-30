@@ -153,15 +153,13 @@ export interface CombMesh {
   /** Submits the second face offscreen while the first face rises into view. */
   setOtherFacePreparationPosition(y: number | null): void;
   /**
-   * Shows only the face whose cell openings point at the camera, hiding the
-   * other. Both faces share the same silhouette and sit a millimetre apart on
-   * either side of the midrib, so the shadow stays the same while the renderer
-   * draws half the cells. While the other face is parked offscreen, both stay
+   * Draws the face whose cell openings point at the camera, and only the edge
+   * cells of the other. Both faces share the same silhouette and sit a millimetre
+   * apart on either side of the midrib, so the shadow barely changes while the
+   * renderer draws about half the cells. While the other face is parked offscreen, both stay
    * submitted so its buffers are uploaded before it can be shown (R16).
    */
   updateFacing(cameraPosition: Vector3): void;
-  /** Shows both faces again, for a frame at rest on the rack (R11). */
-  showAllFaces(): void;
   dispose(): void;
 }
 
@@ -212,6 +210,26 @@ function pushShadedTriangle(
   pushVertex(positions, normals, colors, a, na, colour);
   pushVertex(positions, normals, colors, b, nb, colour);
   pushVertex(positions, normals, colors, c, nc, colour);
+}
+
+/** A flat hexagon facing +X, from four triangles so it needs no centre vertex. */
+function pushHexagon(
+  positions: number[],
+  normals: number[],
+  colors: number[],
+  ring: readonly Vector3[],
+  x: number,
+  colour: Rgb,
+): void {
+  const normal = new Vector3(1, 0, 0);
+  const corners = ring.map((corner) => new Vector3(x, corner.y, corner.z));
+  const first = corners[0];
+  for (let corner = 1; corner < corners.length - 1; corner += 1) {
+    const b = corners[corner];
+    const c = corners[corner + 1];
+    if (!first || !b || !c) continue;
+    pushTriangle(positions, normals, colors, first, b, c, normal, colour);
+  }
 }
 
 /**
@@ -322,23 +340,7 @@ function pushCellFill(
     pushTriangle(positions, normals, colors, aBase, bTop, aTop, normal, colour);
   }
 
-  const topNormal = new Vector3(1, 0, 0);
-  const topCentre = new Vector3(topX, 0, 0);
-  for (let corner = 0; corner < 6; corner += 1) {
-    const a = ring[corner];
-    const b = ring[(corner + 1) % 6];
-    if (!a || !b) continue;
-    pushTriangle(
-      positions,
-      normals,
-      colors,
-      topCentre,
-      new Vector3(topX, a.y, a.z),
-      new Vector3(topX, b.y, b.z),
-      topNormal,
-      colour,
-    );
-  }
+  pushHexagon(positions, normals, colors, ring, topX, colour);
 }
 
 /** A grub lying on the floor of a cell, drawn as overlapping spheres on an arc. */
@@ -382,7 +384,6 @@ function pushFlatCap(
   colour: Rgb,
 ): void {
   const topX = baseX + height;
-  const capNormal = new Vector3(1, 0, 0);
 
   for (let corner = 0; corner < 6; corner += 1) {
     const a = ring[corner];
@@ -401,22 +402,7 @@ function pushFlatCap(
     pushTriangle(positions, normals, colors, aBase, bTop, aTop, normal, colour);
   }
 
-  const centre = new Vector3(topX, 0, 0);
-  for (let corner = 0; corner < 6; corner += 1) {
-    const a = ring[corner];
-    const b = ring[(corner + 1) % 6];
-    if (!a || !b) continue;
-    pushTriangle(
-      positions,
-      normals,
-      colors,
-      centre,
-      new Vector3(topX, a.y, a.z),
-      new Vector3(topX, b.y, b.z),
-      capNormal,
-      colour,
-    );
-  }
+  pushHexagon(positions, normals, colors, ring, topX, colour);
 }
 
 /** A rounded, domed capping over a drone brood cell. */
@@ -570,19 +556,12 @@ function pushFoundation(
   colour: Rgb,
 ): void {
   const radius = cellSize / Math.sqrt(3);
-  const normal = new Vector3(1, 0, 0);
-  const centre = new Vector3(0, 0, 0);
   const ring: Vector3[] = [];
   for (let corner = 0; corner < 6; corner += 1) {
     const angle = Math.PI / 6 + (corner * Math.PI) / 3;
     ring.push(new Vector3(0, radius * Math.sin(angle), radius * Math.cos(angle)));
   }
-  for (let corner = 0; corner < 6; corner += 1) {
-    const a = ring[corner];
-    const b = ring[(corner + 1) % 6];
-    if (!a || !b) continue;
-    pushTriangle(positions, normals, colors, centre, a, b, normal, colour);
-  }
+  pushHexagon(positions, normals, colors, ring, 0, colour);
 }
 
 /** The measures a single cell cavity is built from, all in metres. */
@@ -656,23 +635,7 @@ function buildCellGeometry(
   }
 
   // The floor of the cell, seen at the bottom when looking into the opening.
-  const floorNormal = new Vector3(1, 0, 0);
-  const floorCentre = new Vector3(back, 0, 0);
-  for (let corner = 0; corner < 6; corner += 1) {
-    const a = ring[corner];
-    const b = ring[(corner + 1) % 6];
-    if (!a || !b) continue;
-    pushTriangle(
-      positions,
-      normals,
-      colors,
-      floorCentre,
-      new Vector3(back, a.y, a.z),
-      new Vector3(back, b.y, b.z),
-      floorNormal,
-      wax.floor,
-    );
-  }
+  pushHexagon(positions, normals, colors, ring, back, wax.floor);
 
   // An empty queen cup continues the cell into a cup that stands proud of the
   // comb face and tilts down over the lower edge (R2.c).
@@ -830,12 +793,51 @@ function windAlongNormals(positions: number[], normals: number[], colors: number
   }
 }
 
+/** Values this close are the same vertex: a nanometre, far below any cell detail. */
+const VERTEX_PRECISION = 1e9;
+
+/**
+ * Turns the triangle list into an indexed geometry: corners with the same
+ * position, normal and colour become one vertex, and triangles that collapse to
+ * a line, like those at the poles of an egg, are dropped. The picture is the
+ * same, but a comb face has thousands of cells and the GPU shades every vertex
+ * of each one, twice with shadows, so fewer vertices matter on a phone (R16).
+ */
 function finishGeometry(positions: number[], normals: number[], colors: number[]): BufferGeometry {
   windAlongNormals(positions, normals, colors);
+
+  const attributes = [positions, normals, colors];
+  const merged: number[][] = attributes.map(() => []);
+  const known = new Map<string, number>();
+  const corners: number[] = [];
+  for (let start = 0; start < positions.length; start += 3) {
+    const vertex = attributes.map((values) => values.slice(start, start + 3));
+    const key = vertex
+      .flat()
+      .map((value) => Math.round(value * VERTEX_PRECISION))
+      .join();
+    let index = known.get(key);
+    if (index === undefined) {
+      index = known.size;
+      known.set(key, index);
+      vertex.forEach((values, attribute) => merged[attribute]?.push(...values));
+    }
+    corners.push(index);
+  }
+
+  const indices: number[] = [];
+  for (let start = 0; start < corners.length; start += 3) {
+    const [a = 0, b = 0, c = 0] = corners.slice(start, start + 3);
+    if (a !== b && b !== c && c !== a) {
+      indices.push(a, b, c);
+    }
+  }
+
   const geometry = new BufferGeometry();
-  geometry.setAttribute('position', new Float32BufferAttribute(positions, 3));
-  geometry.setAttribute('normal', new Float32BufferAttribute(normals, 3));
-  geometry.setAttribute('color', new Float32BufferAttribute(colors, 3));
+  geometry.setAttribute('position', new Float32BufferAttribute(merged[0] ?? [], 3));
+  geometry.setAttribute('normal', new Float32BufferAttribute(merged[1] ?? [], 3));
+  geometry.setAttribute('color', new Float32BufferAttribute(merged[2] ?? [], 3));
+  geometry.setIndex(indices);
   return geometry;
 }
 
@@ -895,9 +897,9 @@ function* populateFace(
   const { columns, rows, cells } = comb;
 
   // Group the instances by content so each kind is one draw call (ADR 0005).
-  const buckets = new Map<CellContent, number[]>();
+  const buckets = new Map<CellContent, { edge: number[]; inner: number[] }>();
   for (const content of CELL_CONTENTS) {
-    buckets.set(content, []);
+    buckets.set(content, { edge: [], inner: [] });
   }
 
   const rowSpacing = combRowSpacing(cellSize);
@@ -909,20 +911,25 @@ function* populateFace(
       const content = cells[row * columns + column] ?? 'empty';
       const bucket = buckets.get(content);
       if (bucket) {
-        bucket.push(y, z);
+        const onEdge = row === 0 || row === rows - 1 || column === 0 || column === columns - 1;
+        (onEdge ? bucket.edge : bucket.inner).push(y, z);
       }
     }
   }
   onBucketed(
     [...buckets.values()].reduce(
-      (total, placements) => total + Math.ceil(placements.length / 2 / MAX_INSTANCES_PER_MESH),
+      (total, { edge, inner }) =>
+        total + Math.ceil((edge.length + inner.length) / 2 / MAX_INSTANCES_PER_MESH),
       0,
     ),
   );
   yield 'work';
 
   const matrix = new Matrix4();
-  for (const [content, placements] of buckets) {
+  for (const [content, { edge, inner }] of buckets) {
+    // Edge cells come first, so a face can draw only those by lowering `count`.
+    const placements = [...edge, ...inner];
+    const edgeCount = edge.length / 2;
     const count = placements.length / 2;
     if (count === 0) {
       continue;
@@ -938,6 +945,8 @@ function* populateFace(
       mesh.name = `Comb_${content}_${face}`;
       // Picking reads the content through the instance's bucket (R15).
       mesh.userData.cellContent = content;
+      mesh.userData.cellCount = batch;
+      mesh.userData.edgeCellCount = Math.min(batch, Math.max(0, edgeCount - start));
       mesh.castShadow = true;
       mesh.receiveShadow = true;
 
@@ -955,6 +964,23 @@ function* populateFace(
       group.add(mesh);
       yield { instances: batch };
     }
+  }
+}
+
+/**
+ * Draws every cell of a face, or only those along its edge. The face turned
+ * away from the camera keeps its edge, because the thickness of the comb shows
+ * through the gap under the top bar when a frame is seen from above.
+ */
+function showCells(face: Group, cells: 'all' | 'edge'): void {
+  for (const mesh of face.children) {
+    if (!(mesh instanceof InstancedMesh)) continue;
+    const { cellCount, edgeCellCount } = mesh.userData as {
+      cellCount: number;
+      edgeCellCount: number;
+    };
+    mesh.count = cells === 'all' ? cellCount : edgeCellCount;
+    mesh.visible = mesh.count > 0;
   }
 }
 
@@ -1122,8 +1148,8 @@ export function createIncrementalComb(
 
     updateFacing(cameraPosition: Vector3): void {
       if (otherOffscreenY !== null) {
-        firstGroup.visible = true;
-        otherGroup.visible = true;
+        showCells(firstGroup, 'all');
+        showCells(otherGroup, 'all');
         return;
       }
       // getWorldPosition refreshes the world matrix chain up to the front face,
@@ -1132,13 +1158,8 @@ export function createIncrementalComb(
       facingNormal.set(1, 0, 0).transformDirection(frontFace.matrixWorld);
       const frontTowardCamera =
         facingTowardCamera.subVectors(cameraPosition, facingWorldPosition).dot(facingNormal) >= 0;
-      frontFace.visible = frontTowardCamera;
-      backFace.visible = !frontTowardCamera;
-    },
-
-    showAllFaces(): void {
-      frontFace.visible = true;
-      backFace.visible = true;
+      showCells(frontFace, frontTowardCamera ? 'all' : 'edge');
+      showCells(backFace, frontTowardCamera ? 'edge' : 'all');
     },
 
     dispose(): void {

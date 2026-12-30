@@ -195,9 +195,10 @@ export interface FrameInspection {
    */
   liftNextFrame(): boolean;
   /**
-   * Builds and submits the comb before the rise, then shows only the face that
-   * opens toward the camera (R16). Called each frame before the draw; does
-   * nothing when no frame is held.
+   * Builds and submits the held comb before the rise, then shows only the face
+   * that opens toward the camera (R16), for the frame in hand and for those on
+   * the rack. Called each frame before the draw; does nothing when no frame is
+   * out of the hive.
    */
   updateView(): void;
   /** Turns the held frame over, as the "Gira" button does. */
@@ -715,9 +716,6 @@ export function createFrameInspection(options: FrameInspectionOptions): FrameIns
     );
     timeline.eventCallback('onComplete', () => {
       hanging.pivot.quaternion.copy(rackQuaternion);
-      // A frame at rest on the rack can be seen from either side, so show both
-      // faces again; only a frame in hand draws one face at a time (R16).
-      hanging.comb.showAllFaces();
       addRackCombPicker(hanging.comb, hanging.kind);
       rackCombs.set(hanging.frame, hanging.comb);
       hanging.frame.removeFromParent();
@@ -1128,6 +1126,11 @@ export function createFrameInspection(options: FrameInspectionOptions): FrameIns
     liftNextFrame,
 
     updateView(): void {
+      // The two faces look opposite ways, so the camera only ever sees one of
+      // them, in hand as on the rack: follow it as it orbits (R16).
+      for (const comb of rackCombs.values()) {
+        comb.updateFacing(camera.position);
+      }
       if (held !== null) {
         if (!held.firstFaceBuilt) {
           // Keep the frame still while the camera-facing face is built and
