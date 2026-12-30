@@ -14,6 +14,14 @@ describe('comb content detail (R6)', () => {
     expect(minimal.queenCupLevels).toBeLessThan(full.queenCupLevels);
   });
 
+  it('gives eggs and larvae at least two rings, or they collapse into a line (R6.a)', () => {
+    for (const tier of QUALITY_TIERS) {
+      const detail = combContentDetail(tier);
+      expect(detail.eggRings, tier).toBeGreaterThanOrEqual(2);
+      expect(detail.larvaRings, tier).toBeGreaterThanOrEqual(2);
+    }
+  });
+
   it('never drops a shape to nothing, so the cells keep their 3D contents (R6.a)', () => {
     for (const tier of QUALITY_TIERS) {
       const detail = combContentDetail(tier);
