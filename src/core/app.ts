@@ -368,6 +368,7 @@ export async function createApp(
     const render = scheduler.shouldRender({ input: interacting, damping, animating, liveBees });
     if (!render) {
       lastBeeFrame = null;
+      workerBee?.pause();
       return;
     }
 
@@ -376,6 +377,7 @@ export async function createApp(
       lastBeeFrame = now;
     } else {
       lastBeeFrame = null;
+      workerBee?.pause();
     }
 
     // Advancing the controls only while drawing keeps their damping tail

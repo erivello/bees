@@ -222,6 +222,7 @@ function createHarness(options: HarnessOptions = {}): Harness {
   // instanced, one InstancedMesh per part.
   const workerBee: WorkerBeeModel = {
     advance: () => {},
+    pause: () => {},
     parts: [
       {
         geometry: new BoxGeometry(0.002, 0.003, 0.01),

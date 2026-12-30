@@ -13,7 +13,26 @@ import { applyTextureSetsToMaterials } from '../../core/hive-textures';
 import type { BeePlacement } from '../../domain/bees';
 import { dimensions, millimetresToMetres } from '../../domain/dimensions';
 import { WORKER_BEE_MATERIALS, WORKER_BEE_NODES } from '../../domain/model-contract';
-import { createBeeSwarm, disposeBeeSwarm, mergeWorkerBeeParts } from './bees';
+import { createBeeClock, createBeeSwarm, disposeBeeSwarm, mergeWorkerBeeParts } from './bees';
+
+describe('bee animation clock', () => {
+  it('keeps the previous pose, caps long frames and restarts without a time jump', () => {
+    const clock = createBeeClock();
+    clock.advance(10);
+    expect([clock.current, clock.previous]).toEqual([0, 0]);
+    clock.advance(0.02);
+    expect([clock.current, clock.previous]).toEqual([0.02, 0]);
+    clock.advance(30);
+    expect(clock.current).toBeCloseTo(0.07);
+    expect(clock.previous).toBeCloseTo(0.02);
+    clock.pause();
+    clock.advance(3600);
+    expect(clock.current).toBeCloseTo(0.07);
+    expect(clock.previous).toBeCloseTo(0.07);
+    clock.advance(0.01);
+    expect(clock.current).toBeCloseTo(0.08);
+  });
+});
 
 /** A stand-in for the worker GLB: one box per documented node. */
 function createModel(skipped?: string): Group {

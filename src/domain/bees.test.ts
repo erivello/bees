@@ -8,7 +8,7 @@ import {
   combFoundationTop,
   SPRING_COLONY_SEED,
 } from './comb';
-import { dimensions } from './dimensions';
+import { dimensions, workerBeeLength } from './dimensions';
 
 /** The central brood frames of the fixed spring colony, numbered from 1. */
 const CENTRAL_BROOD_FRAME = 5;
@@ -96,6 +96,7 @@ describe('frame bees (SPEC §5, ADR 0004)', () => {
     const walkers = bees.filter((bee) => bee.walk.radius > 0);
     expect(walkers.length).toBeGreaterThan(150);
     expect(walkers.length).toBeLessThan(300);
+    expect(walkers.every((bee) => bee.walk.radius >= dimensions.comb.cellSize * 1.15)).toBe(true);
     expect(bees.some((bee) => bee.walk.radius === 0)).toBe(true);
     expect(walkers.some((bee) => bee.walk.speed < 0)).toBe(true);
     expect(walkers.some((bee) => bee.walk.speed > 0)).toBe(true);
@@ -109,6 +110,29 @@ describe('frame bees (SPEC §5, ADR 0004)', () => {
         Math.hypot(((start.u - later.u) * width) / 2, ((start.v - later.v) * height) / 2),
       ).toBeGreaterThan(dimensions.comb.cellSize);
     }
+  });
+
+  it('limits fused centres on a crowded brood face after walking', () => {
+    const bees = frameBees('brood', 4).front;
+    const { width, height } = combFaceSize('brood');
+    const closePairs = (seconds: number): number => {
+      const positions = bees.map((bee) => beePositionAt(bee, seconds, 'brood'));
+      let pairs = 0;
+      for (let first = 0; first < positions.length; first += 1) {
+        for (let second = first + 1; second < positions.length; second += 1) {
+          const a = positions[first] as { u: number; v: number };
+          const b = positions[second] as { u: number; v: number };
+          const dx = ((a.u - b.u) * width) / 2;
+          const dy = ((a.v - b.v) * height) / 2;
+          if (dx * dx + dy * dy < 9) pairs += 1;
+        }
+      }
+      return pairs;
+    };
+    expect(bees.filter((bee) => bee.walk.radius > 0).length).toBeGreaterThan(100);
+    expect(closePairs(0)).toBe(0);
+    expect(closePairs(5)).toBeLessThanOrEqual(10);
+    expect(closePairs(10)).toBeLessThanOrEqual(20);
   });
 
   it('faces the tangent of travel in either direction, including after a full lap', () => {
@@ -165,11 +189,7 @@ describe('frame bees (SPEC §5, ADR 0004)', () => {
             expect(v).toBeGreaterThanOrEqual(bottom);
             if (bee.walk.radius > 0) {
               // The head and tail must also remain inside as the body turns.
-              const half =
-                (dimensions.workerBee.abdomenLength +
-                  dimensions.workerBee.thoraxLength +
-                  dimensions.workerBee.headLength) /
-                2;
+              const half = workerBeeLength(dimensions.workerBee) / 2;
               const heading = beeHeadingAt(bee, step * 0.4);
               const size = combFaceSize(kind);
               expect(

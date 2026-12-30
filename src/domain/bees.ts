@@ -49,6 +49,15 @@ export interface BeeWalk {
   readonly phase: number;
 }
 
+/** Displacement from the placement point in millimetres, in the comb plane. */
+export function beeOffsetAt(walk: BeeWalk, seconds: number): { x: number; y: number } {
+  const angle = walk.phase + seconds * walk.speed;
+  return {
+    x: walk.radius * (Math.cos(angle) - Math.cos(walk.phase)),
+    y: -walk.radius * (Math.sin(angle) - Math.sin(walk.phase)),
+  };
+}
+
 /** Heading tangent to the circular walk, or the original heading when still. */
 export function beeHeadingAt(bee: BeePlacement, seconds: number): number {
   return bee.walk.radius === 0 ? bee.heading : bee.heading + seconds * bee.walk.speed;
@@ -62,10 +71,10 @@ export function beePositionAt(
   dimensionsInUse: HiveDimensions = dimensions,
 ): { u: number; v: number } {
   const { width, height } = combFaceSize(kind, dimensionsInUse);
-  const angle = bee.walk.phase + seconds * bee.walk.speed;
+  const offset = beeOffsetAt(bee.walk, seconds);
   return {
-    u: bee.u + (2 * bee.walk.radius * (Math.cos(angle) - Math.cos(bee.walk.phase))) / width,
-    v: bee.v - (2 * bee.walk.radius * (Math.sin(angle) - Math.sin(bee.walk.phase))) / height,
+    u: bee.u + (2 * offset.x) / width,
+    v: bee.v + (2 * offset.y) / height,
   };
 }
 
@@ -104,15 +113,29 @@ const HEADING_TRIES = 8;
 const NEAR_ROWS = 2;
 /** Points along the body, as fractions of its half length, that rest on the comb. */
 const BODY_POINTS = [-0.6, 0, 0.6] as const;
-const WALKER_FRACTION = 0.22;
+/** Target share; narrow or crowded routes become stationary. */
+const WALKER_FRACTION = 0.28;
+/** Maximum route radius as a multiple of the cell pitch. */
 const WALK_RADIUS_CELLS = 2.5;
+/** Signed angular speed is 0.3–0.6 radians per second. */
 const WALK_SPEED_MIN = 0.3;
 const WALK_SPEED_SPAN = 0.3;
+/** Positions checked for capping clearance around a full lap. */
 const WALK_SAMPLES = 32;
+/** A shorter route would make the bee appear to pivot in place. */
+const MIN_WALK_RADIUS_CELLS = 1.15;
+/** Circle candidates from longest to shortest, tried in both directions. */
+const WALK_RADIUS_FACTORS = [1, 0.8, 0.6] as const;
+/** How close two worker centres may come before a route is penalised (mm). */
+const NEIGHBOUR_CLEARANCE = 3;
+/** Times sampled for overlap over the first seconds of a walk. */
+const ROUTE_CHECK_SECONDS = [1, 2, 3, 4, 5, 6, 8, 10, 12, 16] as const;
+/** At most one close encounter across all nearby bees and sampled times. */
+const MAX_ROUTE_CONFLICTS = 1;
 
 /**
- * Salt that keeps the worker stream independent from the comb cell stream for
- * the same frame and face, so bee jitter is not correlated with cell contents.
+ * Separate salts for placement and routes, independent of comb-cell contents;
+ * adding motion must not reshuffle where the still bees stand.
  */
 const BEE_SEED_SALT = 0x1f83d9ab;
 const WALK_SEED_SALT = 0x5be0cd19;
@@ -161,6 +184,96 @@ function overlap(one: Body, other: Body, halfLength: number, width: number): num
     }
   }
   return depth;
+}
+
+const STILL_WALK: BeeWalk = { radius: 0, speed: 0, phase: 0 };
+
+/** Clearance of a whole route from nearby workers, sampled at the same times. */
+function routeConflicts(
+  bee: BeePlacement,
+  candidate: BeeWalk,
+  neighbours: readonly BeePlacement[],
+  size: { width: number; height: number },
+  limit: number,
+): number {
+  let conflicts = 0;
+  const x = (bee.u * size.width) / 2;
+  const y = (bee.v * size.height) / 2;
+  for (const seconds of ROUTE_CHECK_SECONDS) {
+    const offset = beeOffsetAt(candidate, seconds);
+    for (const other of neighbours) {
+      const theirs = other.walk.radius > 0 ? beeOffsetAt(other.walk, seconds) : null;
+      const dx = x + offset.x - (other.u * size.width) / 2 - (theirs?.x ?? 0);
+      const dy = y + offset.y - (other.v * size.height) / 2 - (theirs?.y ?? 0);
+      if (dx * dx + dy * dy < NEIGHBOUR_CLEARANCE * NEIGHBOUR_CLEARANCE) {
+        conflicts += 1;
+        if (conflicts > limit) return conflicts;
+      }
+    }
+  }
+  return conflicts;
+}
+
+/** Selects a deterministic route with the least sampled overlap, or rests. */
+function chooseWalk(
+  bee: BeePlacement,
+  all: readonly BeePlacement[],
+  size: { width: number; height: number },
+  verticalMin: number,
+  dimensionsInUse: HiveDimensions,
+  random: () => number,
+): BeeWalk {
+  const x = (bee.u * size.width) / 2;
+  const y = (bee.v * size.height) / 2;
+  const halfLength = workerBeeLength(dimensionsInUse.workerBee) / 2;
+  const bodyReach = (halfLength + dimensionsInUse.workerBee.legSpan / 2) * bee.scale;
+  const available = Math.min(
+    size.width / 2 - Math.abs(x),
+    size.height / 2 - Math.abs(y),
+    y - (verticalMin * size.height) / 2,
+  );
+  const maxRadius = Math.min(
+    dimensionsInUse.comb.cellSize * WALK_RADIUS_CELLS,
+    (available - bodyReach) / 2,
+  );
+  if (maxRadius < dimensionsInUse.comb.cellSize * MIN_WALK_RADIUS_CELLS) return STILL_WALK;
+
+  const baseSpeed = WALK_SPEED_MIN + random() * WALK_SPEED_SPAN;
+  const preferredSide = random() < 0.5 ? -1 : 1;
+  // Only workers whose starting places could meet on a route need testing.
+  const neighbours = all.filter((other) => {
+    if (other === bee) return false;
+    const dx = x - (other.u * size.width) / 2;
+    const dy = y - (other.v * size.height) / 2;
+    const reach = 2 * (maxRadius + other.walk.radius) + NEIGHBOUR_CLEARANCE;
+    return dx * dx + dy * dy < reach * reach;
+  });
+  let best = STILL_WALK;
+  let fewest = Infinity;
+  for (const factor of WALK_RADIUS_FACTORS) {
+    const radius = maxRadius * factor;
+    if (radius < dimensionsInUse.comb.cellSize * MIN_WALK_RADIUS_CELLS) continue;
+    for (const sign of [preferredSide, -preferredSide]) {
+      const speed = sign * baseSpeed;
+      const candidate = {
+        radius,
+        speed,
+        phase: bee.heading - (sign * Math.PI) / 2,
+      };
+      const conflicts = routeConflicts(
+        bee,
+        candidate,
+        neighbours,
+        size,
+        Math.min(fewest, MAX_ROUTE_CONFLICTS),
+      );
+      if (conflicts < fewest) {
+        best = candidate;
+        fewest = conflicts;
+      }
+    }
+  }
+  return fewest <= MAX_ROUTE_CONFLICTS ? best : STILL_WALK;
 }
 
 /**
@@ -226,58 +339,7 @@ function placeWorkers(
       }
     }
 
-    // Reserve the entire path plus a body-length from the comb boundary. A
-    // fixed capping clearance sampled over the swept path prevents a walker
-    // from disappearing into raised brood and honey caps.
-    const available = Math.min(
-      size.width / 2 - Math.abs(x),
-      size.height / 2 - Math.abs(y),
-      y - (verticalMin * size.height) / 2,
-    );
-    // Same draw from the placement stream as before walking was added.
     const scale = SCALE_MIN + random() * SCALE_VARIATION;
-    const bodyReach = (halfLength + workerBee.legSpan / 2) * scale;
-    const radius =
-      walkRandom() < WALKER_FRACTION
-        ? Math.max(
-            0,
-            Math.min(
-              dimensionsInUse.comb.cellSize * WALK_RADIUS_CELLS,
-              (available - bodyReach) / 2,
-            ),
-          )
-        : 0;
-    const speed =
-      radius > 0
-        ? (walkRandom() < 0.5 ? -1 : 1) * (WALK_SPEED_MIN + walkRandom() * WALK_SPEED_SPAN)
-        : 0;
-    const walk: BeeWalk = {
-      radius,
-      speed,
-      phase: radius > 0 ? heading - (Math.sign(speed) * Math.PI) / 2 : walkRandom() * Math.PI * 2,
-    };
-    let rise = 0;
-    for (let sample = 0; sample <= (radius > 0 ? WALK_SAMPLES : 0); sample += 1) {
-      const angle = walk.phase + (2 * Math.PI * sample) / WALK_SAMPLES;
-      const offsetX = radius * (Math.cos(angle) - Math.cos(walk.phase));
-      const offsetY = -radius * (Math.sin(angle) - Math.sin(walk.phase));
-      const direction = radius > 0 ? angle + (Math.sign(speed) * Math.PI) / 2 : heading;
-      for (const point of BODY_POINTS) {
-        rise = Math.max(
-          rise,
-          cappingRise(
-            combContentAt(
-              comb,
-              x + offsetX + Math.cos(direction) * point * halfLength,
-              y + offsetY - Math.sin(direction) * point * halfLength,
-              dimensionsInUse,
-            ),
-            dimensionsInUse,
-          ),
-        );
-      }
-    }
-
     bodies.push(body);
     bees.push({
       type: 'worker',
@@ -285,9 +347,48 @@ function placeWorkers(
       v,
       heading,
       scale,
-      rise,
-      walk,
+      rise: 0,
+      walk: STILL_WALK,
     });
+  }
+
+  // Select routes only after every original placement is known, so a walk can
+  // be compared to stationary neighbours on both earlier and later rows.
+  const intentions = bees.map(() => walkRandom() < WALKER_FRACTION);
+  for (let index = 0; index < bees.length; index += 1) {
+    const bee = bees[index] as BeePlacement;
+    const walk = intentions[index]
+      ? chooseWalk(bee, bees, size, verticalMin, dimensionsInUse, walkRandom)
+      : STILL_WALK;
+    const x = (bee.u * size.width) / 2;
+    const y = (bee.v * size.height) / 2;
+    let rise = 0;
+    const walking = { ...bee, walk };
+    for (let sample = 0; sample <= (walk.radius > 0 ? WALK_SAMPLES : 0); sample += 1) {
+      const seconds =
+        walk.radius > 0 ? (sample * 2 * Math.PI) / (WALK_SAMPLES * Math.abs(walk.speed)) : 0;
+      const offset = beeOffsetAt(walk, seconds);
+      const direction = beeHeadingAt(walking, seconds);
+      for (const point of BODY_POINTS) {
+        rise = Math.max(
+          rise,
+          cappingRise(
+            combContentAt(
+              comb,
+              x + offset.x + Math.cos(direction) * point * halfLength,
+              y + offset.y - Math.sin(direction) * point * halfLength,
+              dimensionsInUse,
+            ),
+            dimensionsInUse,
+          ),
+        );
+      }
+    }
+    bees[index] = {
+      ...bee,
+      rise,
+      walk: walk.radius > 0 ? walk : { ...walk, phase: walkRandom() * Math.PI * 2 },
+    };
   }
 
   return bees;
