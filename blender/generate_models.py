@@ -113,6 +113,17 @@ Frame rack — ``public/models/frame-rack.glb``:
   - ``FrameRack_Legs``    four legs raising the rails off the ground
   - ``FrameRack_Braces``  cross braces joining the legs at each end
 
+Worker bee — ``public/models/worker-bee.glb``:
+  - ``WorkerBee``           root node, feet on the comb at the origin
+  - ``WorkerBee_Abdomen``   teardrop abdomen, its bands painted in the texture
+  - ``WorkerBee_Thorax``    hairy thorax
+  - ``WorkerBee_Head``      head with its two compound eyes
+  - ``WorkerBee_Legs``      six legs bent at the joints
+  - ``WorkerBee_Antennae``  two elbowed antennae
+  - ``WorkerBee_ContactShadow`` soft shadow on the comb (sheer material)
+  - ``WorkerBee_Fur``       hair fringe around the thorax (sheer material)
+  - ``WorkerBee_Wings``     folded fore and hind wings (sheer material)
+
 Keep these names stable: the app loads the model by file and looks up the root
 node by name.
 """
@@ -147,6 +158,7 @@ TEXTURE_SET_SEEDS = {
     "hive-wax-propolis": 21,
     "hive-metal": 33,
     "hive-paint": 45,
+    "worker-bee": 57,
 }
 # Warm yellow of the painted outer faces, read from the reference photo the
 # user chose (SPEC 3.3). It is an sRGB base colour, like the other sets.
@@ -174,6 +186,7 @@ SUPER_FRAME_FILE = "super-frame.glb"
 INNER_COVER_FILE = "inner-cover.glb"
 ROOF_FILE = "roof.glb"
 FRAME_RACK_FILE = "frame-rack.glb"
+WORKER_BEE_FILE = "worker-bee.glb"
 
 
 def repo_root():
@@ -505,11 +518,271 @@ def metal_texture_maps(size, seed):
     }
 
 
+# Where each part of the bee sits in its texture set, as (left, top, right,
+# bottom) fractions of the image. The mesh and the baked maps share this table,
+# so the bands, hairs and wing veins always land on the right geometry.
+BEE_ATLAS = {
+    "abdomen": (0.0, 0.0, 0.5, 0.5),
+    "thorax": (0.5, 0.0, 1.0, 0.25),
+    "head": (0.5, 0.25, 0.75, 0.5),
+    "eye": (0.75, 0.25, 0.875, 0.5),
+    "leg": (0.875, 0.25, 1.0, 0.5),
+    "foreWing": (0.0, 0.5, 0.625, 0.75),
+    "hindWing": (0.0, 0.75, 0.5, 1.0),
+    "fur": (0.625, 0.5, 1.0, 0.75),
+    "contactShadow": (0.75, 0.75, 1.0, 1.0),
+}
+# Keeps the mapped area off the region's border, so mipmaps do not bleed.
+BEE_ATLAS_PADDING = 0.012
+
+
+def bee_atlas_uv(region, across, along):
+    """Image coordinates of a point given as fractions of an atlas region."""
+    left, top, right, bottom = BEE_ATLAS[region]
+    pad = BEE_ATLAS_PADDING
+    return (
+        left + pad + across * (right - left - 2 * pad),
+        top + pad + along * (bottom - top - 2 * pad),
+    )
+
+
+def smoothstep(low, high, value):
+    ramp = np.clip((value - low) / (high - low), 0.0, 1.0)
+    return ramp * ramp * (3 - 2 * ramp)
+
+
+def blend(base, colour, amount):
+    """Mix a colour into an image by a 0..1 mask."""
+    amount = np.asarray(amount)[..., None]
+    return base * (1 - amount) + np.asarray(colour) * amount
+
+
+# sRGB colours of the worker, tuned on the Italian honey bee (Apis mellifera
+# ligustica): amber first tergites, dark brown behind, tan hair.
+BEE_AMBER = (0.62, 0.41, 0.19)
+BEE_BROWN = (0.30, 0.17, 0.08)
+BEE_BLACK = (0.15, 0.10, 0.07)
+BEE_HAIR = (0.76, 0.64, 0.44)
+BEE_BELLY = (0.55, 0.37, 0.18)
+# Where each of the six visible tergites ends along the abdomen, and how much of
+# its rear is dark: the bands widen towards the sting.
+TERGITE_ENDS = (0.17, 0.35, 0.53, 0.70, 0.85, 1.0)
+TERGITE_DARK_FROM = (0.80, 0.66, 0.55, 0.26, 0.16, 0.0)
+TERGITE_AMBER = (0.75, 1.0, 0.92, 0.55, 0.30, 0.0)
+
+
+def region_grid(size, region):
+    """Pixel slices of an atlas region and its padded 0..1 coordinates."""
+    left, top, right, bottom = (int(round(edge * size)) for edge in BEE_ATLAS[region])
+    pad = BEE_ATLAS_PADDING
+    x0, y0, x1, y1 = BEE_ATLAS[region]
+    columns = ((np.arange(left, right) + 0.5) / size - x0 - pad) / (x1 - x0 - 2 * pad)
+    rows = ((np.arange(top, bottom) + 0.5) / size - y0 - pad) / (y1 - y0 - 2 * pad)
+    across, along = np.meshgrid(np.clip(columns, 0, 1), np.clip(rows, 0, 1))
+    return (slice(top, bottom), slice(left, right)), across, along
+
+
+def polyline_distance(x, y, points, aspect):
+    """Distance from every pixel to a polyline, in units of the wing length."""
+    nearest = np.full(x.shape, np.inf)
+    for (ax, ay), (bx, by) in zip(points, points[1:]):
+        dx, dy = bx - ax, (by - ay) * aspect
+        px, py = x - ax, (y - ay) * aspect
+        t = np.clip((px * dx + py * dy) / max(dx * dx + dy * dy, 1e-9), 0, 1)
+        nearest = np.minimum(nearest, np.hypot(px - t * dx, py - t * dy))
+    return nearest
+
+
+# Wing outlines and veins as (along, across): along runs from the root to the
+# tip, across from the leading to the trailing edge.
+FORE_WING = {
+    "aspect": 0.34,
+    "leading": ((0, 0.40), (0.08, 0.24), (0.3, 0.11), (0.6, 0.03), (0.8, 0.04), (0.93, 0.17), (1, 0.45)),
+    "trailing": ((0, 0.52), (0.1, 0.60), (0.3, 0.76), (0.5, 0.92), (0.66, 0.98), (0.82, 0.92), (0.94, 0.74), (1, 0.45)),
+    "veins": (
+        ((0.0, 0.44), (0.3, 0.17), (0.6, 0.09), (0.8, 0.10)),
+        ((0.0, 0.47), (0.25, 0.34), (0.45, 0.32), (0.62, 0.30), (0.80, 0.12)),
+        ((0.0, 0.49), (0.25, 0.50), (0.42, 0.60), (0.60, 0.66), (0.72, 0.70)),
+        ((0.02, 0.51), (0.25, 0.66), (0.45, 0.84)),
+        ((0.28, 0.35), (0.30, 0.52)),
+        ((0.42, 0.33), (0.40, 0.58), (0.45, 0.84)),
+        ((0.53, 0.31), (0.58, 0.50), (0.60, 0.66)),
+        ((0.64, 0.28), (0.70, 0.48), (0.72, 0.70)),
+        ((0.58, 0.50), (0.70, 0.48), (0.80, 0.52)),
+        ((0.60, 0.66), (0.66, 0.90)),
+    ),
+}
+HIND_WING = {
+    "aspect": 0.30,
+    "leading": ((0, 0.38), (0.15, 0.20), (0.5, 0.08), (0.8, 0.14), (0.94, 0.30), (1, 0.50)),
+    "trailing": ((0, 0.52), (0.12, 0.70), (0.35, 0.94), (0.6, 0.95), (0.85, 0.80), (1, 0.50)),
+    "veins": (
+        ((0.0, 0.43), (0.3, 0.20), (0.62, 0.14)),
+        ((0.0, 0.46), (0.3, 0.42), (0.6, 0.40), (0.85, 0.36)),
+        ((0.0, 0.49), (0.28, 0.62), (0.55, 0.78)),
+        ((0.34, 0.42), (0.36, 0.67)),
+    ),
+}
+
+
+def wing_layers(x, y, wing):
+    """Membrane coverage and vein strength of a wing."""
+    leading = np.interp(x, *zip(*wing["leading"]))
+    trailing = np.interp(x, *zip(*wing["trailing"]))
+    edge = np.minimum(y - leading, trailing - y) * wing["aspect"]
+    inside = smoothstep(0.0, 0.006, edge)
+    veins = np.zeros_like(x)
+    for index, vein in enumerate(wing["veins"]):
+        thick = 0.0060 if index < 2 else 0.0038
+        distance = polyline_distance(x, y, vein, wing["aspect"])
+        veins = np.maximum(veins, 1 - smoothstep(thick * 0.5, thick * 1.5, distance))
+    # The leading edge is the stiffest vein; the root is darker and tougher.
+    rim = 1 - smoothstep(0.005, 0.012, (y - leading) * wing["aspect"])
+    veins = np.maximum(veins, rim * (x < 0.85))
+    veins = np.maximum(veins, 1 - smoothstep(0.02, 0.10, x))
+    return inside, veins * inside
+
+
+def worker_bee_texture_maps(size, seed):
+    """The worker's atlas: banded abdomen, hair, eyes, legs and veined wings.
+
+    The base colour carries an alpha channel for the sheer material (wings, hair
+    fringe and contact shadow); the opaque body ignores it.
+    """
+    colour = np.ones((size, size, 3)) * np.array(BEE_BROWN)
+    alpha = np.ones((size, size))
+    height = np.full((size, size), 0.5)
+    roughness = np.full((size, size), 0.6)
+    occlusion = np.ones((size, size))
+
+    fine = fft_noise(size, 1.0, 1.0, seed + 1)
+    blotches = fft_noise(size, 14, 14, seed + 2)
+    # Hair: thin strokes, long down the image.
+    hair = fft_noise(size, 0.8, 9.0, seed + 3)
+    hair = np.clip((hair - 0.5) * 2.0 + 0.5, 0, 1)
+
+    # Abdomen: overlapping tergites painted and pressed into the surface.
+    area, around, along = region_grid(size, "abdomen")
+    dorsal = (1 - np.cos(2 * math.pi * around)) / 2
+    along = np.clip(along + (blotches[area] - 0.5) * 0.02, 0, 0.9999)
+    skin = np.ones((*along.shape, 3)) * np.array(BEE_BLACK)
+    step = np.zeros_like(along)
+    fringe = np.zeros_like(along)
+    start = 0.0
+    for index, end in enumerate(TERGITE_ENDS):
+        here = (along >= start) & (along < end)
+        local = np.where(here, (along - start) / (end - start), 0)
+        dark = smoothstep(
+            TERGITE_DARK_FROM[index] - 0.10, TERGITE_DARK_FROM[index] + 0.10, local
+        )
+        plate = blend(
+            np.ones_like(skin) * np.array(BEE_AMBER),
+            BEE_BROWN,
+            np.full_like(local, 1 - TERGITE_AMBER[index]),
+        )
+        plate = blend(plate, BEE_BLACK, dark)
+        skin = np.where(here[..., None], plate, skin)
+        step = np.where(here, local, step)
+        if index > 0:
+            # A band of pale hair covers the front of each plate.
+            band = 1 - smoothstep(0.14, 0.42, local)
+            fringe = np.where(here, band * (0.35 + 0.65 * hair[area]), fringe)
+        start = end
+    belly = 1 - smoothstep(0.10, 0.30, dorsal)
+    skin = blend(skin, BEE_BELLY, belly * 0.75 * (1 - smoothstep(0.72, 1.0, step)))
+    skin = blend(skin, BEE_HAIR, fringe * (0.72 - 0.35 * belly))
+    colour[area] = skin * (0.90 + 0.20 * fine[area])[..., None]
+    height[area] = 0.35 + 0.5 * step**2 + fringe * 0.10 * hair[area]
+    roughness[area] = 0.36 + 0.45 * fringe + 0.08 * fine[area]
+    occlusion[area] = (0.72 + 0.28 * smoothstep(0.0, 0.14, step)) * (
+        0.55 + 0.45 * smoothstep(0.0, 0.45, dorsal)
+    )
+
+    # Thorax: dense tan hair, darker and barer on the middle of the back.
+    area, around, along = region_grid(size, "thorax")
+    dorsal = (1 - np.cos(2 * math.pi * around)) / 2
+    fur = np.ones((*along.shape, 3)) * np.array(BEE_BROWN)
+    bare = smoothstep(0.90, 1.0, dorsal) * (1 - np.abs(along - 0.5) * 1.6).clip(0, 1)
+    cover = np.clip(0.42 + 0.55 * hair[area] - 0.40 * bare, 0, 1)
+    fur = blend(fur, BEE_HAIR, cover)
+    colour[area] = fur * (0.80 + 0.30 * blotches[area])[..., None]
+    height[area] = 0.25 + 0.6 * hair[area]
+    roughness[area] = 0.95
+    ends = smoothstep(0.0, 0.14, along) * (1 - smoothstep(0.86, 1.0, along))
+    colour[area] *= (0.45 + 0.55 * ends)[..., None]
+    occlusion[area] = 0.45 + 0.55 * smoothstep(0.0, 0.5, dorsal)
+
+    # Head: dark, with a pale furry face between the eyes.
+    area, around, along = region_grid(size, "head")
+    front = (1 - np.cos(2 * math.pi * around)) / 2
+    face = np.ones((*along.shape, 3)) * np.array(BEE_BLACK) * 1.5
+    furry = smoothstep(0.35, 0.8, front) * (1 - smoothstep(0.55, 0.8, along))
+    face = blend(face, BEE_HAIR, furry * (0.15 + 0.6 * hair[area]))
+    colour[area] = face
+    height[area] = 0.4 + 0.3 * furry * hair[area]
+    roughness[area] = 0.5 + 0.4 * furry
+    occlusion[area] = 0.65 + 0.35 * smoothstep(0.0, 0.5, front)
+
+    # Compound eyes: near black and glossy.
+    area, _, _ = region_grid(size, "eye")
+    colour[area] = np.array((0.13, 0.09, 0.07))
+    height[area] = 0.5
+    roughness[area] = 0.28
+
+    # Legs and antennae: dark at the thigh, browner towards the foot.
+    area, _, along = region_grid(size, "leg")
+    limb = np.ones((*along.shape, 3)) * np.array(BEE_BLACK) * 1.3
+    limb = blend(limb, (0.40, 0.23, 0.10), smoothstep(0.45, 0.9, along) * 0.8)
+    limb = blend(limb, BEE_HAIR, hair[area] * 0.22 * (1 - along))
+    colour[area] = limb
+    height[area] = 0.4 + 0.2 * hair[area]
+    roughness[area] = 0.5
+
+    # Wings: a clear smoky membrane with brown veins.
+    for region, wing in (("foreWing", FORE_WING), ("hindWing", HIND_WING)):
+        area, along, across = region_grid(size, region)
+        inside, veins = wing_layers(along, across, wing)
+        membrane = np.ones((*along.shape, 3)) * np.array((0.70, 0.64, 0.54))
+        colour[area] = blend(membrane, (0.24, 0.14, 0.07), veins)
+        alpha[area] = inside * (0.10 + 0.08 * blotches[area] + 0.50 * veins)
+        height[area] = 0.5 + 0.3 * veins
+        roughness[area] = 0.28 + 0.3 * veins
+
+    # Hair fringe: loose strands with gaps, thinning towards both ends.
+    area, around, along = region_grid(size, "fur")
+    dorsal = (1 - np.cos(2 * math.pi * around)) / 2
+    strands = fft_noise(size, 0.9, 6.0, seed + 4)[area]
+    ends = smoothstep(0.0, 0.12, along) * (1 - smoothstep(0.88, 1.0, along))
+    colour[area] = np.array(BEE_HAIR) * (0.85 + 0.3 * fine[area])[..., None]
+    alpha[area] = (
+        smoothstep(0.42, 0.62, strands) * 0.85 * ends * smoothstep(0.15, 0.4, dorsal)
+    )
+    roughness[area] = 1.0
+
+    # Contact shadow: a soft dark oval.
+    area, across, along = region_grid(size, "contactShadow")
+    distance = np.hypot((across - 0.5) * 2, (along - 0.5) * 2)
+    colour[area] = np.array((0.05, 0.03, 0.02))
+    alpha[area] = 0.55 * (1 - smoothstep(0.15, 0.95, distance))
+    roughness[area] = 1.0
+
+    basecolor = np.concatenate(
+        (np.clip(colour, 0.0, 1.0), np.clip(alpha, 0.0, 1.0)[..., None]), axis=-1
+    )
+    return {
+        "basecolor": basecolor,
+        "normal": normal_map_from_height(height, 2.2),
+        "roughness": np.clip(roughness, 0.05, 1.0),
+        "ao": np.clip(occlusion, 0.0, 1.0),
+    }
+
+
 TEXTURE_SET_GENERATORS = {
     "hive-wood": wood_texture_maps,
     "hive-wax-propolis": edge_texture_maps,
     "hive-metal": metal_texture_maps,
     "hive-paint": painted_texture_maps,
+    "worker-bee": worker_bee_texture_maps,
 }
 
 
@@ -533,11 +806,12 @@ def downsample_texture_map(name, image):
 
 
 def write_png(path, image):
-    """Write an RGB 8-bit PNG without Blender's colour management in the way."""
+    """Write an RGB or RGBA 8-bit PNG without Blender's colour management in the way."""
     if image.ndim == 2:
         image = np.repeat(image[..., None], 3, axis=2)
     data = np.clip(np.rint(image * 255.0), 0, 255).astype(np.uint8)
-    height, width, _ = data.shape
+    height, width, channels = data.shape
+    colour_type = 6 if channels == 4 else 2
 
     raw = bytearray()
     for row in data:
@@ -552,7 +826,7 @@ def write_png(path, image):
             + struct.pack(">I", zlib.crc32(kind + payload) & 0xFFFFFFFF)
         )
 
-    header = struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0)
+    header = struct.pack(">IIBBBBB", width, height, 8, colour_type, 0, 0, 0)
     with open(path, "wb") as png:
         png.write(b"\x89PNG\r\n\x1a\n")
         png.write(chunk(b"IHDR", header))
@@ -1787,6 +2061,528 @@ def build_frame_rack(rack, frame, brood_box, super_box, materials):
     return root, parts
 
 
+# The worker bee is built in final glTF coordinates (X across the body, Y up,
+# Z towards the head) and converted to Blender's Z-up space on the way out.
+def final_point_to_blender(point):
+    x, y, z = point
+    return (x, -z, y)
+
+
+def loft_piece(rings, segments, region, start_pole=None, end_pole=None):
+    """A smooth closed skin through elliptical rings, wrapped in one region.
+
+    Each ring is ``(centre, side, up, down, along)``: the half width along
+    ``side`` and two half heights along ``up`` and against it (vectors), so a
+    section can be flatter below than above. The seam runs along the underside.
+    A pole is ``(point, along)`` and closes an end.
+    """
+    vertices = []
+    faces = []
+    uvs = []
+
+    for centre, side, up, down, _ in rings:
+        for index in range(segments):
+            angle = 2 * math.pi * index / segments
+            lift = -math.cos(angle)
+            vertical = up if lift > 0 else down
+            vertices.append(
+                tuple(
+                    centre[axis]
+                    + side[axis] * math.sin(angle)
+                    + vertical[axis] * lift
+                    for axis in range(3)
+                )
+            )
+
+    for ring in range(len(rings) - 1):
+        for index in range(segments):
+            following = (index + 1) % segments
+            here = ring * segments
+            ahead = here + segments
+            faces.append(
+                (here + index, here + following, ahead + following, ahead + index)
+            )
+            left = index / segments
+            right = (index + 1) / segments
+            near = rings[ring][4]
+            far = rings[ring + 1][4]
+            uvs.append(
+                [
+                    bee_atlas_uv(region, left, near),
+                    bee_atlas_uv(region, right, near),
+                    bee_atlas_uv(region, right, far),
+                    bee_atlas_uv(region, left, far),
+                ]
+            )
+
+    for pole, ring in ((start_pole, 0), (end_pole, len(rings) - 1)):
+        if pole is None:
+            continue
+        point, along = pole
+        tip = len(vertices)
+        vertices.append(point)
+        for index in range(segments):
+            base = ring * segments
+            faces.append((base + index, base + (index + 1) % segments, tip))
+            uvs.append(
+                [
+                    bee_atlas_uv(region, index / segments, rings[ring][4]),
+                    bee_atlas_uv(region, (index + 1) / segments, rings[ring][4]),
+                    # One shared texel: the tip stays a single vertex.
+                    bee_atlas_uv(region, 0.5, along),
+                ]
+            )
+
+    return {"vertices": vertices, "faces": faces, "uvs": uvs}
+
+
+def body_ring(half_width, up, down, y, z, along):
+    """A ring standing across the body axis, for `loft_piece`."""
+    return ((0, y, z), (half_width, 0, 0), (0, up, 0), (0, down, 0), along)
+
+
+def limb_piece(joints, sides=3):
+    """A bent limb: one tapering tube through joints ``(point, width, height)``.
+
+    The rings are shared at the joints, so the limb bends without gaps. The
+    texture runs from the body to the tip and does not wrap round, which avoids
+    a seam and its extra vertices.
+    """
+    points = [np.array(point, dtype=float) for point, _, _ in joints]
+    lengths = [0.0]
+    for before, after in zip(points, points[1:]):
+        lengths.append(lengths[-1] + float(np.linalg.norm(after - before)))
+
+    vertices = []
+    faces = []
+    uvs = []
+    for index, (_, width, height) in enumerate(joints):
+        before = points[max(0, index - 1)]
+        after = points[min(len(points) - 1, index + 1)]
+        direction = (after - before) / np.linalg.norm(after - before)
+        side = np.cross(direction, (0.0, 1.0, 0.0))
+        side /= np.linalg.norm(side)
+        up = np.cross(side, direction)
+        for corner in range(sides):
+            angle = 2 * math.pi * corner / sides + math.pi / 2
+            vertices.append(
+                tuple(
+                    points[index]
+                    + side * math.cos(angle) * width
+                    + up * math.sin(angle) * height
+                )
+            )
+
+    def corner_uv(ring, corner):
+        return bee_atlas_uv("leg", corner / max(1, sides - 1), lengths[ring] / lengths[-1])
+
+    for ring in range(len(joints) - 1):
+        for corner in range(sides):
+            following = (corner + 1) % sides
+            here = ring * sides
+            ahead = here + sides
+            faces.append(
+                (here + corner, here + following, ahead + following, ahead + corner)
+            )
+            uvs.append(
+                [
+                    corner_uv(ring, corner),
+                    corner_uv(ring, following),
+                    corner_uv(ring + 1, following),
+                    corner_uv(ring + 1, corner),
+                ]
+            )
+    return {"vertices": vertices, "faces": faces, "uvs": uvs}
+
+
+def sheet_piece(stations, region):
+    """A thin sheet through ``(leading, trailing, along)`` stations."""
+    vertices = []
+    faces = []
+    uvs = []
+    for leading, trailing, _ in stations:
+        vertices.extend((leading, trailing))
+    for index in range(len(stations) - 1):
+        near = stations[index][2]
+        far = stations[index + 1][2]
+        base = index * 2
+        faces.append((base, base + 1, base + 3, base + 2))
+        uvs.append(
+            [
+                sheet_uv(region, near, 0.0),
+                sheet_uv(region, near, 1.0),
+                sheet_uv(region, far, 1.0),
+                sheet_uv(region, far, 0.0),
+            ]
+        )
+    return {"vertices": vertices, "faces": faces, "uvs": uvs}
+
+
+def sheet_uv(region, along, across):
+    return bee_atlas_uv(region, along, across)
+
+
+def mirrored_piece(piece):
+    """The same piece on the other side of the body."""
+    return {
+        "vertices": [(-x, y, z) for x, y, z in piece["vertices"]],
+        "faces": [tuple(reversed(face)) for face in piece["faces"]],
+        "uvs": [list(reversed(face_uvs_)) for face_uvs_ in piece["uvs"]],
+    }
+
+
+def add_bee_part(name, pieces, material, root, closed=True):
+    """One mesh node of the bee, made of pieces in millimetres."""
+    vertices = []
+    faces = []
+    uvs = []
+    for piece in pieces:
+        base = len(vertices)
+        vertices.extend(
+            final_point_to_blender([value * MM_TO_M for value in point])
+            for point in piece["vertices"]
+        )
+        faces.extend(tuple(base + index for index in face) for face in piece["faces"])
+        uvs.extend(piece["uvs"])
+
+    mesh = bpy.data.meshes.new(name)
+    mesh.from_pydata(vertices, [], faces)
+    mesh.update()
+    layer = mesh.uv_layers.new(name="UVMap")
+    for polygon, corners in zip(mesh.polygons, uvs):
+        polygon.use_smooth = True
+        for loop, (u, v) in zip(polygon.loop_indices, corners):
+            # Blender's V runs upwards, the image rows downwards.
+            layer.data[loop].uv = (u, 1.0 - v)
+
+    obj = bpy.data.objects.new(name, mesh)
+    obj.data.materials.append(material)
+    bpy.context.collection.objects.link(obj)
+    if closed:
+        recalc_face_normals(obj)
+    obj.parent = root
+    return obj
+
+
+# Shape of the worker, as fractions of the measures in shared/dimensions.json.
+# Abdomen sections from the waist to the sting: position along the abdomen, half
+# width and half height as fractions of the widest section.
+ABDOMEN_SECTIONS = (
+    (0.00, 0.30, 0.30),
+    (0.06, 0.62, 0.60),
+    (0.19, 0.90, 0.89),
+    (0.40, 1.00, 1.00),
+    (0.61, 0.90, 0.92),
+    (0.79, 0.67, 0.70),
+    (0.93, 0.34, 0.38),
+)
+ABDOMEN_SEGMENTS = 10
+# Thorax sections from the waist to the neck.
+THORAX_SECTIONS = (
+    (0.03, 0.46, 0.42),
+    (0.22, 0.88, 0.86),
+    (0.50, 1.00, 1.00),
+    (0.78, 0.86, 0.84),
+    (0.98, 0.38, 0.38),
+)
+THORAX_SEGMENTS = 9
+# Head sections from the crown down to the mouth: height, half width and half
+# depth. Wide between the eyes and narrow at the jaws: a triangle from the front.
+HEAD_SECTIONS = (
+    (0.93, 0.44, 0.50),
+    (0.76, 0.74, 0.88),
+    (0.50, 0.76, 1.00),
+    (0.24, 0.52, 0.78),
+    (0.05, 0.30, 0.46),
+)
+HEAD_SEGMENTS = 8
+
+
+def worker_bee_materials():
+    """Flat stand-ins; the app layers the baked worker-bee set on both."""
+    body = make_material("BeeBody", (0.17, 0.09, 0.03), 0.6)
+    sheer = make_material("BeeWing", (0.38, 0.32, 0.24), 0.35)
+    principled = sheer.node_tree.nodes.get("Principled BSDF")
+    if principled is not None:
+        principled.inputs["Alpha"].default_value = 0.35
+    return body, sheer
+
+
+def build_worker_bee(bee, _materials):
+    """Build a real-size worker bee, feet on the comb at Y = 0, facing +Z.
+
+    Every opaque part shares one material and everything sheer (wings, hair
+    fringe, contact shadow) another, so the app can merge the parts and draw a
+    whole face of bees in two draw calls.
+    """
+    body_material, sheer_material = worker_bee_materials()
+    root = make_root("WorkerBee")
+
+    abdomen_length = bee["abdomenLength"]
+    thorax_length = bee["thoraxLength"]
+    head_length = bee["headLength"]
+    total = abdomen_length + thorax_length + head_length
+    tail = -total / 2
+    waist = tail + abdomen_length
+    neck = waist + thorax_length
+    face = neck + head_length
+
+    # Abdomen: a smooth teardrop that droops a little towards the sting.
+    half_width = bee["abdomenWidth"] / 2
+    half_height = bee["abdomenHeight"] / 2
+    belly = bee["standHeight"]
+
+    def abdomen_centre(along):
+        return belly + half_height * (1.06 - 0.22 * max(0.0, along - 0.42) / 0.58)
+
+    abdomen_rings = [
+        body_ring(
+            width * half_width,
+            height * half_height,
+            height * half_height * 0.94,
+            abdomen_centre(along) + (0.35 * (1 - along / 0.24) if along < 0.24 else 0),
+            waist - along * abdomen_length,
+            along,
+        )
+        for along, width, height in ABDOMEN_SECTIONS
+    ]
+    abdomen = add_bee_part(
+        "WorkerBee_Abdomen",
+        [
+            loft_piece(
+                abdomen_rings,
+                ABDOMEN_SEGMENTS,
+                "abdomen",
+                end_pole=((0, abdomen_centre(1.0) - 0.05, tail), 1.0),
+            )
+        ],
+        body_material,
+        root,
+    )
+
+    # Thorax: the hairy barrel that carries the wings and the legs.
+    thorax_half_width = bee["thoraxWidth"] / 2
+    thorax_half_height = bee["thoraxHeight"] / 2
+    thorax_y = bee["bodyHeight"] - thorax_half_height
+
+    def thorax_rings(grow):
+        return [
+            body_ring(
+                width * thorax_half_width + grow,
+                height * thorax_half_height + grow,
+                height * thorax_half_height,
+                thorax_y,
+                waist + along * thorax_length,
+                along,
+            )
+            for along, width, height in THORAX_SECTIONS
+        ]
+
+    thorax = add_bee_part(
+        "WorkerBee_Thorax",
+        [
+            loft_piece(
+                thorax_rings(0.0),
+                THORAX_SEGMENTS,
+                "thorax",
+                # The cones reach into the abdomen and the head, so the narrow
+                # waist and neck never show a gap.
+                start_pole=((0, thorax_y - 0.1, waist - 0.45), 0.0),
+                end_pole=((0, thorax_y, neck + 0.6), 1.0),
+            )
+        ],
+        body_material,
+        root,
+    )
+
+    # Head: hangs from the neck with the face turned forwards and a little down.
+    head_half_width = bee["headWidth"] / 2
+    head_height = bee["headHeight"]
+    head_z = neck + head_length / 2
+    head_base = thorax_y - head_height * 0.56
+    head_rings = [
+        (
+            (0, head_base + height * head_height, head_z - 0.10 * (0.5 - height)),
+            (width * head_half_width, 0, 0),
+            (0, 0, depth * head_length * 0.5),
+            (0, 0, depth * head_length * 0.5),
+            1.0 - height,
+        )
+        for height, width, depth in HEAD_SECTIONS
+    ]
+    head_piece = loft_piece(
+        head_rings,
+        HEAD_SEGMENTS,
+        "head",
+        start_pole=((0, head_base + head_height, head_z - 0.05), 0.0),
+        end_pole=((0, head_base, head_z), 1.0),
+    )
+    eye_y = head_base + head_height * 0.60
+    eye_height = head_height * 0.33
+    eye_rings = [
+        (
+            (head_half_width * reach, eye_y, head_z + 0.06),
+            (0, 0, head_length * 0.29 * size),
+            (0, eye_height * size, 0),
+            (0, eye_height * size, 0),
+            along,
+        )
+        for reach, size, along in ((0.58, 1.0, 0.1), (0.86, 0.84, 0.4), (0.97, 0.46, 0.7))
+    ]
+    eye = loft_piece(
+        eye_rings,
+        7,
+        "eye",
+        end_pole=((head_half_width, eye_y, head_z + 0.06), 0.9),
+    )
+    head = add_bee_part(
+        "WorkerBee_Head",
+        [head_piece, eye, mirrored_piece(eye)],
+        body_material,
+        root,
+    )
+
+    # Legs: thigh, shin and foot bent at the joints; the hind pair is the
+    # longest, trails backwards and has the broad shin that carries pollen.
+    r = bee["legRadius"]
+    span = bee["legSpan"] / 2
+    leg_joints = (
+        (
+            ((0.7, 1.75, neck - 0.75), r, r),
+            ((span * 0.50, 2.55, neck + 0.10), r * 1.1, r * 1.1),
+            ((span * 0.62, 0.95, neck + 1.05), r, r),
+            ((span * 0.68, 0.0, neck + 2.0), r * 0.35, r * 0.35),
+        ),
+        (
+            ((0.8, 1.6, neck - 1.9), r, r),
+            ((span * 0.60, 2.75, neck - 1.9), r * 1.15, r * 1.15),
+            ((span * 0.86, 0.95, neck - 2.4), r, r),
+            ((span, 0.0, neck - 3.1), r * 0.35, r * 0.35),
+        ),
+        (
+            ((0.8, 1.6, waist + 0.9), r * 1.1, r * 1.1),
+            ((span * 0.62, 2.85, waist - 0.7), r * 1.25, r * 1.25),
+            ((span * 0.80, 1.15, waist - 3.0), r * 0.9, r * 1.9),
+            ((span * 0.84, 0.55, waist - 4.0), r * 0.7, r * 1.1),
+            ((span * 0.88, 0.0, waist - 5.1), r * 0.35, r * 0.35),
+        ),
+    )
+    leg_pieces = [limb_piece(joints) for joints in leg_joints]
+    legs = add_bee_part(
+        "WorkerBee_Legs",
+        leg_pieces + [mirrored_piece(piece) for piece in leg_pieces],
+        body_material,
+        root,
+    )
+
+    # Antennae: a short straight base, then an elbow and the long whip.
+    antenna_radius = bee["antennaRadius"]
+    antenna_y = head_base + head_height * 0.50
+    antenna = limb_piece(
+        (
+            ((0.28, antenna_y, face - 0.30), antenna_radius, antenna_radius),
+            (
+                (0.95, antenna_y + 0.95, face + 0.35),
+                antenna_radius,
+                antenna_radius,
+            ),
+            (
+                (1.45, antenna_y + 0.25, face + bee["antennaReach"]),
+                antenna_radius * 0.8,
+                antenna_radius * 0.8,
+            ),
+        )
+    )
+    antennae = add_bee_part(
+        "WorkerBee_Antennae",
+        [antenna, mirrored_piece(antenna)],
+        body_material,
+        root,
+    )
+
+    # Wings: flat sheets folded back over the abdomen, the fore wing over the
+    # hind wing. The texture's alpha cuts their outline.
+    def back_height(z):
+        along = min(1.0, max(0.0, (waist - z) / abdomen_length))
+        rings = [(0.0, ABDOMEN_SECTIONS[0][2])] + [
+            (position, height) for position, _, height in ABDOMEN_SECTIONS
+        ]
+        height = float(
+            np.interp(along, [p for p, _ in rings] + [1.0], [h for _, h in rings] + [0.1])
+        )
+        return abdomen_centre(along) + height * half_height
+
+    back_top = max(back_height(waist - along * abdomen_length) for along in (0.19, 0.40, 0.61))
+    wing_pieces = []
+    for region, length, width, root_x, root_z, clearance, tip_x in (
+        ("hindWing", bee["hindWingLength"], bee["hindWingWidth"], 1.25, waist + 0.9, 0.12, 1.75),
+        ("foreWing", bee["foreWingLength"], bee["foreWingWidth"], 1.45, waist + 1.9, 0.28, 2.15),
+    ):
+        root_y = thorax_y + thorax_half_height * 0.62
+        stations = []
+        for along in (0.0, 0.42, 1.0):
+            z = root_z - along * length
+            # The outer (leading) edge swings out, the trailing edge reaches
+            # over the midline of the back.
+            outer = root_x + (tip_x - root_x) * math.sin(min(1.0, along * 1.4) * math.pi / 2)
+            outer += 0.35 * math.sin(along * math.pi)
+            inner = outer - width
+            # Straight between the stations, so the middle one clears the
+            # highest point of the back.
+            if along == 0.0:
+                y_outer = y_inner = root_y
+            else:
+                rest = back_top if along < 1.0 else back_height(z) + 0.45
+                y_inner = rest + clearance
+                y_outer = y_inner - 0.40
+            stations.append(((outer, y_outer, z), (inner, y_inner, z), along))
+        wing_pieces.append(sheet_piece(stations, region))
+    # Hind wings first, so blending draws the fore wings over them.
+    wing_order = [
+        wing_pieces[0],
+        mirrored_piece(wing_pieces[0]),
+        wing_pieces[1],
+        mirrored_piece(wing_pieces[1]),
+    ]
+    wings = add_bee_part("WorkerBee_Wings", wing_order, sheer_material, root, closed=False)
+
+    # Hair fringe: a sheer shell just outside the thorax.
+    fur = add_bee_part(
+        "WorkerBee_Fur",
+        [loft_piece(thorax_rings(bee["furLength"]), THORAX_SEGMENTS, "fur")],
+        sheer_material,
+        root,
+    )
+
+    # Soft contact shadow on the comb: the bees cast none in the shadow map.
+    shadow_half_width = bee["abdomenWidth"] * 0.85
+    shadow = add_bee_part(
+        "WorkerBee_ContactShadow",
+        [
+            sheet_piece(
+                (
+                    (
+                        (shadow_half_width, 0.02, face + 0.4),
+                        (-shadow_half_width, 0.02, face + 0.4),
+                        0.0,
+                    ),
+                    (
+                        (shadow_half_width, 0.02, tail),
+                        (-shadow_half_width, 0.02, tail),
+                        1.0,
+                    ),
+                ),
+                "contactShadow",
+            )
+        ],
+        sheer_material,
+        root,
+        closed=False,
+    )
+
+    return root, [abdomen, thorax, head, legs, antennae, shadow, fur, wings]
+
+
 def build_bottom_board(board, reducer, landing, hardware, materials):
     wood = materials["wood"]
     edge = materials["edge"]
@@ -2451,6 +3247,7 @@ def main():
             box,
             super_box,
         )
+        generate_model(WORKER_BEE_FILE, build_worker_bee, dimensions["workerBee"])
     finally:
         shutil.rmtree(texture_directory, ignore_errors=True)
 

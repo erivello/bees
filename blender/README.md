@@ -81,6 +81,12 @@ paretine della tettoia sono `HivePaint`. La rete antivarroa resta un metallo
 scuro senza texture. Le venature del legno corrono lungo il lato più lungo di
 ogni faccia.
 
+L'**operaia** ha un solo set, `worker-bee`, condiviso da due materiali: `BeeBody`
+(tutte le parti opache) e `BeeWing` (ali, frangia di peli e ombra di contatto,
+che usano il canale alfa del colore base). La tabella `BEE_ATLAS` dello script
+dice quale riquadro dell'immagine spetta a ogni parte: bande dell'addome, peli,
+occhi e venature delle ali sono dipinti lì, non aggiunti come geometria.
+
 ### Encoder KTX2
 
 La codifica richiede **Basis Universal**, non installato di default:
@@ -254,6 +260,25 @@ R11). Sta a destra dell'arnia guardando la porticina e ha un posto per tutti i
 | `FrameRack_Rails`  | due guide orizzontali su cui poggiano le alette dei portafavi |
 | `FrameRack_Legs`   | quattro gambe che sollevano le guide da terra                 |
 | `FrameRack_Braces` | traversine di collegamento tra le gambe, una per estremità    |
+
+### `public/models/worker-bee.glb`
+
+L'operaia a misura reale: corpo di 12,5 mm più le antenne, piedi a Y = 0 e testa
+verso +Z. Il codice la appoggia su entrambe le facce del favo e **unisce i nodi
+per materiale**, così una faccia di api costa due draw call. Le misure stanno in
+`shared/dimensions.json` sotto `workerBee`. In tutto 401 vertici e 604 triangoli.
+
+| Nodo                      | Materiale | Descrizione                                               |
+| ------------------------- | --------- | --------------------------------------------------------- |
+| `WorkerBee`               |           | radice dell'operaia, piedi sull'origine                   |
+| `WorkerBee_Abdomen`       | `BeeBody` | addome a goccia, bande nella texture                      |
+| `WorkerBee_Thorax`        | `BeeBody` | torace peloso                                             |
+| `WorkerBee_Head`          | `BeeBody` | testa triangolare con i due occhi composti                |
+| `WorkerBee_Legs`          | `BeeBody` | sei zampe piegate alle articolazioni                      |
+| `WorkerBee_Antennae`      | `BeeBody` | due antenne a gomito                                      |
+| `WorkerBee_ContactShadow` | `BeeWing` | ombra morbida sul favo, al posto dell'ombra proiettata    |
+| `WorkerBee_Fur`           | `BeeWing` | guscio di peli attorno al torace                          |
+| `WorkerBee_Wings`         | `BeeWing` | ali piegate sull'addome, le anteriori sopra le posteriori |
 
 Il test `tests/models.test.ts` verifica che ogni GLB committato contenga i nodi
 documentati, che le misure siano in metri e che l'asse Y sia quello verticale,

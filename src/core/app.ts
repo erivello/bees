@@ -1,8 +1,9 @@
-import { PerspectiveCamera, Scene, type Group } from 'three';
+import { PerspectiveCamera, Scene, type Group, type Material } from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { t } from './i18n';
 import {
   applyHiveTextureSets,
+  applyTextureSetsToMaterials,
   createHiveTextureLoader,
   disposeHiveTextureSets,
   loadHiveTextureSets,
@@ -16,6 +17,7 @@ import { createRenderScheduler } from './render-scheduler';
 import { createShadowUpdates, type ShadowUpdates } from './shadow-updates';
 import { backendLabel, createRenderer, waitForGpu, type RendererBackend } from './renderer';
 import { applyMetalEnvironment, createDaylightEnvironment } from '../features/environment/daylight';
+import type { BeePlacement } from '../domain/bees';
 import type { FrameKind } from '../domain/comb';
 import { shadowCastersBoundsMetres } from '../domain/shadow';
 import { createQualityEffects } from '../features/environment/quality-effects';
@@ -37,6 +39,7 @@ import { createHiveInspection, type HiveInspection } from '../features/hive/insp
 import { createSlidingTray, type SlidingTray } from '../features/hive/sliding-tray';
 import { createFrameInspection, type FrameInspection } from '../features/frame/frame-inspection';
 import { COMB_OFFSCREEN_Y, createComb, type CombMesh } from '../features/comb/comb';
+import { createBeeSwarm, loadWorkerBeeModel, type WorkerBeeModel } from '../features/bees/bees';
 import type { Benchmark } from '../features/ui/benchmark';
 import type { DebugOverlay } from '../features/ui/debug-overlay';
 import type { Overlay } from '../features/ui/overlay';
@@ -71,7 +74,15 @@ interface NavigatorWithDeviceMemory extends Navigator {
  */
 const WARM_UP_FRAMES = 3;
 
-/** Where the warm-up comb is parked, far below the visible scene. */
+/** One sample worker, to compile the bee pipeline during the warm-up. */
+const WARM_UP_BEE: BeePlacement = {
+  type: 'worker',
+  u: 0.2,
+  v: 0.1,
+  heading: 0.5,
+  scale: 1,
+  rise: 0,
+};
 
 /** Resolves on the browser's next animation frame. */
 function nextAnimationFrame(): Promise<void> {
@@ -183,6 +194,8 @@ export async function createApp(
   let frameInspection: FrameInspection | null = null;
   let hiveRoot: Group | null = null;
   let rackRoot: Group | null = null;
+  let workerBee: WorkerBeeModel | null = null;
+  const beeMaterials = (): Material[] => workerBee?.parts.map((part) => part.material) ?? [];
   // A comb drawn during the warm-up, then kept hidden, so the first lift does not stall
   // on compiling the cell materials (SPEC §12.1, R16).
   let combWarmUp: CombMesh | null = null;
@@ -196,15 +209,21 @@ export async function createApp(
 
   let loaded = false;
   try {
-    const [hive, rack] = await Promise.all([loadHive(), loadFrameRack()]);
+    const [hive, rack, loadedWorkerBee] = await Promise.all([
+      loadHive(),
+      loadFrameRack(),
+      loadWorkerBeeModel(),
+    ]);
     hiveRoot = hive.root;
     rackRoot = rack;
+    workerBee = loadedWorkerBee;
     applyMetalEnvironment(hive.root, metalEnvironment);
     setFrameShadows(hive.root, qualitySettings(qualityTier).frameShadows);
     try {
       hiveTextures = await loadHiveTextureSets(textureLoader, textureResolution);
       applyHiveTextureSets(hive.root, hiveTextures);
       applyHiveTextureSets(rack, hiveTextures);
+      applyTextureSetsToMaterials(beeMaterials(), hiveTextures);
     } catch (error) {
       console.error('[bees] Could not load the PBR textures.', error);
     }
@@ -239,6 +258,7 @@ export async function createApp(
       // of the lift.
       canPutBack: (kind) => inspection?.canExtractFrames(kind) ?? false,
       getQualityTier: () => qualityTier,
+      workerBee: loadedWorkerBee,
       requestRender,
     });
     loaded = true;
@@ -252,8 +272,13 @@ export async function createApp(
   // comb far below the camera during the warm-up, out of the visible scene but
   // still submitted so its pipelines compile before the user interacts; it then
   // stays in the scene, hidden, to keep them cached.
-  if (loaded) {
+  if (loaded && workerBee !== null) {
     combWarmUp = createComb(4, qualityTier);
+    // A sample worker on each face compiles the bee materials with the comb,
+    // so the first held frame does not stall on them (SPEC §12.1, R16).
+    for (const face of ['front', 'back'] as const) {
+      combWarmUp.attachToFace(face, createBeeSwarm([WARM_UP_BEE], workerBee, 'brood', face));
+    }
     combWarmUp.group.position.y = COMB_OFFSCREEN_Y;
     combWarmUp.group.traverse((object) => {
       object.frustumCulled = false;
@@ -337,7 +362,8 @@ export async function createApp(
     }
     wasAnimating = animating;
 
-    const render = scheduler.shouldRender({ input: interacting, damping, animating });
+    const liveBees = frameInspection?.beesInView() ?? false;
+    const render = scheduler.shouldRender({ input: interacting, damping, animating, liveBees });
     if (!render) {
       return;
     }
@@ -384,6 +410,7 @@ export async function createApp(
       if (rackRoot) {
         applyHiveTextureSets(rackRoot, next);
       }
+      applyTextureSetsToMaterials(beeMaterials(), next);
       if (hiveTextures) {
         disposeHiveTextureSets(hiveTextures);
       }

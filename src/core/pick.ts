@@ -1,5 +1,8 @@
 import { Raycaster, Vector2, type Camera, type Intersection, type Object3D } from 'three';
 
+/** A raycast that never hits, for objects made pickable through a stand-in. */
+export function skipRaycast(): void {}
+
 /** Whether an object is the given ancestor or one of its descendants. */
 export function isPartOf(object: Object3D, ancestor: Object3D): boolean {
   let current: Object3D | null = object;

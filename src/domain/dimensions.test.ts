@@ -25,6 +25,7 @@ import {
   roofFrameHeight,
   roofFrameOffset,
   superFrameCentres,
+  workerBeeLength,
 } from './dimensions';
 
 describe('dimensions.json', () => {
@@ -317,6 +318,20 @@ describe('dimensions.json', () => {
     const liftedCentre = frameCentreInBox + inspection.frameLiftHeight;
 
     expect(liftedCentre - halfDiagonal).toBeGreaterThanOrEqual(broodBox.wallHeight);
+  });
+
+  it('gives the worker bee the proportions of a real Apis mellifera (R2)', () => {
+    const bee = dimensions.workerBee;
+    const length = workerBeeLength(bee);
+
+    expect(length).toBeGreaterThanOrEqual(12);
+    expect(length).toBeLessThanOrEqual(13);
+    expect(bee.abdomenLength / length).toBeCloseTo(0.5, 1);
+    // The abdomen is the widest part, then the thorax, then the head.
+    expect(bee.thoraxWidth).toBeLessThan(bee.abdomenWidth);
+    expect(bee.headWidth).toBeLessThan(bee.thoraxWidth);
+    // The folded fore wing covers the hind wing.
+    expect(bee.hindWingLength).toBeLessThan(bee.foreWingLength);
   });
 
   it('loads the comb cell measurements from the shared file', () => {

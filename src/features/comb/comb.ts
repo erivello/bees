@@ -7,6 +7,7 @@ import {
   InstancedMesh,
   Matrix4,
   Vector3,
+  type Object3D,
 } from 'three';
 import { MeshStandardNodeMaterial } from 'three/webgpu';
 import { skipScreenSpaceAO } from '../environment/screen-space-ao';
@@ -160,6 +161,14 @@ export interface CombMesh {
    * submitted so its buffers are uploaded before it can be shown (R16).
    */
   updateFacing(cameraPosition: Vector3): void;
+  /**
+   * Hangs an object on one comb face, so it moves with that face and shows only
+   * while the face is drawn in full: the worker bees of the face live here. The
+   * caller owns the object's GPU resources.
+   */
+  attachToFace(face: FrameFace, object: Object3D): void;
+  /** Hides everything attached to both faces, or lets it follow its face again. */
+  setAttachmentsShown(shown: boolean): void;
   dispose(): void;
 }
 
@@ -984,6 +993,13 @@ function showCells(face: Group, cells: 'all' | 'edge'): void {
   }
 }
 
+/** Lets the renderer skip out-of-view instances, or submits them regardless. */
+function setCulled(root: Object3D, culled: boolean): void {
+  root.traverse((child) => {
+    if (child instanceof InstancedMesh) child.frustumCulled = culled;
+  });
+}
+
 /**
  * Builds both faces of a brood frame's comb, numbered from the left of the
  * entrance, as instanced 3D hexagonal cells (R5, ADR 0005). Contents come from
@@ -1087,12 +1103,23 @@ export function createIncrementalComb(
   let normalY = group.position.y;
   let offscreenY: number | null = null;
   let otherOffscreenY: number | null = null;
+  const attachments: Record<FrameFace, Object3D[]> = { front: [], back: [] };
+  let attachmentsShown = true;
+
+  function showAttachments(face: FrameFace, visible: boolean): void {
+    for (const object of attachments[face]) {
+      object.visible = visible && attachmentsShown;
+    }
+  }
+
+  const firstFaceReady = (): boolean =>
+    firstGroup.children.length - attachments[firstFace].length === expectedFirstMeshes;
 
   return {
     group,
 
     get firstFaceReady(): boolean {
-      return firstGroup.children.length === expectedFirstMeshes;
+      return firstFaceReady();
     },
 
     get isOffscreen(): boolean {
@@ -1117,12 +1144,8 @@ export function createIncrementalComb(
           if (next.value === 'work' || next.value === 'face') break;
         }
         if (offscreenY !== null || otherOffscreenY !== null) {
-          group.traverse((child) => {
-            if (child instanceof InstancedMesh) {
-              child.frustumCulled =
-                offscreenY === null && (otherOffscreenY === null || child.parent !== otherGroup);
-            }
-          });
+          setCulled(firstGroup, offscreenY === null);
+          setCulled(otherGroup, offscreenY === null && otherOffscreenY === null);
         }
       }
       return prepared;
@@ -1132,18 +1155,14 @@ export function createIncrementalComb(
       if (y !== null && offscreenY === null) normalY = group.position.y;
       offscreenY = y;
       group.position.y = y ?? normalY;
-      group.traverse((child) => {
-        if (child instanceof InstancedMesh) child.frustumCulled = y === null;
-      });
+      setCulled(group, y === null);
     },
 
     setOtherFacePreparationPosition(y: number | null): void {
       if (otherOffscreenY === y) return;
       otherOffscreenY = y;
       otherGroup.position.y = y ?? 0;
-      otherGroup.traverse((child) => {
-        if (child instanceof InstancedMesh) child.frustumCulled = y === null;
-      });
+      setCulled(otherGroup, y === null);
     },
 
     updateFacing(cameraPosition: Vector3): void {
@@ -1160,6 +1179,20 @@ export function createIncrementalComb(
         facingTowardCamera.subVectors(cameraPosition, facingWorldPosition).dot(facingNormal) >= 0;
       showCells(frontFace, frontTowardCamera ? 'all' : 'edge');
       showCells(backFace, frontTowardCamera ? 'edge' : 'all');
+      showAttachments('front', frontTowardCamera);
+      showAttachments('back', !frontTowardCamera);
+    },
+
+    attachToFace(face: FrameFace, object: Object3D): void {
+      attachments[face].push(object);
+      object.visible = attachmentsShown;
+      (face === 'front' ? frontFace : backFace).add(object);
+    },
+
+    setAttachmentsShown(shown: boolean): void {
+      attachmentsShown = shown;
+      showAttachments('front', shown);
+      showAttachments('back', shown);
     },
 
     dispose(): void {

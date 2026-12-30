@@ -20,6 +20,11 @@
       "name": "hive-paint",
       "materials": ["HivePaint"],
       "maps": ["basecolor", "normal", "roughness", "ao"]
+    },
+    {
+      "name": "worker-bee",
+      "materials": ["BeeBody", "BeeWing"],
+      "maps": ["basecolor", "normal", "roughness", "ao"]
     }
   ]
 }

@@ -33,6 +33,7 @@ import { createRenderScheduler } from '../../core/render-scheduler';
 import { COMB_OFFSCREEN_Y } from '../comb/comb';
 import type { Overlay } from '../ui/overlay';
 import type { LoadedHive } from '../hive/hive';
+import type { WorkerBeeModel } from '../bees/bees';
 import { createFrameInspection, type FrameInspection } from './frame-inspection';
 
 interface Harness {
@@ -217,6 +218,20 @@ function createHarness(options: HarnessOptions = {}): Harness {
   } as unknown as HTMLElement;
 
   let renderRequests = 0;
+  // A two-part stand-in for the worker GLB, enough to check that bees are
+  // instanced, one InstancedMesh per part.
+  const workerBee: WorkerBeeModel = {
+    parts: [
+      {
+        geometry: new BoxGeometry(0.002, 0.003, 0.01),
+        material: new MeshBasicMaterial(),
+      },
+      {
+        geometry: new BoxGeometry(0.001, 0.002, 0.008),
+        material: new MeshBasicMaterial(),
+      },
+    ],
+  };
   const inspection = createFrameInspection({
     hive,
     rack,
@@ -228,6 +243,7 @@ function createHarness(options: HarnessOptions = {}): Harness {
     canLiftSuper: () => canSuper,
     canPutBack: (frameKind) => (frameKind === 'super' ? putBackSuper : putBackBrood),
     getQualityTier: () => tier,
+    workerBee,
     requestRender: () => {
       renderRequests += 1;
     },
@@ -354,6 +370,11 @@ beforeEach(() => {
   resetAnimationTime();
   activeInspections.length = 0;
 });
+
+/** Names of the bee swarms a frame shows right now. */
+function shownBees(frame: Object3D): string[] {
+  return ['Bees_front', 'Bees_back'].filter((name) => frame.getObjectByName(name)?.visible);
+}
 
 /** The cells a comb face draws right now. */
 function drawnCells(face: Object3D | undefined): number {
@@ -990,6 +1011,80 @@ describe('the frame rack', () => {
     expect(second.parent?.name).toBe('HeldBroodFrame');
   });
 
+  it('keeps full worker models only in the hand, not on the rack (ADR 0005)', () => {
+    const harness = createHarness();
+    expect(harness.inspection.beesInView()).toBe(false);
+
+    liftFrame(harness);
+    advanceAnimationTime(LIFT_SECONDS);
+    expect(harness.inspection.beesInView()).toBe(true);
+    expect(harness.frame.getObjectByName('Bees_front')).toBeDefined();
+
+    harness.overlay.press('Appendi al cavalletto');
+    advanceAnimationTime(HANG_SECONDS);
+    expect(harness.inspection.isHeld).toBe(false);
+    expect(harness.inspection.beesInView()).toBe(false);
+
+    // The racked comb stays on show, but without the full bee swarm until the
+    // level-of-detail slice adds the simplified bees (SPEC §5.2).
+    expect(harness.frame.getObjectByName('Comb')).toBeDefined();
+    for (const x of [10, -10]) {
+      harness.camera.position.set(x, 0, 0);
+      harness.inspection.updateView();
+      expect(shownBees(harness.frame)).toEqual([]);
+    }
+
+    harness.inspection.dispose();
+  });
+
+  it('shows the same bees again when a frame comes back from the rack', () => {
+    const harness = createHarness();
+    liftFrame(harness);
+    advanceAnimationTime(LIFT_SECONDS);
+    const swarm = harness.frame.getObjectByName('Bees_front');
+    harness.overlay.press('Appendi al cavalletto');
+    advanceAnimationTime(HANG_SECONDS);
+
+    expect(harness.inspection.liftNextFrame()).toBe(true);
+    advanceAnimationTime(LIFT_SECONDS);
+    harness.inspection.updateView();
+
+    expect(harness.frame.getObjectByName('Bees_front')).toBe(swarm);
+    expect(shownBees(harness.frame)).toHaveLength(1);
+    harness.inspection.dispose();
+  });
+
+  it('swaps the bees with the face on «Gira» and frees them on the way back', () => {
+    const harness = createHarness();
+    liftFrame(harness);
+    advanceAnimationTime(LIFT_SECONDS);
+    harness.inspection.updateView();
+    const before = shownBees(harness.frame);
+    expect(before).toHaveLength(1);
+
+    harness.overlay.press('Gira');
+    advanceAnimationTime(TURN_SECONDS);
+    harness.inspection.updateView();
+    const after = shownBees(harness.frame);
+    expect(after).toHaveLength(1);
+    expect(after).not.toEqual(before);
+
+    let disposed = 0;
+    harness.frame.traverse((object) => {
+      if (object instanceof InstancedMesh && object.name.startsWith('BeePart_')) {
+        object.addEventListener('dispose', () => {
+          disposed += 1;
+        });
+      }
+    });
+    harness.overlay.press('Rimetti il telaino');
+    advanceAnimationTime(HANG_SECONDS);
+    expect(harness.inspection.beesInView()).toBe(false);
+    expect(harness.frame.getObjectByName('Bees_front')).toBeUndefined();
+    expect(disposed).toBeGreaterThanOrEqual(4);
+    harness.inspection.dispose();
+  });
+
   it('takes a frame off the rack back into the hand and returns it to its own slot (R11.b, R12.a)', () => {
     const harness = createHarness();
     const slot = harness.frame.position.clone();
@@ -1372,22 +1467,55 @@ describe('comb on the held frame at the Minimum tier (R6.a)', () => {
   });
 });
 
-describe('rendering on demand with a frame held (R16.c)', () => {
-  it('stops drawing once the held frame comes to rest', () => {
+describe('rendering with live bees on the held frame (R6.b, ADR 0011)', () => {
+  it('keeps drawing while the held frame carries live bees', () => {
     const harness = createHarness();
     liftFrame(harness);
     advanceAnimationTime(LIFT_SECONDS);
 
     expect(harness.inspection.isHeld).toBe(true);
     expect(harness.inspection.isAnimating).toBe(false);
+    expect(harness.inspection.beesInView()).toBe(true);
 
     const scheduler = createRenderScheduler();
-    const idle = { input: false, damping: false, animating: harness.inspection.isAnimating };
+    const idle = {
+      input: false,
+      damping: false,
+      animating: harness.inspection.isAnimating,
+      liveBees: harness.inspection.beesInView(),
+    };
     // The lift's final pose and any settling frames are drawn once.
     expect(scheduler.shouldRender(idle)).toBe(true);
-    // At rest with the frame still held, nothing asks for a new frame.
-    expect(scheduler.shouldRender(idle)).toBe(false);
-    expect(scheduler.shouldRender(idle)).toBe(false);
+    // The bees never stop moving, so the scene keeps drawing every frame.
+    expect(scheduler.shouldRender(idle)).toBe(true);
+    expect(scheduler.shouldRender(idle)).toBe(true);
+    // With no bees in view and nothing moving, the scene comes to rest.
+    expect(scheduler.shouldRender({ ...idle, liveBees: false })).toBe(false);
+
+    harness.inspection.dispose();
+  });
+
+  it('draws the workers with instancing on both comb faces (ADR 0005)', () => {
+    const harness = createHarness();
+    liftFrame(harness);
+    advanceAnimationTime(LIFT_SECONDS);
+
+    for (const face of ['front', 'back']) {
+      const combFace = harness.frame.getObjectByName(`Comb_${face}`);
+      const swarm = combFace?.getObjectByName(`Bees_${face}`);
+      expect(swarm, `the ${face} comb face carries its bees`).toBeDefined();
+      const meshes: InstancedMesh[] = [];
+      swarm?.traverse((object) => {
+        if (object instanceof InstancedMesh) {
+          meshes.push(object);
+        }
+      });
+      // One InstancedMesh per worker part, never one mesh per bee.
+      expect(meshes).toHaveLength(2);
+      for (const mesh of meshes) {
+        expect(mesh.count).toBe(1000);
+      }
+    }
 
     harness.inspection.dispose();
   });

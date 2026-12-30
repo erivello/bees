@@ -10,6 +10,7 @@ import {
   millimetresToMetres,
   queenExcluderWireCentres,
   rebateShelfInBox,
+  workerBeeLength,
   type Size3,
 } from '../src/domain/dimensions';
 import { frameRackExternalSize } from '../src/domain/frame-rack';
@@ -38,6 +39,9 @@ import {
   SUPER_FRAME_NODES,
   TRAY_MODEL_FILE,
   TRAY_NODES,
+  WORKER_BEE_MATERIALS,
+  WORKER_BEE_MODEL_FILE,
+  WORKER_BEE_NODES,
 } from '../src/domain/model-contract';
 
 const GLB_MAGIC = 0x46546c67;
@@ -298,6 +302,7 @@ function modelSpecs(): ModelSpec[] {
     innerCover,
     roof,
     entranceCanopy,
+    workerBee,
   } = dimensions;
   const broodBoxModel = broodBoxExternalSizeMetres(broodBox);
   const rack = frameRackExternalSize();
@@ -417,6 +422,17 @@ function modelSpecs(): ModelSpec[] {
         length: mm(rack.length),
         width: mm(rack.width),
         height: mm(rack.height),
+      },
+    },
+    {
+      fileName: WORKER_BEE_MODEL_FILE,
+      nodes: Object.values(WORKER_BEE_NODES),
+      size: {
+        // The bee faces +Z: its feet spread along X, its back is the top and
+        // the antennae reach past the face along Z (SPEC §5, §9).
+        length: mm(workerBee.legSpan),
+        width: mm(workerBeeLength(workerBee) + workerBee.antennaReach),
+        height: mm(workerBee.bodyHeight + workerBee.furLength),
       },
     },
   ];
@@ -607,6 +623,55 @@ describe('materials', () => {
     for (const node of [FRAME_RACK_NODES.rails, FRAME_RACK_NODES.legs, FRAME_RACK_NODES.braces]) {
       expect(nodeMaterialNames(rack, node)).toContain('HiveWood');
     }
+  });
+
+  it('draws the whole worker bee with one opaque and one sheer material', () => {
+    const bee = readGlb(WORKER_BEE_MODEL_FILE).json;
+    const { root, contactShadow, fur, wings, ...opaque } = WORKER_BEE_NODES;
+
+    expect(root).toBe('WorkerBee');
+    for (const node of Object.values(opaque)) {
+      expect(nodeMaterialNames(bee, node)).toEqual([WORKER_BEE_MATERIALS.body]);
+    }
+    for (const node of [contactShadow, fur, wings]) {
+      expect(nodeMaterialNames(bee, node)).toEqual([WORKER_BEE_MATERIALS.sheer]);
+    }
+  });
+});
+
+describe('worker bee shape (SPEC §5.1)', () => {
+  const glb = readGlb(WORKER_BEE_MODEL_FILE);
+  const size = (node: string, axis: 0 | 1 | 2): number => {
+    const { min, max } = nodeBounds(glb.json, node);
+    return max[axis] - min[axis];
+  };
+
+  it('follows the measures of the body in dimensions.json', () => {
+    const { workerBee } = dimensions;
+    const mm = millimetresToMetres;
+
+    expect(size(WORKER_BEE_NODES.abdomen, 2)).toBeCloseTo(mm(workerBee.abdomenLength), 4);
+    expect(size(WORKER_BEE_NODES.abdomen, 0)).toBeLessThanOrEqual(mm(workerBee.abdomenWidth));
+    expect(size(WORKER_BEE_NODES.head, 0)).toBeCloseTo(mm(workerBee.headWidth), 4);
+    expect(size(WORKER_BEE_NODES.head, 0)).toBeLessThan(size(WORKER_BEE_NODES.thorax, 0));
+    expect(size(WORKER_BEE_NODES.thorax, 0)).toBeLessThan(size(WORKER_BEE_NODES.abdomen, 0));
+  });
+
+  it('folds thin wings back to just short of the sting', () => {
+    const wings = nodeBounds(glb.json, WORKER_BEE_NODES.wings);
+    const abdomen = nodeBounds(glb.json, WORKER_BEE_NODES.abdomen);
+    const gap = wings.min[2] - abdomen.min[2];
+    expect(gap).toBeGreaterThan(0);
+    expect(gap).toBeLessThan(millimetresToMetres(1.5));
+  });
+
+  it('stays within the vertex and triangle budget of a thousand bees', () => {
+    const vertices = positionAccessors(glb.json).reduce(
+      (total, accessor) => total + (accessor.count ?? 0),
+      0,
+    );
+    expect(vertices).toBeLessThanOrEqual(420);
+    expect(triangleCount(glb.json)).toBeLessThanOrEqual(620);
   });
 });
 

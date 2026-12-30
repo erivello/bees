@@ -197,6 +197,49 @@ export interface HardwareDimensions {
   cornerClipProud: number;
 }
 
+export interface WorkerBeeDimensions {
+  /** Length of the abdomen along the body, about half the bee. */
+  abdomenLength: number;
+  /** Widest across-the-body size of the abdomen. */
+  abdomenWidth: number;
+  /** Dorsal-to-ventral height of the abdomen. */
+  abdomenHeight: number;
+  /** Length of the thorax along the body. */
+  thoraxLength: number;
+  /** Widest across-the-body size of the thorax. */
+  thoraxWidth: number;
+  /** Dorsal-to-ventral height of the thorax. */
+  thoraxHeight: number;
+  /** Length of the head along the body. */
+  headLength: number;
+  /** Widest across-the-body size of the head, eyes included. */
+  headWidth: number;
+  /** Height of the face from the crown to the jaws. */
+  headHeight: number;
+  /** How far the belly stands above the comb. */
+  standHeight: number;
+  /** Height of the back of the thorax above the comb. */
+  bodyHeight: number;
+  /** Length of a fore wing, folded back over the abdomen. */
+  foreWingLength: number;
+  /** Widest size of a fore wing. */
+  foreWingWidth: number;
+  /** Length of a hind wing, folded under the fore wing. */
+  hindWingLength: number;
+  /** Widest size of a hind wing. */
+  hindWingWidth: number;
+  /** Radius of a leg at the thigh. */
+  legRadius: number;
+  /** Distance between the feet of the widest pair of legs. */
+  legSpan: number;
+  /** Radius of an antenna. */
+  antennaRadius: number;
+  /** How far the antennae reach in front of the face. */
+  antennaReach: number;
+  /** Length of the hair on the thorax. */
+  furLength: number;
+}
+
 export interface CombDimensions {
   /** Across-the-flats size of one worker cell, the honeycomb pitch. */
   cellSize: number;
@@ -279,6 +322,7 @@ export interface HiveDimensions {
   innerCover: InnerCoverDimensions;
   roof: RoofDimensions;
   hardware: HardwareDimensions;
+  workerBee: WorkerBeeDimensions;
   comb: CombDimensions;
   frameRack: FrameRackDimensions;
   inspection: InspectionDimensions;
@@ -500,6 +544,31 @@ function readInspection(source: Record<string, unknown>): InspectionDimensions {
   };
 }
 
+function readWorkerBee(source: Record<string, unknown>): WorkerBeeDimensions {
+  return {
+    abdomenLength: readPositiveNumber(source, 'abdomenLength'),
+    abdomenWidth: readPositiveNumber(source, 'abdomenWidth'),
+    abdomenHeight: readPositiveNumber(source, 'abdomenHeight'),
+    thoraxLength: readPositiveNumber(source, 'thoraxLength'),
+    thoraxWidth: readPositiveNumber(source, 'thoraxWidth'),
+    thoraxHeight: readPositiveNumber(source, 'thoraxHeight'),
+    headLength: readPositiveNumber(source, 'headLength'),
+    headWidth: readPositiveNumber(source, 'headWidth'),
+    headHeight: readPositiveNumber(source, 'headHeight'),
+    standHeight: readPositiveNumber(source, 'standHeight'),
+    bodyHeight: readPositiveNumber(source, 'bodyHeight'),
+    foreWingLength: readPositiveNumber(source, 'foreWingLength'),
+    foreWingWidth: readPositiveNumber(source, 'foreWingWidth'),
+    hindWingLength: readPositiveNumber(source, 'hindWingLength'),
+    hindWingWidth: readPositiveNumber(source, 'hindWingWidth'),
+    legRadius: readPositiveNumber(source, 'legRadius'),
+    legSpan: readPositiveNumber(source, 'legSpan'),
+    antennaRadius: readPositiveNumber(source, 'antennaRadius'),
+    antennaReach: readPositiveNumber(source, 'antennaReach'),
+    furLength: readPositiveNumber(source, 'furLength'),
+  };
+}
+
 function readComb(source: Record<string, unknown>): CombDimensions {
   return {
     cellSize: readPositiveNumber(source, 'cellSize'),
@@ -514,6 +583,11 @@ function readComb(source: Record<string, unknown>): CombDimensions {
     queenCupDepth: readPositiveNumber(source, 'queenCupDepth'),
     foundationExtent: readFraction(source, 'foundationExtent'),
   };
+}
+
+/** Body length of a worker bee from the face to the sting, in millimetres. */
+export function workerBeeLength(bee: WorkerBeeDimensions): number {
+  return bee.abdomenLength + bee.thoraxLength + bee.headLength;
 }
 
 export function parseDimensions(source: unknown): HiveDimensions {
@@ -541,6 +615,7 @@ export function parseDimensions(source: unknown): HiveDimensions {
     innerCover: readInnerCover(readSubObject(record, 'innerCover')),
     roof: readRoof(readSubObject(record, 'roof')),
     hardware: readHardware(readSubObject(record, 'hardware')),
+    workerBee: readWorkerBee(readSubObject(record, 'workerBee')),
     comb: readComb(readSubObject(record, 'comb')),
     frameRack: readFrameRack(readSubObject(record, 'frameRack')),
     inspection: readInspection(readSubObject(record, 'inspection')),

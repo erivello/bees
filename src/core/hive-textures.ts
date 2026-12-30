@@ -4,6 +4,7 @@ import {
   NoColorSpace,
   RepeatWrapping,
   SRGBColorSpace,
+  type Material,
   type Object3D,
   type Texture,
 } from 'three';
@@ -72,50 +73,57 @@ export async function loadHiveTextureSets(
   return sets;
 }
 
-/**
- * Layers the baked maps onto the loaded GLB materials. The base colour factor
- * is cleared so the baked colour is not darkened, and roughness/metalness
- * factors become 1 because the maps now carry those values.
- */
+/** Layers the baked maps onto every material of a loaded GLB. */
 export function applyHiveTextureSets(root: Object3D, sets: HiveTextureSets): void {
-  const seen = new Set<MeshStandardMaterial>();
-
+  const materials = new Set<Material>();
   root.traverse((object) => {
-    if (!(object instanceof Mesh)) {
-      return;
-    }
-
-    const materials = Array.isArray(object.material) ? object.material : [object.material];
-    for (const material of materials) {
-      if (!(material instanceof MeshStandardMaterial) || seen.has(material)) {
-        continue;
+    if (object instanceof Mesh) {
+      for (const material of [object.material].flat() as Material[]) {
+        materials.add(material);
       }
-
-      const maps = sets.get(material.name);
-      if (!maps) {
-        continue;
-      }
-
-      seen.add(material);
-      material.map = maps.basecolor ?? null;
-      material.normalMap = maps.normal ?? null;
-      material.roughnessMap = maps.roughness ?? null;
-      material.aoMap = maps.ao ?? null;
-      material.metalnessMap = maps.metalness ?? null;
-
-      if (material.map) {
-        material.color.setRGB(1, 1, 1);
-      }
-      if (material.roughnessMap) {
-        material.roughness = 1;
-      }
-      if (material.metalnessMap) {
-        material.metalness = 1;
-      }
-      material.aoMapIntensity = 1;
-      material.needsUpdate = true;
     }
   });
+  applyTextureSetsToMaterials(materials, sets);
+}
+
+/**
+ * Layers the baked maps onto materials, matched by name. The base colour factor
+ * and opacity are cleared so the baked colour and alpha are not reduced, and
+ * roughness/metalness factors become 1 because the maps now carry those values.
+ */
+export function applyTextureSetsToMaterials(
+  materials: Iterable<Material>,
+  sets: HiveTextureSets,
+): void {
+  for (const material of materials) {
+    if (!(material instanceof MeshStandardMaterial)) {
+      continue;
+    }
+
+    const maps = sets.get(material.name);
+    if (!maps) {
+      continue;
+    }
+
+    material.map = maps.basecolor ?? null;
+    material.normalMap = maps.normal ?? null;
+    material.roughnessMap = maps.roughness ?? null;
+    material.aoMap = maps.ao ?? null;
+    material.metalnessMap = maps.metalness ?? null;
+
+    if (material.map) {
+      material.color.setRGB(1, 1, 1);
+      material.opacity = 1;
+    }
+    if (material.roughnessMap) {
+      material.roughness = 1;
+    }
+    if (material.metalnessMap) {
+      material.metalness = 1;
+    }
+    material.aoMapIntensity = 1;
+    material.needsUpdate = true;
+  }
 }
 
 /** Releases the GPU textures of a set that is no longer in use. */
