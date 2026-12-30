@@ -671,6 +671,45 @@ describe('worker bee shape (SPEC §5.1)', () => {
     }
   });
 
+  it('rests the wings on the abdomen, never inside it', () => {
+    const abdomen = nodeTriangles(glb, WORKER_BEE_NODES.abdomen);
+    const steps = 8;
+    let inside = 0;
+    for (const [a, b, c] of nodeTriangles(glb, WORKER_BEE_NODES.wings)) {
+      for (let i = 0; i <= steps; i += 1) {
+        for (let j = 0; j <= steps - i; j += 1) {
+          const [u, v] = [i / steps, j / steps];
+          const at = (axis: 0 | 1 | 2): number => a[axis] * u + b[axis] * v + c[axis] * (1 - u - v);
+          if (windingNumber([at(0), at(1), at(2)], abdomen) > 0.5) {
+            inside += 1;
+          }
+        }
+      }
+    }
+    expect(inside).toBe(0);
+  });
+
+  it('has a triangular face: widest high up, a broad crown, tapering to the mouth', () => {
+    // Half width of the head at each height, from the mouth to the crown.
+    const widths = new Map<number, number>();
+    for (const [x, y] of nodePositions(glb, WORKER_BEE_NODES.head)) {
+      widths.set(y, Math.max(widths.get(y) ?? 0, Math.abs(x)));
+    }
+    const profile = [...widths].sort(([a], [b]) => a - b);
+    const [bottom, top] = [profile[0]?.[0] ?? 0, profile.at(-1)?.[0] ?? 0];
+    const widest = Math.max(...widths.values());
+    const widestAt = profile.findIndex(([, width]) => width === widest);
+    const heightOf = (y: number): number => (y - bottom) / (top - bottom);
+
+    expect(heightOf(profile[widestAt]?.[0] ?? 0)).toBeGreaterThan(0.6);
+    const taper = profile.slice(0, widestAt + 1).map(([, width]) => width);
+    expect(taper).toEqual([...taper].sort((a, b) => a - b));
+    // The mouth is narrow and the crown stays broad.
+    expect(profile[1]?.[1]).toBeLessThan(widest * 0.4);
+    const crown = profile.filter(([y]) => heightOf(y) > 0.9 && heightOf(y) < 1);
+    expect(Math.max(...crown.map(([, width]) => width))).toBeGreaterThan(widest * 0.6);
+  });
+
   it('folds thin wings back to just short of the sting', () => {
     const wings = nodeBounds(glb.json, WORKER_BEE_NODES.wings);
     const abdomen = nodeBounds(glb.json, WORKER_BEE_NODES.abdomen);

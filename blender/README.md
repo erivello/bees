@@ -265,9 +265,11 @@ R11). Sta a destra dell'arnia guardando la porticina e ha un posto per tutti i
 ### `public/models/worker-bee.glb`
 
 L'operaia a misura reale: corpo di 12,4 mm più le antenne, piedi a Y = 0 e testa
-verso +Z. Le zampe partono da dentro il torace. Il codice la appoggia su entrambe le facce del favo e **unisce i nodi
-per materiale**, così una faccia di api costa due draw call. Le misure stanno in
-`shared/dimensions.json` sotto `workerBee`. In tutto 389 vertici e 607 triangoli.
+verso +Z. Le zampe partono da dentro il torace e le ali poggiano sull'addome
+senza attraversarlo. Il codice la appoggia su entrambe le facce del favo e
+**unisce i nodi per materiale**, così una faccia di api costa due draw call. Le
+misure stanno in `shared/dimensions.json` sotto `workerBee`. In tutto 395 vertici
+e 615 triangoli.
 
 | Nodo                      | Materiale | Descrizione                                               |
 | ------------------------- | --------- | --------------------------------------------------------- |

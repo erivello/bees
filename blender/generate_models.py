@@ -574,9 +574,9 @@ TERGITE_AMBER = (0.75, 1.0, 0.92, 0.55, 0.30, 0.0)
 
 # The eyes on the head's wrap: how far from the middle of the face, how wide and
 # how high up, as fractions of the turn and of the head's height.
-EYE_AROUND = 0.195
-EYE_HALF_WIDTH = 0.080
-EYE_ALONG = 0.42
+EYE_AROUND = 0.165
+EYE_HALF_WIDTH = 0.092
+EYE_ALONG = 0.37
 EYE_HALF_HEIGHT = 0.30
 
 
@@ -697,13 +697,12 @@ def worker_bee_texture_maps(size, seed):
             band = 1 - smoothstep(0.14, 0.42, local)
             fringe = np.where(here, band * (0.35 + 0.65 * hair[area]), fringe)
         start = end
-    # Long hair hangs from the thorax over the first plate.
-    fringe = np.maximum(
-        fringe, (1 - smoothstep(0.02, 0.10, along)) * (0.4 + 0.6 * hair[area])
-    )
     belly = 1 - smoothstep(0.10, 0.30, dorsal)
     skin = blend(skin, BEE_BELLY, belly * 0.75 * (1 - smoothstep(0.72, 1.0, step)))
     skin = blend(skin, BEE_HAIR, fringe * (0.72 - 0.35 * belly))
+    # Hair hangs from the thorax over the first plate, in uneven strands.
+    ragged = 1 - smoothstep(0.04, 0.13, along + (hair[area] - 0.5) * 0.14)
+    skin = blend(skin, BEE_THORAX_HAIR, ragged * 0.9)
     colour[area] = skin * (0.90 + 0.20 * fine[area])[..., None]
     height[area] = 0.35 + 0.5 * step**2 + fringe * 0.10 * hair[area]
     roughness[area] = 0.36 + 0.45 * fringe + 0.08 * fine[area]
@@ -753,10 +752,10 @@ def worker_bee_texture_maps(size, seed):
     for region, wing in (("foreWing", FORE_WING), ("hindWing", HIND_WING)):
         area, along, across = region_grid(size, region)
         inside, veins = wing_layers(along, across, wing)
-        membrane = np.ones((*along.shape, 3)) * np.array((0.74, 0.69, 0.60))
+        membrane = np.ones((*along.shape, 3)) * np.array((0.76, 0.66, 0.48))
         colour[area] = blend(membrane, (0.24, 0.14, 0.07), veins)
         # The hind wing lies under the fore wing: thinner, so the bands stay readable.
-        film = 0.25 if region == "foreWing" else 0.12
+        film = 0.18 if region == "foreWing" else 0.08
         alpha[area] = inside * (film + 0.08 * blotches[area] + 0.50 * veins)
         height[area] = 0.5 + 0.3 * veins
         roughness[area] = 0.28 + 0.3 * veins
@@ -765,7 +764,8 @@ def worker_bee_texture_maps(size, seed):
     area, around, along = region_grid(size, "fur")
     dorsal = (1 - np.cos(2 * math.pi * around)) / 2
     strands = fft_noise(size, 0.9, 6.0, seed + 4)[area]
-    ends = smoothstep(0.0, 0.12, along) * (1 - smoothstep(0.88, 1.0, along))
+    ragged = along + (strands - 0.5) * 0.35
+    ends = smoothstep(0.04, 0.20, ragged) * (1 - smoothstep(0.86, 1.0, ragged))
     colour[area] = np.array(BEE_THORAX_HAIR) * (0.95 + 0.3 * fine[area])[..., None]
     alpha[area] = (
         smoothstep(0.42, 0.62, strands) * 0.85 * ends * smoothstep(0.15, 0.4, dorsal)
@@ -2209,26 +2209,74 @@ def limb_piece(joints, sides=3):
 
 
 def sheet_piece(stations, region):
-    """A thin sheet through ``(leading, trailing, along)`` stations."""
-    vertices = []
+    """A thin sheet through ``(points, along)`` stations.
+
+    Each station lists the same number of points, evenly spread over the texture
+    from the leading to the trailing edge.
+    """
+    across = len(stations[0][0])
+    vertices = [point for points, _ in stations for point in points]
     faces = []
     uvs = []
-    for leading, trailing, _ in stations:
-        vertices.extend((leading, trailing))
     for index in range(len(stations) - 1):
-        near = stations[index][2]
-        far = stations[index + 1][2]
-        base = index * 2
-        faces.append((base, base + 1, base + 3, base + 2))
-        uvs.append(
-            [
-                bee_atlas_uv(region, near, 0.0),
-                bee_atlas_uv(region, near, 1.0),
-                bee_atlas_uv(region, far, 1.0),
-                bee_atlas_uv(region, far, 0.0),
-            ]
-        )
+        near = stations[index][1]
+        far = stations[index + 1][1]
+        for column in range(across - 1):
+            base = index * across + column
+            left = column / (across - 1)
+            right = (column + 1) / (across - 1)
+            faces.append((base, base + 1, base + across + 1, base + across))
+            uvs.append(
+                [
+                    bee_atlas_uv(region, near, left),
+                    bee_atlas_uv(region, near, right),
+                    bee_atlas_uv(region, far, right),
+                    bee_atlas_uv(region, far, left),
+                ]
+            )
     return {"vertices": vertices, "faces": faces, "uvs": uvs}
+
+
+def rest_sheet_on(points, across, surface_height, clearance):
+    """Raise a grid of points until its triangles clear the surface below.
+
+    Checks points all over every triangle, for both ways of splitting a quad,
+    because a flat triangle between two raised corners can still cut through a
+    rounded back.
+    """
+    points = [list(point) for point in points]
+    quads = [
+        (row * across + column, row * across + column + 1)
+        for row in range(len(points) // across - 1)
+        for column in range(across - 1)
+    ]
+    triangles = []
+    for a, b in quads:
+        c, d = b + across, a + across
+        triangles += [(a, b, c), (a, c, d), (a, b, d), (b, c, d)]
+    steps = 10
+    weights = [
+        (i / steps, j / steps, 1 - (i + j) / steps)
+        for i in range(steps + 1)
+        for j in range(steps + 1 - i)
+    ]
+    for _ in range(200):
+        lifts = [0.0] * len(points)
+        for triangle in triangles:
+            for weight in weights:
+                x, y, z = (
+                    sum(w * points[corner][axis] for w, corner in zip(weight, triangle))
+                    for axis in range(3)
+                )
+                missing = surface_height(x, z) + clearance - y
+                if missing > 1e-4:
+                    for w, corner in zip(weight, triangle):
+                        lifts[corner] = max(lifts[corner], missing * w)
+        if max(lifts) == 0.0:
+            break
+        for point, lift in zip(points, lifts):
+            point[1] += lift
+    return [tuple(point) for point in points]
 
 
 def mirrored_piece(piece):
@@ -2296,10 +2344,11 @@ THORAX_SECTIONS = (
     (0.98, 0.56, 0.54),
 )
 THORAX_SEGMENTS = 10
-# Hair shell sections: position along the thorax and hair length as a fraction.
-# The ends reach past the waist and the neck, so the hair hides both joins.
+# Hair shell sections, like the thorax ones: position, half width and half height
+# as fractions of the thorax; the hair length is added on top. The ends reach
+# past the waist and the neck, so the hair hides both joins.
 FUR_SECTIONS = (
-    (-0.10, 0.66, 0.66),
+    (-0.17, 0.86, 0.80),
     (0.24, 0.94, 0.92),
     (0.72, 0.94, 0.92),
     (1.08, 0.62, 0.62),
@@ -2307,11 +2356,11 @@ FUR_SECTIONS = (
 # Head sections from the crown down to the mouth: height, half width and half
 # depth. Wide between the eyes and narrow at the jaws: a triangle from the front.
 HEAD_SECTIONS = (
-    (0.94, 0.46, 0.52),
-    (0.77, 0.88, 0.90),
-    (0.53, 1.00, 1.00),
-    (0.27, 0.72, 0.80),
-    (0.06, 0.36, 0.46),
+    (0.95, 0.66, 0.50),
+    (0.82, 0.95, 0.86),
+    (0.66, 1.00, 1.00),
+    (0.32, 0.64, 0.82),
+    (0.05, 0.32, 0.44),
 )
 HEAD_SEGMENTS = 12
 
@@ -2442,7 +2491,8 @@ def build_worker_bee(bee, _materials):
         root,
     )
 
-    # Legs: rooted inside the thorax, so no open end shows; thigh, shin and foot bent at the joints; the hind pair is the
+    # Legs: rooted inside the thorax, so no open end shows; thigh, shin and foot
+    # bent at the joints; the hind pair is the
     # longest, trails backwards and has the broad shin that carries pollen.
     r = bee["legRadius"]
     span = bee["legSpan"] / 2
@@ -2500,44 +2550,47 @@ def build_worker_bee(bee, _materials):
         root,
     )
 
-    # Wings: flat sheets folded back over the abdomen, the fore wing over the
-    # hind wing. The texture's alpha cuts their outline.
-    def back_height(z):
-        along = min(1.0, max(0.0, (waist - z) / abdomen_length))
-        rings = [(0.0, ABDOMEN_SECTIONS[0][2])] + [
-            (position, height) for position, _, height in ABDOMEN_SECTIONS
-        ]
-        height = float(
-            np.interp(along, [p for p, _ in rings] + [1.0], [h for _, h in rings] + [0.1])
-        )
-        return abdomen_centre(along) + height * half_height
+    # Wings: thin sheets folded back over the abdomen, the fore wing over the
+    # hind wing. They rest on the back without cutting into it, and the fore
+    # wing slopes down the flank, so it shows from the side too. The texture's
+    # alpha cuts their outline.
+    def back_height(x, z):
+        """Top of the abdomen at a point, or far below where there is none."""
+        if not tail <= z <= waist:
+            return -math.inf
+        tip = ((0, abdomen_centre(1.0) - 0.05, tail), (0, 0, 0), (0, 0, 0))
+        rings = [*reversed(abdomen_rings)]
+        depths = [tail] + [ring[0][2] for ring in rings]
+        half = np.interp(z, depths, [tip[1][0]] + [ring[1][0] for ring in rings])
+        if abs(x) >= half:
+            return -math.inf
+        centre = np.interp(z, depths, [tip[0][1]] + [ring[0][1] for ring in rings])
+        rise = np.interp(z, depths, [tip[2][1]] + [ring[2][1] for ring in rings])
+        return float(centre + rise * math.sqrt(1 - (x / half) ** 2))
 
-    back_top = max(back_height(waist - along * abdomen_length) for along in (0.15, 0.31, 0.48))
+    root_y = thorax_y + thorax_half_height * 0.62
     wing_pieces = []
-    for region, length, width, root_x, root_z, clearance, tip_x, slope in (
-        ("hindWing", bee["hindWingLength"], bee["hindWingWidth"], 1.25, waist + 0.9, 0.14, 1.85, 0.50),
-        ("foreWing", bee["foreWingLength"], bee["foreWingWidth"], 1.45, waist + 1.9, 0.30, 2.60, 0.90),
+    for name, root_x, root_z, tip_x, slope, clearance, across in (
+        ("hindWing", 1.25, waist + 0.9, 1.85, 0.5, 0.06, 2),
+        ("foreWing", 1.45, waist + 1.9, 2.6, 1.1, 0.16, 3),
     ):
-        root_y = thorax_y + thorax_half_height * 0.62
-        stations = []
-        for along in (0.0, 0.42, 1.0):
-            z = root_z - along * length
-            # The outer (leading) edge swings out, the trailing edge reaches
-            # over the midline of the back.
-            outer = root_x + (tip_x - root_x) * math.sin(min(1.0, along * 1.4) * math.pi / 2)
-            outer += 0.35 * math.sin(along * math.pi)
-            inner = outer - width
-            # Straight between the stations, so the middle one clears the
-            # highest point of the back.
-            if along == 0.0:
-                y_outer = y_inner = root_y
-            else:
-                rest = back_top if along < 1.0 else back_height(z) + 0.45
-                y_inner = rest + clearance
-                # The sheet slopes down the flank, so it shows from the side too.
-                y_outer = y_inner - slope
-            stations.append(((outer, y_outer, z), (inner, y_inner, z), along))
-        wing_pieces.append(sheet_piece(stations, region))
+        length = bee[f"{name}Length"]
+        width = bee[f"{name}Width"]
+        alongs = (0.0, 0.42, 1.0)
+        points = []
+        for along in alongs:
+            swing = math.sin(min(1.0, along * 1.4) * math.pi / 2)
+            outer = root_x + (tip_x - root_x) * swing + 0.35 * math.sin(along * math.pi)
+            for column in range(across):
+                share = column / (across - 1)
+                drop = slope * swing * (1 - share) ** 1.5
+                points.append((outer - share * width, root_y - drop, root_z - along * length))
+        points = rest_sheet_on(points, across, back_height, clearance)
+        stations = [
+            (points[row * across : (row + 1) * across], along)
+            for row, along in enumerate(alongs)
+        ]
+        wing_pieces.append(sheet_piece(stations, name))
     # Hind wings first, so blending draws the fore wings over them.
     wing_order = [
         wing_pieces[0],
@@ -2563,13 +2616,17 @@ def build_worker_bee(bee, _materials):
             sheet_piece(
                 (
                     (
-                        (shadow_half_width, 0.02, face + 0.4),
-                        (-shadow_half_width, 0.02, face + 0.4),
+                        (
+                            (shadow_half_width, 0.02, face + 0.4),
+                            (-shadow_half_width, 0.02, face + 0.4),
+                        ),
                         0.0,
                     ),
                     (
-                        (shadow_half_width, 0.02, tail),
-                        (-shadow_half_width, 0.02, tail),
+                        (
+                            (shadow_half_width, 0.02, tail),
+                            (-shadow_half_width, 0.02, tail),
+                        ),
                         1.0,
                     ),
                 ),
