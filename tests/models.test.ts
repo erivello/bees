@@ -10,6 +10,7 @@ import {
   millimetresToMetres,
   queenExcluderWireCentres,
   rebateShelfInBox,
+  workerBeeLength,
   type Size3,
 } from '../src/domain/dimensions';
 import { frameRackExternalSize } from '../src/domain/frame-rack';
@@ -38,12 +39,16 @@ import {
   SUPER_FRAME_NODES,
   TRAY_MODEL_FILE,
   TRAY_NODES,
+  WORKER_BEE_MATERIALS,
+  WORKER_BEE_MODEL_FILE,
+  WORKER_BEE_NODES,
 } from '../src/domain/model-contract';
 
 const GLB_MAGIC = 0x46546c67;
 const GLB_JSON_CHUNK = 0x4e4f534a;
 const GLB_BIN_CHUNK = 0x004e4942;
 const GLTF_FLOAT = 5126;
+const GLTF_UNSIGNED_SHORT = 5123;
 
 interface GltfNode {
   name?: string;
@@ -298,6 +303,7 @@ function modelSpecs(): ModelSpec[] {
     innerCover,
     roof,
     entranceCanopy,
+    workerBee,
   } = dimensions;
   const broodBoxModel = broodBoxExternalSizeMetres(broodBox);
   const rack = frameRackExternalSize();
@@ -417,6 +423,17 @@ function modelSpecs(): ModelSpec[] {
         length: mm(rack.length),
         width: mm(rack.width),
         height: mm(rack.height),
+      },
+    },
+    {
+      fileName: WORKER_BEE_MODEL_FILE,
+      nodes: Object.values(WORKER_BEE_NODES),
+      size: {
+        // The bee faces +Z: its feet spread along X, its back is the top and
+        // the antennae reach past the face along Z (SPEC §5, §9).
+        length: mm(workerBee.legSpan),
+        width: mm(workerBeeLength(workerBee) + workerBee.antennaReach),
+        height: mm(workerBee.bodyHeight + workerBee.furLength),
       },
     },
   ];
@@ -608,7 +625,154 @@ describe('materials', () => {
       expect(nodeMaterialNames(rack, node)).toContain('HiveWood');
     }
   });
+
+  it('draws the whole worker bee with one opaque and one sheer material', () => {
+    const bee = readGlb(WORKER_BEE_MODEL_FILE).json;
+    const { root, contactShadow, fur, wings, ...opaque } = WORKER_BEE_NODES;
+
+    expect(root).toBe('WorkerBee');
+    for (const node of Object.values(opaque)) {
+      expect(nodeMaterialNames(bee, node)).toEqual([WORKER_BEE_MATERIALS.body]);
+    }
+    for (const node of [contactShadow, fur, wings]) {
+      expect(nodeMaterialNames(bee, node)).toEqual([WORKER_BEE_MATERIALS.sheer]);
+    }
+  });
 });
+
+describe('worker bee shape (SPEC §5.1)', () => {
+  const glb = readGlb(WORKER_BEE_MODEL_FILE);
+  const size = (node: string, axis: 0 | 1 | 2): number => {
+    const { min, max } = nodeBounds(glb.json, node);
+    return max[axis] - min[axis];
+  };
+
+  it('follows the measures of the body in dimensions.json', () => {
+    const { workerBee } = dimensions;
+    const mm = millimetresToMetres;
+
+    expect(size(WORKER_BEE_NODES.abdomen, 2)).toBeCloseTo(mm(workerBee.abdomenLength), 4);
+    expect(size(WORKER_BEE_NODES.abdomen, 0)).toBeLessThanOrEqual(mm(workerBee.abdomenWidth));
+    expect(size(WORKER_BEE_NODES.head, 0)).toBeCloseTo(mm(workerBee.headWidth), 4);
+    expect(size(WORKER_BEE_NODES.head, 0)).toBeLessThan(size(WORKER_BEE_NODES.thorax, 0));
+    expect(size(WORKER_BEE_NODES.thorax, 0)).toBeLessThan(size(WORKER_BEE_NODES.abdomen, 0));
+  });
+
+  it('roots all six legs inside the thorax, so no open tube end shows', () => {
+    const thorax = nodeTriangles(glb, WORKER_BEE_NODES.thorax);
+    // Only the root rings come this close to the middle of the body.
+    const roots = nodePositions(glb, WORKER_BEE_NODES.legs).filter(
+      ([x]) => Math.abs(x) < millimetresToMetres(1),
+    );
+
+    expect(roots).toHaveLength(6 * 3);
+    for (const root of roots) {
+      expect(windingNumber(root, thorax)).toBeCloseTo(1, 1);
+    }
+  });
+
+  it('rests the wings on the abdomen, never inside it', () => {
+    const abdomen = nodeTriangles(glb, WORKER_BEE_NODES.abdomen);
+    const steps = 8;
+    let inside = 0;
+    for (const [a, b, c] of nodeTriangles(glb, WORKER_BEE_NODES.wings)) {
+      for (let i = 0; i <= steps; i += 1) {
+        for (let j = 0; j <= steps - i; j += 1) {
+          const [u, v] = [i / steps, j / steps];
+          const at = (axis: 0 | 1 | 2): number => a[axis] * u + b[axis] * v + c[axis] * (1 - u - v);
+          if (windingNumber([at(0), at(1), at(2)], abdomen) > 0.5) {
+            inside += 1;
+          }
+        }
+      }
+    }
+    expect(inside).toBe(0);
+  });
+
+  it('has a triangular face: widest high up, a broad crown, tapering to the mouth', () => {
+    // Half width of the head at each height, from the mouth to the crown.
+    const widths = new Map<number, number>();
+    for (const [x, y] of nodePositions(glb, WORKER_BEE_NODES.head)) {
+      widths.set(y, Math.max(widths.get(y) ?? 0, Math.abs(x)));
+    }
+    const profile = [...widths].sort(([a], [b]) => a - b);
+    const [bottom, top] = [profile[0]?.[0] ?? 0, profile.at(-1)?.[0] ?? 0];
+    const widest = Math.max(...widths.values());
+    const widestAt = profile.findIndex(([, width]) => width === widest);
+    const heightOf = (y: number): number => (y - bottom) / (top - bottom);
+
+    expect(heightOf(profile[widestAt]?.[0] ?? 0)).toBeGreaterThan(0.6);
+    const taper = profile.slice(0, widestAt + 1).map(([, width]) => width);
+    expect(taper).toEqual([...taper].sort((a, b) => a - b));
+    // The mouth is narrow and the crown stays broad.
+    expect(profile[1]?.[1]).toBeLessThan(widest * 0.4);
+    const crown = profile.filter(([y]) => heightOf(y) > 0.9 && heightOf(y) < 1);
+    expect(Math.max(...crown.map(([, width]) => width))).toBeGreaterThan(widest * 0.6);
+  });
+
+  it('folds thin wings back to just short of the sting', () => {
+    const wings = nodeBounds(glb.json, WORKER_BEE_NODES.wings);
+    const abdomen = nodeBounds(glb.json, WORKER_BEE_NODES.abdomen);
+    const gap = wings.min[2] - abdomen.min[2];
+    expect(gap).toBeGreaterThan(0);
+    expect(gap).toBeLessThan(millimetresToMetres(1.5));
+  });
+
+  it('stays within the vertex and triangle budget of a thousand bees', () => {
+    const vertices = positionAccessors(glb.json).reduce(
+      (total, accessor) => total + (accessor.count ?? 0),
+      0,
+    );
+    expect(vertices).toBeLessThanOrEqual(420);
+    expect(triangleCount(glb.json)).toBeLessThanOrEqual(620);
+  });
+});
+
+type Point = [number, number, number];
+
+/** The triangles of a node, read through its index buffer. */
+function nodeTriangles(glb: Glb, nodeName: string): [Point, Point, Point][] {
+  const positions = nodePositions(glb, nodeName);
+  const node = (glb.json.nodes ?? []).find((candidate) => candidate.name === nodeName);
+  const primitive = glb.json.meshes?.[node?.mesh ?? -1]?.primitives[0];
+  const accessor = glb.json.accessors?.[primitive?.indices ?? -1];
+  const view = glb.json.bufferViews?.[accessor?.bufferView ?? -1];
+  if (!accessor || !view || accessor.componentType !== GLTF_UNSIGNED_SHORT) {
+    throw new Error(`GLB node "${nodeName}" has no 16-bit index buffer.`);
+  }
+
+  const start = (view.byteOffset ?? 0) + (accessor.byteOffset ?? 0);
+  const corner = (index: number): Point =>
+    positions[glb.bin.readUInt16LE(start + index * 2)] as Point;
+  return Array.from({ length: (accessor.count ?? 0) / 3 }, (_, triangle) => [
+    corner(triangle * 3),
+    corner(triangle * 3 + 1),
+    corner(triangle * 3 + 2),
+  ]);
+}
+
+/** How many times a closed surface wraps a point: 1 inside, 0 outside. */
+function windingNumber(point: Point, triangles: readonly [Point, Point, Point][]): number {
+  const dot = (a: Point, b: Point): number => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  let angle = 0;
+  for (const triangle of triangles) {
+    const [a, b, c] = triangle.map((corner) => [
+      corner[0] - point[0],
+      corner[1] - point[1],
+      corner[2] - point[2],
+    ]) as [Point, Point, Point];
+    const [la, lb, lc] = [Math.hypot(...a), Math.hypot(...b), Math.hypot(...c)];
+    const cross: Point = [
+      b[1] * c[2] - b[2] * c[1],
+      b[2] * c[0] - b[0] * c[2],
+      b[0] * c[1] - b[1] * c[0],
+    ];
+    angle +=
+      2 *
+      Math.atan2(dot(a, cross), la * lb * lc + dot(a, b) * lc + dot(a, c) * lb + dot(b, c) * la);
+  }
+  return angle / (4 * Math.PI);
+}
 
 function uniqueSorted(values: number[]): number[] {
   return Array.from(new Set(values.map((value) => value.toFixed(6))))

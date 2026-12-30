@@ -13,14 +13,16 @@ import {
 } from 'three';
 import type { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { t } from '../../core/i18n';
-import { ScenePicker, isPartOf } from '../../core/pick';
+import { ScenePicker, isPartOf, skipRaycast } from '../../core/pick';
 import { dimensions, millimetresToMetres } from '../../domain/dimensions';
 import {
   isCellContent,
   springFrameRole,
   type CellContent,
+  type FrameFace,
   type FrameKind,
 } from '../../domain/comb';
+import { faceBees } from '../../domain/bees';
 import { cellInfoKeys } from '../../domain/cell-info';
 import { frameRackSlotPosition, nextFreeFrameRackSlot } from '../../domain/frame-rack';
 import {
@@ -31,6 +33,7 @@ import {
 } from '../../domain/model-contract';
 import { qualitySettings, type QualityTier } from '../../domain/quality';
 import { setFrameShadowCasting } from '../hive/frame-shadows';
+import { createBeeSwarm, disposeBeeSwarm, type WorkerBeeModel } from '../bees/bees';
 import { COMB_OFFSCREEN_Y, createIncrementalComb, type CombMesh } from '../comb/comb';
 import type { LoadedHive } from '../hive/hive';
 import type { Overlay } from '../ui/overlay';
@@ -59,9 +62,6 @@ const RACK_ROTATION_Y = Math.PI / 2;
 
 /** Name of the invisible box that stands in for a hanging comb when picking. */
 const RACK_COMB_PICKER_NAME = 'RackCombPicker';
-
-/** A raycast that never hits, for comb cells while their frame hangs on the rack. */
-function skipRaycast(): void {}
 
 /**
  * Whether an object and all its ancestors are visible. The picker's raycaster
@@ -127,7 +127,9 @@ function removeRackCombPicker(comb: CombMesh): void {
     picker.geometry.dispose();
   }
   comb.group.traverse((object) => {
-    if (object instanceof Mesh) {
+    // Only the comb's cell instances had their raycast replaced; the bees keep
+    // their own no-op raycast, so tapping the comb still identifies cells.
+    if (object instanceof Mesh && object.userData.cellContent !== undefined) {
       Reflect.deleteProperty(object, 'raycast');
     }
   });
@@ -167,6 +169,8 @@ export interface FrameInspectionOptions {
   requestRender(): void;
   /** The active quality tier, which sets the comb's content detail (R6). */
   getQualityTier: () => QualityTier;
+  /** The worker bee model the held frame's swarm instances (ADR 0005). */
+  readonly workerBee: WorkerBeeModel;
 }
 
 export interface FrameInspection {
@@ -201,6 +205,11 @@ export interface FrameInspection {
    * out of the hive.
    */
   updateView(): void;
+  /**
+   * Whether live bees are in view: only the held frame carries them in this
+   * slice. Drives continuous rendering (ADR 0011, R6.b).
+   */
+  beesInView(): boolean;
   /** Turns the held frame over, as the "Gira" button does. */
   turnFrame(): boolean;
   /** Hangs the held frame on the rack. */
@@ -226,6 +235,8 @@ interface HeldFrame {
   readonly halfFrame: number;
   readonly pivot: Group;
   readonly comb: CombMesh;
+  /** The swarms of the faces prepared so far, one per comb face. */
+  readonly bees: Group[];
   readonly savedCameraPosition: Vector3;
   readonly savedTarget: Vector3;
   /** Vector from the frame to the close-up camera at the default zoom. */
@@ -240,6 +251,8 @@ interface HeldFrame {
   otherFaceBuilt: boolean;
   /** A camera behind the frame must not cross to an unprepared face mid-rise. */
   waitForOtherFace: boolean;
+  /** The comb face the camera saw when the lift began. */
+  readonly firstFace: FrameFace;
   liftFinished: boolean;
   finishLift: () => void;
 }
@@ -315,6 +328,8 @@ export function createFrameInspection(options: FrameInspectionOptions): FrameIns
   const racked = new Map<Object3D, number>();
   // The comb each hanging frame keeps on show (R11).
   const rackCombs = new Map<Object3D, CombMesh>();
+  /** The hidden swarms of the racked frames, ready to show again in the hand. */
+  const rackBees = new Map<Object3D, Group[]>();
 
   const frameLiftHeight = millimetresToMetres(dimensions.inspection.frameLiftHeight);
   const closeUpDistance = millimetresToMetres(dimensions.inspection.closeUpDistance);
@@ -443,8 +458,16 @@ export function createFrameInspection(options: FrameInspectionOptions): FrameIns
     return home.parent.localToWorld(centre);
   }
 
+  /** Stands the workers of one face on a comb (ADR 0004, ADR 0005). */
+  function attachBees(comb: CombMesh, kind: FrameKind, number: number, face: FrameFace): Group {
+    const swarm = createBeeSwarm(faceBees(kind, number, face), options.workerBee, kind, face);
+    comb.attachToFace(face, swarm);
+    return swarm;
+  }
+
   /** Puts the frame tree back exactly where it came from, without animation. */
   function remountFrame(returning: HeldFrame): void {
+    returning.bees.forEach(disposeBeeSwarm);
     returning.comb.group.removeFromParent();
     returning.comb.dispose();
     returning.pivot.removeFromParent();
@@ -496,12 +519,12 @@ export function createFrameInspection(options: FrameInspectionOptions): FrameIns
     // A frame from the rack brings its comb along; one from a box gets a new one.
     let comb = rackCombs.get(frame);
     let waitForOtherFace = false;
+    const firstFace = frame.worldToLocal(camera.position.clone()).x >= 0 ? 'front' : 'back';
     rackCombs.delete(frame);
     if (comb) {
       removeRackCombPicker(comb);
     } else {
       const tier = options.getQualityTier();
-      const firstFace = frame.worldToLocal(camera.position.clone()).x >= 0 ? 'front' : 'back';
       waitForOtherFace = firstFace === 'back';
       comb = createIncrementalComb(kind, number, tier, firstFace);
       comb.group.position.y = millimetresToMetres(
@@ -509,6 +532,17 @@ export function createFrameInspection(options: FrameInspectionOptions): FrameIns
       );
       frame.add(comb.group);
       comb.setPreparationPosition(COMB_OFFSCREEN_Y);
+    }
+
+    // Full worker models stand on the comb only while the frame is in the hand:
+    // ADR 0005 calls for simplified bees elsewhere, so on the rack they stay
+    // hidden, with their buffers, until that slice arrives. The other face's
+    // bees wait for the rise, so the two are not generated in one draw (R16).
+    const bees = rackBees.get(frame) ?? [];
+    rackBees.delete(frame);
+    comb.setAttachmentsShown(true);
+    if (bees.length === 0) {
+      bees.push(attachBees(comb, kind, number, firstFace));
     }
 
     const savedCameraPosition = camera.position.clone();
@@ -536,6 +570,7 @@ export function createFrameInspection(options: FrameInspectionOptions): FrameIns
       halfFrame,
       pivot,
       comb,
+      bees,
       savedCameraPosition,
       savedTarget,
       cameraOffset,
@@ -544,6 +579,7 @@ export function createFrameInspection(options: FrameInspectionOptions): FrameIns
       bothFacesSubmitted: fromRack,
       otherFaceBuilt: fromRack,
       waitForOtherFace,
+      firstFace,
       liftFinished: false,
       finishLift: () => {},
     };
@@ -716,6 +752,10 @@ export function createFrameInspection(options: FrameInspectionOptions): FrameIns
     );
     timeline.eventCallback('onComplete', () => {
       hanging.pivot.quaternion.copy(rackQuaternion);
+      // A racked frame shows its comb without the full worker models until the
+      // level-of-detail slice adds the simplified bees (ADR 0005, SPEC §5.2).
+      hanging.comb.setAttachmentsShown(false);
+      rackBees.set(hanging.frame, hanging.bees);
       addRackCombPicker(hanging.comb, hanging.kind);
       rackCombs.set(hanging.frame, hanging.comb);
       hanging.frame.removeFromParent();
@@ -1138,6 +1178,11 @@ export function createFrameInspection(options: FrameInspectionOptions): FrameIns
           held.comb.prepareStep();
           held.firstFaceBuilt = held.comb.firstFaceReady;
         } else {
+          if (held.bees.length === 1) {
+            const { comb, kind, frame, firstFace } = held;
+            const otherFace = firstFace === 'front' ? 'back' : 'front';
+            held.bees.push(attachBees(comb, kind, frame.userData.frameNumber as number, otherFace));
+          }
           if (held.waitForOtherFace && !held.bothFacesSubmitted) {
             // The camera will end on the opposite side. Keep the whole comb
             // offscreen until that side has also had a complete draw.
@@ -1166,6 +1211,12 @@ export function createFrameInspection(options: FrameInspectionOptions): FrameIns
           held.finishLift();
         }
       }
+    },
+
+    beesInView(): boolean {
+      // Only the held frame carries full worker models in this slice; a racked
+      // frame has no live bees to keep the scene drawing (ADR 0005).
+      return held !== null;
     },
 
     turnFrame,
@@ -1213,6 +1264,10 @@ export function createFrameInspection(options: FrameInspectionOptions): FrameIns
         comb.dispose();
       }
       rackCombs.clear();
+      for (const swarms of rackBees.values()) {
+        swarms.forEach(disposeBeeSwarm);
+      }
+      rackBees.clear();
     },
   };
 }

@@ -1,4 +1,5 @@
 import { dimensions, type HiveDimensions } from './dimensions';
+import { mulberry32 } from './random';
 
 /**
  * What a single open cell shows, or how its opening is closed. Brood frames
@@ -139,18 +140,6 @@ const SUPER_NECTAR_HEIGHT = 0.42;
 const SUPER_NECTAR_CENTRE_Y = -0.02;
 const SUPER_NECTAR_JITTER = 0.08;
 
-/** A deterministic pseudo-random generator, so a seed always gives one comb. */
-function mulberry32(seed: number): () => number {
-  let state = seed >>> 0;
-  return () => {
-    state = (state + 0x6d2b79f5) >>> 0;
-    let value = state;
-    value = Math.imul(value ^ (value >>> 15), value | 1);
-    value ^= value + Math.imul(value ^ (value >>> 7), value | 61);
-    return ((value ^ (value >>> 14)) >>> 0) / 4294967296;
-  };
-}
-
 /**
  * Vertical pitch between honeycomb rows for a cell of the given size, in the
  * same unit as the size. Shared by the domain grid and the renderer so the two
@@ -237,6 +226,76 @@ export function broodBoxWaxAge(
   return WAX_AGE.oldBrood + (WAX_AGE.outerBrood - WAX_AGE.oldBrood) * distance;
 }
 
+/**
+ * The top of the new comb on a side frame being drawn, in the same normalised
+ * vertical range as the comb cells: below it lies smooth undrawn foundation.
+ * The colony state gives the extent (R2.b, R7), so the bees use it too.
+ */
+export function combFoundationTop(dimensionsInUse: HiveDimensions = dimensions): number {
+  return -1 + 2 * dimensionsInUse.comb.foundationExtent;
+}
+
+/**
+ * The seed of one frame face, from the colony's single seed: each frame, box
+ * and face gets its own random stream (ADR 0004).
+ */
+export function frameFaceSeed(
+  kind: FrameKind,
+  frameNumber: number,
+  face: FrameFace,
+  colonySeed: number = SPRING_COLONY_SEED,
+): number {
+  const faceSeed = face === 'back' ? 0x85ebca6b : 0x27d4eb2f;
+  const kindSeed = kind === 'super' ? 0x5f3759df : 0;
+  return (colonySeed ^ Math.imul(frameNumber, 0x9e3779b1) ^ faceSeed ^ kindSeed) >>> 0;
+}
+
+/** Width and height of the cells of one comb face, in millimetres. */
+export function combFaceSize(
+  kind: FrameKind,
+  dimensionsInUse: HiveDimensions = dimensions,
+): { width: number; height: number } {
+  const grid = kind === 'super' ? superCombGrid(dimensionsInUse) : combGrid(dimensionsInUse);
+  const cellSize = combCellSize('worker', dimensionsInUse);
+  return { width: grid.columns * cellSize, height: grid.rows * combRowSpacing(cellSize) };
+}
+
+/** How far a cell's capping stands out of the plane of the openings, in millimetres. */
+export function cappingRise(
+  content: CellContent,
+  dimensionsInUse: HiveDimensions = dimensions,
+): number {
+  const { cappingHeight, droneCappingHeight, wallThickness } = dimensionsInUse.comb;
+  switch (content) {
+    case 'cappedBrood':
+    case 'honey':
+      return Math.max(0, cappingHeight - wallThickness);
+    case 'droneBrood':
+      return Math.max(0, droneCappingHeight - wallThickness);
+    default:
+      return 0;
+  }
+}
+
+/**
+ * The content of the cell under a point of a comb face, in millimetres from the
+ * centre of the face: `x` to the right and `y` up, on the same staggered grid
+ * the renderer draws.
+ */
+export function combContentAt(
+  comb: Comb,
+  x: number,
+  y: number,
+  dimensionsInUse: HiveDimensions = dimensions,
+): CellContent {
+  const cellSize = combCellSize('worker', dimensionsInUse);
+  const clamp = (value: number, count: number): number =>
+    Math.min(count - 1, Math.max(0, Math.round(value)));
+  const row = clamp((comb.rows - 1) / 2 - y / combRowSpacing(cellSize), comb.rows);
+  const column = clamp(x / cellSize + (comb.columns - 1) / 2 - (row % 2) * 0.5, comb.columns);
+  return comb.cells[row * comb.columns + column] ?? 'empty';
+}
+
 /** How many cells one comb face holds, from the frame and comb measures. */
 function combGridFor(
   box: { frameWidth: number; frameHeight: number },
@@ -295,11 +354,8 @@ export function broodComb(
 ): Comb {
   const role = springFrameRole(frameNumber, dimensionsInUse);
   const { columns, rows } = combGrid(dimensionsInUse);
-  const { foundationExtent } = dimensionsInUse.comb;
 
-  const faceSeed = face === 'back' ? 0x85ebca6b : 0x27d4eb2f;
-  const seed = (SPRING_COLONY_SEED ^ Math.imul(frameNumber, 0x9e3779b1) ^ faceSeed) >>> 0;
-  const random = mulberry32(seed);
+  const random = mulberry32(frameFaceSeed('brood', frameNumber, face));
 
   // Empty queen cups hang from the bottom edge of the brood combs (R2.c).
   // Choosing their cells up front guarantees a few on every brood face, and
@@ -308,7 +364,7 @@ export function broodComb(
 
   // On a side frame the lower part is still smooth foundation and only the
   // upper part carries new comb (R2.b).
-  const foundationTop = -1 + 2 * foundationExtent;
+  const foundationTop = combFoundationTop(dimensionsInUse);
 
   const cells: CellContent[] = [];
   for (let row = 0; row < rows; row += 1) {
@@ -442,10 +498,7 @@ export function superComb(
   }
 
   const { columns, rows } = superCombGrid(dimensionsInUse);
-  const faceSeed = face === 'back' ? 0x85ebca6b : 0x27d4eb2f;
-  const seed =
-    (SPRING_COLONY_SEED ^ Math.imul(frameNumber, 0x9e3779b1) ^ faceSeed ^ 0x5f3759df) >>> 0;
-  const random = mulberry32(seed);
+  const random = mulberry32(frameFaceSeed('super', frameNumber, face));
 
   // Only the frames over the middle of the box gather fresh nectar (R3).
   const span = (count - 1) / 2;
