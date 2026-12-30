@@ -18,7 +18,7 @@ export interface CombContentDetail {
   readonly youngLarvaSpheres: number;
   /** Spheres that make up a mature larva. */
   readonly matureLarvaSpheres: number;
-  /** Horizontal rings of each larva sphere. */
+  /** Horizontal rings of each larva sphere; one ring alone collapses into a line. */
   readonly larvaRings: number;
   /** Segments around each larva sphere. */
   readonly larvaSegments: number;
@@ -58,7 +58,7 @@ const MINIMAL_DETAIL: CombContentDetail = {
   eggSegments: 5,
   youngLarvaSpheres: 2,
   matureLarvaSpheres: 3,
-  larvaRings: 1,
+  larvaRings: 2,
   larvaSegments: 4,
   droneCapLevels: 2,
   queenCupLevels: 2,

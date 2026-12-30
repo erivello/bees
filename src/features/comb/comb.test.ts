@@ -386,6 +386,18 @@ describe('instanced comb rendering', () => {
     comb.dispose();
   });
 
+  it('shows eggs and larvae with a real surface on every tier (R6)', () => {
+    for (const tier of ['high', 'medium', 'low', 'minimum'] as const) {
+      const comb = createComb(4, tier);
+      const empty = surfaceArea(comb.group.getObjectByName('Comb_empty_front'));
+      for (const content of ['egg', 'youngLarva', 'matureLarva']) {
+        const area = surfaceArea(comb.group.getObjectByName(`Comb_${content}_front`));
+        expect(area, `${content} at ${tier}`).toBeGreaterThan(empty * 1.001);
+      }
+      comb.dispose();
+    }
+  });
+
   it('coarsens the contents on the lower tiers but keeps the cell walls (R6)', () => {
     const high = createComb(5, 'high');
     const minimum = createComb(5, 'minimum');
@@ -568,4 +580,20 @@ function zExtent(mesh: InstancedMesh | undefined): number {
     max = Math.max(max, z);
   }
   return max - min;
+}
+
+/** The total area of one cell's triangles: a collapsed shape adds none. */
+function surfaceArea(object: unknown): number {
+  if (!(object instanceof InstancedMesh)) return 0;
+  const geometry = object.geometry.index ? object.geometry.toNonIndexed() : object.geometry;
+  const positions = geometry.getAttribute('position');
+  const [a, b, c] = [new Vector3(), new Vector3(), new Vector3()];
+  let area = 0;
+  for (let start = 0; start < positions.count; start += 3) {
+    a.fromBufferAttribute(positions, start);
+    b.fromBufferAttribute(positions, start + 1).sub(a);
+    c.fromBufferAttribute(positions, start + 2).sub(a);
+    area += b.cross(c).length() / 2;
+  }
+  return area;
 }
