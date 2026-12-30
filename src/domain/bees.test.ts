@@ -98,6 +98,9 @@ describe('frame bees (SPEC §5, ADR 0004)', () => {
     expect(walkers.length).toBeLessThan(300);
     expect(walkers.every((bee) => bee.walk.radius >= dimensions.comb.cellSize * 1.15)).toBe(true);
     expect(bees.some((bee) => bee.walk.radius === 0)).toBe(true);
+    expect(
+      bees.filter((bee) => bee.walk.radius === 0).every((bee) => bee.walk.phase === bee.heading),
+    ).toBe(true);
     expect(walkers.some((bee) => bee.walk.speed < 0)).toBe(true);
     expect(walkers.some((bee) => bee.walk.speed > 0)).toBe(true);
     const walker = walkers.find((bee) => bee.walk.radius > dimensions.comb.cellSize);
@@ -113,6 +116,7 @@ describe('frame bees (SPEC §5, ADR 0004)', () => {
   });
 
   it('limits fused centres on a crowded brood face after walking', () => {
+    const closeCentresMillimetres = 3;
     const bees = frameBees('brood', 4).front;
     const { width, height } = combFaceSize('brood');
     const closePairs = (seconds: number): number => {
@@ -124,7 +128,7 @@ describe('frame bees (SPEC §5, ADR 0004)', () => {
           const b = positions[second] as { u: number; v: number };
           const dx = ((a.u - b.u) * width) / 2;
           const dy = ((a.v - b.v) * height) / 2;
-          if (dx * dx + dy * dy < 9) pairs += 1;
+          if (dx * dx + dy * dy < closeCentresMillimetres ** 2) pairs += 1;
         }
       }
       return pairs;

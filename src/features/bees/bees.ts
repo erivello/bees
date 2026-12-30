@@ -56,12 +56,14 @@ const MAX_CLOCK_STEP_SECONDS = 0.05;
 const PART = { body: 0, legs: 1, antennae: 2, wings: 3 } as const;
 
 /** Time advances only for visible frames, without catching up after a pause. */
-export function createBeeClock(): {
+export interface BeeClock {
   readonly current: number;
   readonly previous: number;
   advance(deltaSeconds: number): void;
   pause(): void;
-} {
+}
+
+export function createBeeClock(): BeeClock {
   let current = 0;
   let previous = 0;
   let running = false;
@@ -145,7 +147,7 @@ export function mergeWorkerBeeParts(model: Group): WorkerBeeModel {
     const material = node.material as Material;
     const geometry = (node.geometry as BufferGeometry).clone();
     geometry.applyMatrix4(rootInverse.clone().multiply(node.matrixWorld));
-    const part =
+    const partCode =
       name === WORKER_BEE_NODES.legs
         ? PART.legs
         : name === WORKER_BEE_NODES.antennae
@@ -156,7 +158,7 @@ export function mergeWorkerBeeParts(model: Group): WorkerBeeModel {
     geometry.setAttribute(
       'beePart',
       new Float32BufferAttribute(
-        new Float32Array(geometry.getAttribute('position').count).fill(part),
+        new Float32Array(geometry.getAttribute('position').count).fill(partCode),
         1,
       ),
     );
@@ -167,18 +169,18 @@ export function mergeWorkerBeeParts(model: Group): WorkerBeeModel {
 
   const time = uniform(0);
   const previousTime = uniform(0);
-  const clock = createBeeClock();
+  const beeClock = createBeeClock();
   const motion = vec4(
     referenceAttribute('geometry.attributes.beeMotion', 'vec4') as unknown as Node<'vec4'>,
   );
-  const part = attribute('beePart', 'float');
-  const legs = step(PART.legs - 0.5, part).sub(step(PART.antennae - 0.5, part));
-  const antennae = step(PART.antennae - 0.5, part).sub(step(PART.wings - 0.5, part));
-  const wings = step(PART.wings - 0.5, part);
-  const animatedPosition = (clock: typeof time) => {
+  const partCode = attribute('beePart', 'float');
+  const legs = step(PART.legs - 0.5, partCode).sub(step(PART.antennae - 0.5, partCode));
+  const antennae = step(PART.antennae - 0.5, partCode).sub(step(PART.wings - 0.5, partCode));
+  const wings = step(PART.wings - 0.5, partCode);
+  const animatedPosition = (shaderTime: typeof time) => {
     // motion = initial route angle, signed angular speed, radius (metres),
     // body scale. The matrix already points the bee along the initial tangent.
-    const angle = motion.x.add(clock.mul(motion.y));
+    const angle = motion.x.add(shaderTime.mul(motion.y));
     const initialHeading = motion.x.add(sign(motion.y).mul(Math.PI / 2));
     const startY = cos(initialHeading)
       .mul(positionGeometry.x)
@@ -188,7 +190,7 @@ export function mergeWorkerBeeParts(model: Group): WorkerBeeModel {
       .mul(positionGeometry.x)
       .negate()
       .add(cos(initialHeading).mul(positionGeometry.z));
-    const turn = clock.mul(motion.y);
+    const turn = shaderTime.mul(motion.y);
     const turnCos = cos(turn);
     const turnSin = sin(turn);
     const walkY = sin(angle).sub(sin(motion.x)).mul(motion.z).negate();
@@ -199,8 +201,8 @@ export function mergeWorkerBeeParts(model: Group): WorkerBeeModel {
         .add(positionGeometry.z.mul(GAIT_PHASE_PER_BODY_METRE))
         .add(step(0, positionGeometry.x).mul(Math.PI)),
     ).mul(step(WALK_RADIUS_THRESHOLD_METRES, motion.z));
-    const feelers = sin(clock.mul(ANTENNA_FREQUENCY).add(motion.x));
-    const flutter = sin(clock.mul(WING_FREQUENCY).add(motion.x));
+    const feelers = sin(shaderTime.mul(ANTENNA_FREQUENCY).add(motion.x));
+    const flutter = sin(shaderTime.mul(WING_FREQUENCY).add(motion.x));
     const forward = gait.mul(legs).mul(GAIT_STEP).div(motion.w);
     const sideways = feelers.mul(antennae).mul(ANTENNA_SWAY).div(motion.w);
     const ownY = startY
@@ -248,12 +250,12 @@ export function mergeWorkerBeeParts(model: Group): WorkerBeeModel {
   return {
     parts,
     advance(seconds: number): void {
-      clock.advance(seconds);
-      previousTime.value = clock.previous;
-      time.value = clock.current;
+      beeClock.advance(seconds);
+      previousTime.value = beeClock.previous;
+      time.value = beeClock.current;
     },
     pause(): void {
-      clock.pause();
+      beeClock.pause();
     },
   };
 }

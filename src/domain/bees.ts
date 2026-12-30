@@ -41,11 +41,13 @@ export interface BeePlacement {
   readonly walk: BeeWalk;
 }
 
+/** A seeded route in the comb plane, with phase in radians. */
 export interface BeeWalk {
   /** Radius of a closed route, in millimetres; zero for a stationary bee. */
   readonly radius: number;
   /** Radians per second, signed so neighbours move in different directions. */
   readonly speed: number;
+  /** Initial circle angle for walkers; original body heading for still bees. */
   readonly phase: number;
 }
 
@@ -188,23 +190,100 @@ function overlap(one: Body, other: Body, halfLength: number, width: number): num
 
 const STILL_WALK: BeeWalk = { radius: 0, speed: 0, phase: 0 };
 
+/** Fixed placement buckets and sampled positions of routes already settled. */
+interface WalkGrid {
+  readonly columns: number;
+  readonly cellSize: number;
+  readonly width: number;
+  readonly height: number;
+  readonly cells: Map<number, number[]>;
+  readonly x: Float32Array;
+  readonly y: Float32Array;
+  readonly samples: (Float32Array | null)[];
+}
+
+function walkGrid(
+  bees: readonly BeePlacement[],
+  size: { width: number; height: number },
+  cellSize: number,
+): WalkGrid {
+  const columns = Math.ceil(size.width / cellSize) + 1;
+  const cells = new Map<number, number[]>();
+  const x = new Float32Array(bees.length);
+  const y = new Float32Array(bees.length);
+  bees.forEach((bee, index) => {
+    x[index] = (bee.u * size.width) / 2;
+    y[index] = (bee.v * size.height) / 2;
+    const column = Math.floor((x[index]! + size.width / 2) / cellSize);
+    const row = Math.floor((y[index]! + size.height / 2) / cellSize);
+    const key = row * columns + column;
+    const bucket = cells.get(key) ?? [];
+    bucket.push(index);
+    cells.set(key, bucket);
+  });
+  return {
+    columns,
+    cellSize,
+    width: size.width,
+    height: size.height,
+    cells,
+    x,
+    y,
+    samples: Array(bees.length).fill(null),
+  };
+}
+
+function nearbyWalkers(
+  index: number,
+  maxRadius: number,
+  bees: readonly BeePlacement[],
+  grid: WalkGrid,
+): number[] {
+  const x = grid.x[index] as number;
+  const y = grid.y[index] as number;
+  const search = 2 * (maxRadius + grid.cellSize / 2) + NEIGHBOUR_CLEARANCE;
+  const left = Math.max(0, Math.floor((x - search + grid.width / 2) / grid.cellSize));
+  const right = Math.min(
+    grid.columns - 1,
+    Math.floor((x + search + grid.width / 2) / grid.cellSize),
+  );
+  const bottom = Math.max(0, Math.floor((y - search + grid.height / 2) / grid.cellSize));
+  const top = Math.floor((y + search + grid.height / 2) / grid.cellSize);
+  const neighbours: number[] = [];
+  for (let row = bottom; row <= top; row += 1) {
+    for (let column = left; column <= right; column += 1) {
+      for (const other of grid.cells.get(row * grid.columns + column) ?? []) {
+        if (other === index) continue;
+        const dx = x - (grid.x[other] as number);
+        const dy = y - (grid.y[other] as number);
+        const reach =
+          2 * (maxRadius + (bees[other] as BeePlacement).walk.radius) + NEIGHBOUR_CLEARANCE;
+        if (dx * dx + dy * dy < reach * reach) neighbours.push(other);
+      }
+    }
+  }
+  return neighbours;
+}
+
 /** Clearance of a whole route from nearby workers, sampled at the same times. */
 function routeConflicts(
-  bee: BeePlacement,
+  index: number,
   candidate: BeeWalk,
-  neighbours: readonly BeePlacement[],
-  size: { width: number; height: number },
+  neighbours: readonly number[],
+  grid: WalkGrid,
   limit: number,
 ): number {
   let conflicts = 0;
-  const x = (bee.u * size.width) / 2;
-  const y = (bee.v * size.height) / 2;
-  for (const seconds of ROUTE_CHECK_SECONDS) {
+  const x = grid.x[index] as number;
+  const y = grid.y[index] as number;
+  for (const [sample, seconds] of ROUTE_CHECK_SECONDS.entries()) {
     const offset = beeOffsetAt(candidate, seconds);
+    const candidateX = x + offset.x;
+    const candidateY = y + offset.y;
     for (const other of neighbours) {
-      const theirs = other.walk.radius > 0 ? beeOffsetAt(other.walk, seconds) : null;
-      const dx = x + offset.x - (other.u * size.width) / 2 - (theirs?.x ?? 0);
-      const dy = y + offset.y - (other.v * size.height) / 2 - (theirs?.y ?? 0);
+      const positions = grid.samples[other];
+      const dx = candidateX - (positions ? positions[sample * 2]! : grid.x[other]!);
+      const dy = candidateY - (positions ? positions[sample * 2 + 1]! : grid.y[other]!);
       if (dx * dx + dy * dy < NEIGHBOUR_CLEARANCE * NEIGHBOUR_CLEARANCE) {
         conflicts += 1;
         if (conflicts > limit) return conflicts;
@@ -216,15 +295,17 @@ function routeConflicts(
 
 /** Selects a deterministic route with the least sampled overlap, or rests. */
 function chooseWalk(
+  index: number,
   bee: BeePlacement,
   all: readonly BeePlacement[],
+  grid: WalkGrid,
   size: { width: number; height: number },
   verticalMin: number,
   dimensionsInUse: HiveDimensions,
   random: () => number,
 ): BeeWalk {
-  const x = (bee.u * size.width) / 2;
-  const y = (bee.v * size.height) / 2;
+  const x = grid.x[index] as number;
+  const y = grid.y[index] as number;
   const halfLength = workerBeeLength(dimensionsInUse.workerBee) / 2;
   const bodyReach = (halfLength + dimensionsInUse.workerBee.legSpan / 2) * bee.scale;
   const available = Math.min(
@@ -241,13 +322,7 @@ function chooseWalk(
   const baseSpeed = WALK_SPEED_MIN + random() * WALK_SPEED_SPAN;
   const preferredSide = random() < 0.5 ? -1 : 1;
   // Only workers whose starting places could meet on a route need testing.
-  const neighbours = all.filter((other) => {
-    if (other === bee) return false;
-    const dx = x - (other.u * size.width) / 2;
-    const dy = y - (other.v * size.height) / 2;
-    const reach = 2 * (maxRadius + other.walk.radius) + NEIGHBOUR_CLEARANCE;
-    return dx * dx + dy * dy < reach * reach;
-  });
+  const neighbours = nearbyWalkers(index, maxRadius, all, grid);
   let best = STILL_WALK;
   let fewest = Infinity;
   for (const factor of WALK_RADIUS_FACTORS) {
@@ -261,15 +336,17 @@ function chooseWalk(
         phase: bee.heading - (sign * Math.PI) / 2,
       };
       const conflicts = routeConflicts(
-        bee,
+        index,
         candidate,
         neighbours,
-        size,
+        grid,
         Math.min(fewest, MAX_ROUTE_CONFLICTS),
       );
       if (conflicts < fewest) {
         best = candidate;
         fewest = conflicts;
+        // Candidates are tried longest first; zero cannot be improved.
+        if (conflicts === 0) return candidate;
       }
     }
   }
@@ -354,12 +431,22 @@ function placeWorkers(
 
   // Select routes only after every original placement is known, so a walk can
   // be compared to stationary neighbours on both earlier and later rows.
+  const grid = walkGrid(bees, size, dimensionsInUse.comb.cellSize * WALK_RADIUS_CELLS * 2);
   const intentions = bees.map(() => walkRandom() < WALKER_FRACTION);
   for (let index = 0; index < bees.length; index += 1) {
     const bee = bees[index] as BeePlacement;
     const walk = intentions[index]
-      ? chooseWalk(bee, bees, size, verticalMin, dimensionsInUse, walkRandom)
+      ? chooseWalk(index, bee, bees, grid, size, verticalMin, dimensionsInUse, walkRandom)
       : STILL_WALK;
+    if (walk.radius > 0) {
+      const positions = new Float32Array(ROUTE_CHECK_SECONDS.length * 2);
+      ROUTE_CHECK_SECONDS.forEach((seconds, sample) => {
+        const offset = beeOffsetAt(walk, seconds);
+        positions[sample * 2] = grid.x[index]! + offset.x;
+        positions[sample * 2 + 1] = grid.y[index]! + offset.y;
+      });
+      grid.samples[index] = positions;
+    }
     const x = (bee.u * size.width) / 2;
     const y = (bee.v * size.height) / 2;
     let rise = 0;
@@ -384,10 +471,13 @@ function placeWorkers(
         );
       }
     }
+    // Keep consuming the old stationary-phase draw so later walkers retain
+    // their seeded routes, while the shader uses the actual stationary heading.
+    if (walk.radius === 0) walkRandom();
     bees[index] = {
       ...bee,
       rise,
-      walk: walk.radius > 0 ? walk : { ...walk, phase: walkRandom() * Math.PI * 2 },
+      walk: walk.radius > 0 ? walk : { ...walk, phase: bee.heading },
     };
   }
 

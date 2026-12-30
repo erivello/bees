@@ -17,7 +17,7 @@ import { createRenderScheduler } from './render-scheduler';
 import { createShadowUpdates, type ShadowUpdates } from './shadow-updates';
 import { backendLabel, createRenderer, waitForGpu, type RendererBackend } from './renderer';
 import { applyMetalEnvironment, createDaylightEnvironment } from '../features/environment/daylight';
-import type { BeePlacement } from '../domain/bees';
+import { faceBees } from '../domain/bees';
 import type { FrameKind } from '../domain/comb';
 import { shadowCastersBoundsMetres } from '../domain/shadow';
 import { createQualityEffects } from '../features/environment/quality-effects';
@@ -73,17 +73,6 @@ interface NavigatorWithDeviceMemory extends Navigator {
  * so the first interactive frame creates no pipeline at all.
  */
 const WARM_UP_FRAMES = 3;
-
-/** One sample worker, to compile the bee pipeline during the warm-up. */
-const WARM_UP_BEE: BeePlacement = {
-  type: 'worker',
-  u: 0.2,
-  v: 0.1,
-  heading: 0.5,
-  scale: 1,
-  rise: 0,
-  walk: { radius: 5, speed: 0.8, phase: 0.5 - Math.PI / 2 },
-};
 
 /** Resolves on the browser's next animation frame. */
 function nextAnimationFrame(): Promise<void> {
@@ -275,10 +264,14 @@ export async function createApp(
   // stays in the scene, hidden, to keep them cached.
   if (loaded && workerBee !== null) {
     combWarmUp = createComb(4, qualityTier);
+    // Warm the deterministic route selection during loading as well as the
+    // shader pipeline: the first real brood lift then takes the warm path.
+    const warmWorker = faceBees('brood', 4, 'front')[0];
+    if (!warmWorker) throw new Error('The warm-up brood face has no workers.');
     // A sample worker on each face compiles the bee materials with the comb,
     // so the first held frame does not stall on them (SPEC §12.1, R16).
     for (const face of ['front', 'back'] as const) {
-      combWarmUp.attachToFace(face, createBeeSwarm([WARM_UP_BEE], workerBee, 'brood', face));
+      combWarmUp.attachToFace(face, createBeeSwarm([warmWorker], workerBee, 'brood', face));
     }
     combWarmUp.group.position.y = COMB_OFFSCREEN_Y;
     combWarmUp.group.traverse((object) => {

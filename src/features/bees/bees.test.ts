@@ -8,6 +8,7 @@ import {
   Texture,
   Vector3,
 } from 'three';
+import { MeshStandardNodeMaterial } from 'three/webgpu';
 import { describe, expect, it } from 'vitest';
 import { applyTextureSetsToMaterials } from '../../core/hive-textures';
 import type { BeePlacement } from '../../domain/bees';
@@ -65,6 +66,15 @@ describe('worker bee model', () => {
     expect(parts[0]?.material.transparent).toBe(false);
     expect(parts[1]?.material.transparent).toBe(true);
     expect(parts[1]?.material.depthWrite).toBe(false);
+    expect(parts.every((part) => part.material instanceof MeshStandardNodeMaterial)).toBe(true);
+    expect((parts[0]?.material as MeshStandardNodeMaterial).positionNode).toBeTruthy();
+    expect((parts[1]?.material as MeshStandardNodeMaterial).positionNode).toBe(
+      (parts[0]?.material as MeshStandardNodeMaterial).positionNode,
+    );
+    const bodyParts = parts[0]?.geometry.getAttribute('beePart');
+    expect(bodyParts?.array).toContain(1); // Legs retain their vertex tag after merging.
+    expect(bodyParts?.array).toContain(2); // Antennae have a separate animation.
+    expect(parts[1]?.geometry.getAttribute('beePart').array).toContain(3); // Wings.
   });
 
   it('hides the sheer parts until their alpha map is there', () => {
