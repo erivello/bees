@@ -86,6 +86,58 @@ export function frameStatistics(frameTimesMs: readonly number[]): FrameStatistic
   };
 }
 
+/** What the scene was doing when a frame was drawn. */
+export type FrameActivity = 'preparing' | 'moving' | 'still';
+
+/** One frame interval of the benchmark, split by where its time went. */
+export interface FrameSample {
+  /** From the start of this frame to the start of the next, in milliseconds. */
+  readonly durationMs: number;
+  /** When the frame started, in milliseconds from the start of its phase. */
+  readonly atMs: number;
+  /** JavaScript outside the draw: animations, controls, comb preparation. */
+  readonly codeMs: number;
+  /** JavaScript inside the draw call: scene traversal, uploads, GPU commands. */
+  readonly drawMs: number;
+  readonly activity: FrameActivity;
+}
+
+/** The longest frame of a phase and how it compares with the others. */
+export interface WorstFrame {
+  readonly sample: FrameSample;
+  /** Time spent outside our JavaScript: the GPU, the browser or the display. */
+  readonly waitMs: number;
+  /** How many frames missed the 30 FPS budget, the worst one included. */
+  readonly slowFrames: number;
+}
+
+/**
+ * Finds the longest frame of a phase and splits its time, so a stall can be
+ * traced to a moment and to our code, the draw or the wait for the GPU. The
+ * first of equally long frames wins; no samples give null.
+ */
+export function worstFrame(samples: readonly FrameSample[]): WorstFrame | null {
+  const slowLimitMs = 1000 / (PHONE_BUDGET_FPS * (1 - BUDGET_TOLERANCE_RATIO));
+  let worst: FrameSample | null = null;
+  let slowFrames = 0;
+  for (const sample of samples) {
+    if (worst === null || sample.durationMs > worst.durationMs) {
+      worst = sample;
+    }
+    if (sample.durationMs > slowLimitMs) {
+      slowFrames += 1;
+    }
+  }
+  if (worst === null) {
+    return null;
+  }
+  return {
+    sample: worst,
+    waitMs: Math.max(0, worst.durationMs - worst.codeMs - worst.drawMs),
+    slowFrames,
+  };
+}
+
 /**
  * Whether a measured phase meets a target FPS, judged on its average. The
  * target keeps a small tolerance so a display capped just under the budget by

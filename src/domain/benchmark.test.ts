@@ -6,6 +6,8 @@ import {
   frameStatistics,
   isBenchmarkEnabled,
   meetsBudget,
+  worstFrame,
+  type FrameSample,
   type FrameStatistics,
 } from './benchmark';
 
@@ -49,6 +51,44 @@ describe('frame statistics', () => {
 
     expect(stats.worstFrameMs).toBe(50);
     expect(stats.onePercentLowFps).toBeCloseTo(20, 6);
+  });
+});
+
+describe('worst frame', () => {
+  const steady: FrameSample = {
+    durationMs: FRAME_AT_60_FPS,
+    atMs: 0,
+    codeMs: 1,
+    drawMs: 4,
+    activity: 'moving',
+  };
+
+  it('has nothing to report without samples', () => {
+    expect(worstFrame([])).toBeNull();
+  });
+
+  it('says when the longest frame fell and where its time went', () => {
+    const stall: FrameSample = {
+      durationMs: 90,
+      atMs: 430,
+      codeMs: 10,
+      drawMs: 50,
+      activity: 'preparing',
+    };
+
+    expect(worstFrame([steady, stall, { ...steady, durationMs: 40 }])).toEqual({
+      sample: stall,
+      waitMs: 30,
+      slowFrames: 2,
+    });
+  });
+
+  it('does not count frames at the 30 FPS budget as slow', () => {
+    expect(worstFrame([steady, { ...steady, durationMs: 1000 / 30 }])?.slowFrames).toBe(0);
+  });
+
+  it('never reports a negative wait', () => {
+    expect(worstFrame([{ ...steady, codeMs: 10, drawMs: 10 }])?.waitMs).toBe(0);
   });
 });
 
