@@ -36,6 +36,14 @@ body {
   text-shadow: 0 1px 2px rgb(255 255 255 / 55%);
 }
 
+/* Title and hint stay readable with the comb behind them (SPEC §6.3). */
+#ui.ui--frame-held {
+  padding: 0.6rem 1.25rem 0.7rem;
+  border-bottom-right-radius: 0.5rem;
+  background: rgb(255 255 255 / 82%);
+  text-shadow: none;
+}
+
 #ui h1 {
   margin: 0;
   font-size: 1.1rem;

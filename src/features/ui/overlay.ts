@@ -15,7 +15,8 @@ export interface Overlay {
   showMessage(text: string): void;
   /**
    * Shows the discreet label and the action buttons of the frame held in the
-   * close-up view, e.g. to turn it over or put it back.
+   * close-up view, e.g. to turn it over or put it back. Until they are hidden
+   * the title and hint get a light background, to be readable over the comb.
    */
   showFrameControls(label: string, actions: readonly OverlayAction[]): void;
   /** Hides the held-frame label and its action buttons. */
@@ -105,10 +106,12 @@ export function createOverlay(root: HTMLElement): Overlay {
         }),
       );
       controls.hidden = false;
+      root.classList.add('ui--frame-held');
     },
 
     hideFrameControls(): void {
       controls.hidden = true;
+      root.classList.remove('ui--frame-held');
       label.textContent = '';
       buttons.replaceChildren();
     },
