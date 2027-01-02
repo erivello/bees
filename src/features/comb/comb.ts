@@ -993,10 +993,16 @@ function showCells(face: Group, cells: 'all' | 'edge'): void {
   }
 }
 
-/** Lets the renderer skip out-of-view instances, or submits them regardless. */
+/**
+ * Lets the renderer skip out-of-view cells, or submits them regardless. Attached
+ * objects keep their own setting: the bees move in the shader, out of the
+ * bounds the renderer knows, so they must never be culled.
+ */
 function setCulled(root: Object3D, culled: boolean): void {
   root.traverse((child) => {
-    if (child instanceof InstancedMesh) child.frustumCulled = culled;
+    if (child instanceof InstancedMesh && child.userData.cellContent !== undefined) {
+      child.frustumCulled = culled;
+    }
   });
 }
 

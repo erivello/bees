@@ -17,7 +17,7 @@ import { createRenderScheduler } from './render-scheduler';
 import { createShadowUpdates, type ShadowUpdates } from './shadow-updates';
 import { backendLabel, createRenderer, waitForGpu, type RendererBackend } from './renderer';
 import { applyMetalEnvironment, createDaylightEnvironment } from '../features/environment/daylight';
-import type { BeePlacement } from '../domain/bees';
+import { faceBees } from '../domain/bees';
 import type { FrameKind } from '../domain/comb';
 import { shadowCastersBoundsMetres } from '../domain/shadow';
 import { createQualityEffects } from '../features/environment/quality-effects';
@@ -73,16 +73,6 @@ interface NavigatorWithDeviceMemory extends Navigator {
  * so the first interactive frame creates no pipeline at all.
  */
 const WARM_UP_FRAMES = 3;
-
-/** One sample worker, to compile the bee pipeline during the warm-up. */
-const WARM_UP_BEE: BeePlacement = {
-  type: 'worker',
-  u: 0.2,
-  v: 0.1,
-  heading: 0.5,
-  scale: 1,
-  rise: 0,
-};
 
 /** Resolves on the browser's next animation frame. */
 function nextAnimationFrame(): Promise<void> {
@@ -274,10 +264,14 @@ export async function createApp(
   // stays in the scene, hidden, to keep them cached.
   if (loaded && workerBee !== null) {
     combWarmUp = createComb(4, qualityTier);
+    // Warm the deterministic route selection during loading as well as the
+    // shader pipeline: the first real brood lift then takes the warm path.
+    const warmWorker = faceBees('brood', 4, 'front')[0];
+    if (!warmWorker) throw new Error('The warm-up brood face has no workers.');
     // A sample worker on each face compiles the bee materials with the comb,
     // so the first held frame does not stall on them (SPEC §12.1, R16).
     for (const face of ['front', 'back'] as const) {
-      combWarmUp.attachToFace(face, createBeeSwarm([WARM_UP_BEE], workerBee, 'brood', face));
+      combWarmUp.attachToFace(face, createBeeSwarm([warmWorker], workerBee, 'brood', face));
     }
     combWarmUp.group.position.y = COMB_OFFSCREEN_Y;
     combWarmUp.group.traverse((object) => {
@@ -347,6 +341,7 @@ export async function createApp(
   };
   window.addEventListener('resize', resize);
 
+  let lastBeeFrame: number | null = null;
   startLoop(() => {
     const now = performance.now();
     const benchmarkRunning = benchmark?.isRunning ?? false;
@@ -365,7 +360,17 @@ export async function createApp(
     const liveBees = frameInspection?.beesInView() ?? false;
     const render = scheduler.shouldRender({ input: interacting, damping, animating, liveBees });
     if (!render) {
+      lastBeeFrame = null;
+      workerBee?.pause();
       return;
+    }
+
+    if (liveBees && workerBee !== null) {
+      workerBee.advance(lastBeeFrame === null ? 0 : (now - lastBeeFrame) / 1000);
+      lastBeeFrame = now;
+    } else {
+      lastBeeFrame = null;
+      workerBee?.pause();
     }
 
     // Advancing the controls only while drawing keeps their damping tail

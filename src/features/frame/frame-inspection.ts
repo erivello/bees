@@ -22,7 +22,7 @@ import {
   type FrameFace,
   type FrameKind,
 } from '../../domain/comb';
-import { faceBees } from '../../domain/bees';
+import { prepareFaceBees, type FaceBeePreparation } from '../../domain/bees';
 import { cellInfoKeys } from '../../domain/cell-info';
 import { frameRackSlotPosition, nextFreeFrameRackSlot } from '../../domain/frame-rack';
 import {
@@ -237,6 +237,11 @@ interface HeldFrame {
   readonly comb: CombMesh;
   /** The swarms of the faces prepared so far, one per comb face. */
   readonly bees: Group[];
+  firstBeePrep: FaceBeePreparation | null;
+  otherBeePrep: FaceBeePreparation | null;
+  /** Skip the two comb generation/geometry draws before preparing worker data. */
+  firstCombSteps: number;
+  otherCombReady: boolean;
   readonly savedCameraPosition: Vector3;
   readonly savedTarget: Vector3;
   /** Vector from the frame to the close-up camera at the default zoom. */
@@ -458,15 +463,26 @@ export function createFrameInspection(options: FrameInspectionOptions): FrameIns
     return home.parent.localToWorld(centre);
   }
 
-  /** Stands the workers of one face on a comb (ADR 0004, ADR 0005). */
-  function attachBees(comb: CombMesh, kind: FrameKind, number: number, face: FrameFace): Group {
-    const swarm = createBeeSwarm(faceBees(kind, number, face), options.workerBee, kind, face);
-    comb.attachToFace(face, swarm);
-    return swarm;
+  /** A domain stage and the later instance-buffer stage never share a draw. */
+  function prepareBees(frame: HeldFrame, face: FrameFace): void {
+    const prep = face === frame.firstFace ? frame.firstBeePrep : frame.otherBeePrep;
+    if (prep === null) return;
+    if (prep.bees === null) {
+      prep.step();
+      return;
+    }
+    const swarm = createBeeSwarm(prep.bees, options.workerBee, frame.kind, face);
+    frame.comb.attachToFace(face, swarm);
+    frame.bees.push(swarm);
+    prep.dispose();
+    if (face === frame.firstFace) frame.firstBeePrep = null;
+    else frame.otherBeePrep = null;
   }
 
   /** Puts the frame tree back exactly where it came from, without animation. */
   function remountFrame(returning: HeldFrame): void {
+    returning.firstBeePrep?.dispose();
+    returning.otherBeePrep?.dispose();
     returning.bees.forEach(disposeBeeSwarm);
     returning.comb.group.removeFromParent();
     returning.comb.dispose();
@@ -541,9 +557,7 @@ export function createFrameInspection(options: FrameInspectionOptions): FrameIns
     const bees = rackBees.get(frame) ?? [];
     rackBees.delete(frame);
     comb.setAttachmentsShown(true);
-    if (bees.length === 0) {
-      bees.push(attachBees(comb, kind, number, firstFace));
-    }
+    const firstBeePrep = bees.length === 0 ? prepareFaceBees(kind, number, firstFace) : null;
 
     const savedCameraPosition = camera.position.clone();
     const savedTarget = controls.target.clone();
@@ -571,6 +585,10 @@ export function createFrameInspection(options: FrameInspectionOptions): FrameIns
       pivot,
       comb,
       bees,
+      firstBeePrep,
+      otherBeePrep: null,
+      firstCombSteps: 0,
+      otherCombReady: fromRack,
       savedCameraPosition,
       savedTarget,
       cameraOffset,
@@ -1173,23 +1191,38 @@ export function createFrameInspection(options: FrameInspectionOptions): FrameIns
       }
       if (held !== null) {
         if (!held.firstFaceBuilt) {
-          // Keep the frame still while the camera-facing face is built and
-          // submitted offscreen. The next tick restores the complete face.
-          held.comb.prepareStep();
-          held.firstFaceBuilt = held.comb.firstFaceReady;
+          // Keep the frame still until both comb and workers have submitted
+          // their camera-facing face offscreen. The first two comb draws do
+          // their own heavy work; later draws carry one bee stage apiece.
+          if (!held.comb.firstFaceReady) {
+            held.comb.prepareStep();
+            held.firstCombSteps += 1;
+          }
+          if (held.firstCombSteps > 2) prepareBees(held, held.firstFace);
+          held.firstFaceBuilt = held.comb.firstFaceReady && held.bees.length > 0;
         } else {
-          if (held.bees.length === 1) {
-            const { comb, kind, frame, firstFace } = held;
-            const otherFace = firstFace === 'front' ? 'back' : 'front';
-            held.bees.push(attachBees(comb, kind, frame.userData.frameNumber as number, otherFace));
+          const otherSubmitted = held.otherFaceBuilt;
+          if (held.bees.length === 1 && held.otherBeePrep === null && !held.otherFaceBuilt) {
+            const otherFace = held.firstFace === 'front' ? 'back' : 'front';
+            held.otherBeePrep = prepareFaceBees(
+              held.kind,
+              held.frame.userData.frameNumber as number,
+              otherFace,
+            );
+          }
+          if (!held.otherFaceBuilt) {
+            if (!held.otherCombReady) held.otherCombReady = held.comb.prepareStep(1);
+            const otherFace = held.firstFace === 'front' ? 'back' : 'front';
+            prepareBees(held, otherFace);
+            // Both the cells and worker instances get one complete offscreen
+            // draw before the face can turn toward the camera.
+            held.otherFaceBuilt = held.otherCombReady && held.bees.length === 2;
           }
           if (held.waitForOtherFace && !held.bothFacesSubmitted) {
             // The camera will end on the opposite side. Keep the whole comb
             // offscreen until that side has also had a complete draw.
-            if (held.otherFaceBuilt) {
+            if (otherSubmitted) {
               held.bothFacesSubmitted = true;
-            } else {
-              held.otherFaceBuilt = held.comb.prepareStep(1);
             }
             return;
           }
@@ -1199,12 +1232,10 @@ export function createFrameInspection(options: FrameInspectionOptions): FrameIns
             motion?.play();
           }
           if (!held.bothFacesSubmitted) {
-            if (held.otherFaceBuilt) {
+            if (otherSubmitted) {
               // The completed face was drawn offscreen on the previous tick.
               held.comb.setOtherFacePreparationPosition(null);
               held.bothFacesSubmitted = true;
-            } else {
-              held.otherFaceBuilt = held.comb.prepareStep(1);
             }
           }
           held.comb.updateFacing(camera.position);

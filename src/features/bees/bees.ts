@@ -1,14 +1,34 @@
 import {
   BufferGeometry,
+  Float32BufferAttribute,
   DoubleSide,
   Group,
   InstancedMesh,
+  InstancedBufferAttribute,
   Matrix4,
   Mesh,
   Quaternion,
   Vector3,
   type Material,
 } from 'three';
+import { MeshStandardNodeMaterial, type Node } from 'three/webgpu';
+import {
+  attribute,
+  Fn,
+  normalLocal,
+  positionGeometry,
+  positionLocal,
+  positionPrevious,
+  referenceAttribute,
+  sin,
+  cos,
+  sign,
+  step,
+  uniform,
+  vec3,
+  vec2,
+  vec4,
+} from 'three/tsl';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { loadModel } from '../../core/assets';
 import { skipRaycast } from '../../core/pick';
@@ -22,6 +42,59 @@ import {
 } from '../../domain/model-contract';
 import { skipScreenSpaceAO } from '../environment/screen-space-ao';
 
+/** Animation tuning: gait phase, oscillations per second and distances in metres. */
+const GAIT_PHASE_PER_ROUTE_RADIAN = 12;
+const GAIT_PHASE_PER_BODY_METRE = 650;
+const GAIT_LIFT = 0.00055;
+const GAIT_STEP = 0.00055;
+const WING_FREQUENCY = 23;
+const WING_LIFT = 0.00035;
+const ANTENNA_FREQUENCY = 7;
+const ANTENNA_SWAY = 0.00065;
+const WALK_RADIUS_THRESHOLD_METRES = 0.0001;
+const MAX_CLOCK_STEP_SECONDS = 0.05;
+const PART = { body: 0, legs: 1, antennae: 2, wings: 3 } as const;
+
+/** Time advances only for visible frames, without catching up after a pause. */
+export interface BeeClock {
+  readonly current: number;
+  readonly previous: number;
+  advance(deltaSeconds: number): void;
+  pause(): void;
+}
+
+export function createBeeClock(): BeeClock {
+  let current = 0;
+  let previous = 0;
+  let running = false;
+  return {
+    get current() {
+      return current;
+    },
+    get previous() {
+      return previous;
+    },
+    advance(deltaSeconds: number): void {
+      previous = current;
+      if (running) current += Math.min(Math.max(deltaSeconds, 0), MAX_CLOCK_STEP_SECONDS);
+      running = true;
+    },
+    pause(): void {
+      running = false;
+    },
+  };
+}
+
+/** The same in-plane rotation for a bee's body and its lighting normals. */
+function turnInPlane(
+  y: Node<'float'>,
+  z: Node<'float'>,
+  cosine: Node<'float'>,
+  sine: Node<'float'>,
+) {
+  return vec2(cosine.mul(y).sub(sine.mul(z)), sine.mul(y).add(cosine.mul(z)));
+}
+
 /** All the parts of the worker that share a material, as one geometry. */
 export interface WorkerBeePart {
   readonly geometry: BufferGeometry;
@@ -34,6 +107,9 @@ export interface WorkerBeePart {
  */
 export interface WorkerBeeModel {
   readonly parts: readonly WorkerBeePart[];
+  /** Advances the shared shader clock only by visible, bounded frame time. */
+  advance(seconds: number): void;
+  pause(): void;
 }
 
 /**
@@ -71,10 +147,86 @@ export function mergeWorkerBeeParts(model: Group): WorkerBeeModel {
     const material = node.material as Material;
     const geometry = (node.geometry as BufferGeometry).clone();
     geometry.applyMatrix4(rootInverse.clone().multiply(node.matrixWorld));
+    const partCode =
+      name === WORKER_BEE_NODES.legs
+        ? PART.legs
+        : name === WORKER_BEE_NODES.antennae
+          ? PART.antennae
+          : name === WORKER_BEE_NODES.wings
+            ? PART.wings
+            : PART.body;
+    geometry.setAttribute(
+      'beePart',
+      new Float32BufferAttribute(
+        new Float32Array(geometry.getAttribute('position').count).fill(partCode),
+        1,
+      ),
+    );
     const group = byMaterial.get(material.name) ?? { material, geometries: [] };
     group.geometries.push(geometry);
     byMaterial.set(material.name, group);
   }
+
+  const time = uniform(0);
+  const previousTime = uniform(0);
+  const beeClock = createBeeClock();
+  const motion = vec4(
+    referenceAttribute('geometry.attributes.beeMotion', 'vec4') as unknown as Node<'vec4'>,
+  );
+  const partCode = attribute('beePart', 'float');
+  const legs = step(PART.legs - 0.5, partCode).sub(step(PART.antennae - 0.5, partCode));
+  const antennae = step(PART.antennae - 0.5, partCode).sub(step(PART.wings - 0.5, partCode));
+  const wings = step(PART.wings - 0.5, partCode);
+  const animatedPosition = (shaderTime: typeof time) => {
+    // motion = initial route angle, signed angular speed, radius (metres),
+    // body scale. The matrix already points the bee along the initial tangent.
+    const angle = motion.x.add(shaderTime.mul(motion.y));
+    const initialHeading = motion.x.add(sign(motion.y).mul(Math.PI / 2));
+    const startY = cos(initialHeading)
+      .mul(positionGeometry.x)
+      .negate()
+      .sub(sin(initialHeading).mul(positionGeometry.z));
+    const startZ = sin(initialHeading)
+      .mul(positionGeometry.x)
+      .negate()
+      .add(cos(initialHeading).mul(positionGeometry.z));
+    const turn = shaderTime.mul(motion.y);
+    const turnCos = cos(turn);
+    const turnSin = sin(turn);
+    const walkY = sin(angle).sub(sin(motion.x)).mul(motion.z).negate();
+    const walkZ = cos(angle).sub(cos(motion.x)).mul(motion.z);
+    const gait = sin(
+      angle
+        .mul(GAIT_PHASE_PER_ROUTE_RADIAN)
+        .add(positionGeometry.z.mul(GAIT_PHASE_PER_BODY_METRE))
+        .add(step(0, positionGeometry.x).mul(Math.PI)),
+    ).mul(step(WALK_RADIUS_THRESHOLD_METRES, motion.z));
+    const feelers = sin(shaderTime.mul(ANTENNA_FREQUENCY).add(motion.x));
+    const flutter = sin(shaderTime.mul(WING_FREQUENCY).add(motion.x));
+    const forward = gait.mul(legs).mul(GAIT_STEP).div(motion.w);
+    const sideways = feelers.mul(antennae).mul(ANTENNA_SWAY).div(motion.w);
+    const ownY = startY
+      .sub(sin(initialHeading).mul(forward))
+      .sub(cos(initialHeading).mul(sideways));
+    const ownZ = startZ
+      .add(cos(initialHeading).mul(forward))
+      .sub(sin(initialHeading).mul(sideways));
+    const turned = turnInPlane(ownY, ownZ, turnCos, turnSin);
+    return vec3(
+      gait.mul(legs).mul(GAIT_LIFT).add(flutter.mul(wings).mul(WING_LIFT)),
+      walkY.add(turned.x.sub(startY).mul(motion.w)),
+      walkZ.add(turned.y.sub(startZ).mul(motion.w)),
+    );
+  };
+  const vertexMotion = Fn(() => {
+    // Instancing has already rotated normalLocal into the face. Turn it again
+    // by the walk angle before normal maps and lighting read it, in every pass.
+    const turn = time.mul(motion.y);
+    const rotatedNormal = turnInPlane(normalLocal.y, normalLocal.z, cos(turn), sin(turn));
+    normalLocal.assign(vec3(normalLocal.x, rotatedNormal.x, rotatedNormal.y));
+    positionPrevious.addAssign(animatedPosition(previousTime));
+    return positionLocal.add(animatedPosition(time));
+  })();
 
   const parts = [WORKER_BEE_MATERIALS.body, WORKER_BEE_MATERIALS.sheer].map((name) => {
     const group = byMaterial.get(name);
@@ -88,11 +240,24 @@ export function mergeWorkerBeeParts(model: Group): WorkerBeeModel {
     for (const source of group.geometries) {
       source.dispose();
     }
-    prepareMaterial(group.material);
-    return { geometry, material: group.material };
+    const material = new MeshStandardNodeMaterial().copy(group.material);
+    material.name = group.material.name;
+    material.positionNode = vertexMotion;
+    prepareMaterial(material);
+    return { geometry, material };
   });
 
-  return { parts };
+  return {
+    parts,
+    advance(seconds: number): void {
+      beeClock.advance(seconds);
+      previousTime.value = beeClock.previous;
+      time.value = beeClock.current;
+    },
+    pause(): void {
+      beeClock.pause();
+    },
+  };
 }
 
 /** Sheer texels fainter than this are not drawn at all. */
@@ -181,8 +346,23 @@ export function createBeeSwarm(
   }
 
   const matrices = bees.map((bee) => beeMatrix(bee, layout).clone());
+  // The merged vertex buffers stay shared; only the per-swarm motion attribute
+  // and a light geometry wrapper are private to each face.
+  const motion = new Float32Array(bees.length * 4);
+  bees.forEach((bee, index) => {
+    motion.set(
+      [bee.walk.phase, bee.walk.speed, millimetresToMetres(bee.walk.radius), bee.scale],
+      index * 4,
+    );
+  });
   for (const [index, part] of model.parts.entries()) {
-    const mesh = new InstancedMesh(part.geometry, part.material, bees.length);
+    const geometry = new BufferGeometry();
+    geometry.setIndex(part.geometry.getIndex());
+    for (const [name, buffer] of Object.entries(part.geometry.attributes)) {
+      geometry.setAttribute(name, buffer);
+    }
+    geometry.setAttribute('beeMotion', new InstancedBufferAttribute(motion, 4));
+    const mesh = new InstancedMesh(geometry, part.material, bees.length);
     mesh.name = `BeePart_${index}_${face}`;
     mesh.castShadow = false;
     mesh.receiveShadow = false;
@@ -193,7 +373,9 @@ export function createBeeSwarm(
       mesh.setMatrixAt(bee, matrices[bee] as Matrix4);
     }
     mesh.instanceMatrix.needsUpdate = true;
-    mesh.computeBoundingSphere();
+    // The seeded path stays inside the face, but the static instance bounds do
+    // not include shader motion. The comb face controls visibility instead.
+    mesh.frustumCulled = false;
     group.add(mesh);
   }
 
@@ -208,6 +390,13 @@ export function disposeBeeSwarm(swarm: Group): void {
   swarm.traverse((object) => {
     if (object instanceof InstancedMesh) {
       object.dispose();
+      // Three's Geometries.onDispose frees every attribute in a geometry.
+      // Detach shared vertex/index buffers so only private motion is released.
+      object.geometry.setIndex(null);
+      for (const name of Object.keys(object.geometry.attributes)) {
+        if (name !== 'beeMotion') object.geometry.deleteAttribute(name);
+      }
+      object.geometry.dispose();
     }
   });
 }
