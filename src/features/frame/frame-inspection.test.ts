@@ -33,7 +33,7 @@ import { createRenderScheduler } from '../../core/render-scheduler';
 import { COMB_OFFSCREEN_Y } from '../comb/comb';
 import type { Overlay } from '../ui/overlay';
 import type { LoadedHive } from '../hive/hive';
-import type { WorkerBeeModel } from '../bees/bees';
+import type { BeeModels } from '../bees/bees';
 import { createFrameInspection, type FrameInspection } from './frame-inspection';
 
 interface Harness {
@@ -218,21 +218,33 @@ function createHarness(options: HarnessOptions = {}): Harness {
   } as unknown as HTMLElement;
 
   let renderRequests = 0;
-  // A two-part stand-in for the worker GLB, enough to check that bees are
+  // Two-part stand-ins for the bee GLBs, enough to check that bees are
   // instanced, one InstancedMesh per part.
-  const workerBee: WorkerBeeModel = {
+  const beeModels: BeeModels = {
     advance: () => {},
     pause: () => {},
-    parts: [
-      {
-        geometry: new BoxGeometry(0.002, 0.003, 0.01),
-        material: new MeshBasicMaterial(),
-      },
-      {
-        geometry: new BoxGeometry(0.001, 0.002, 0.008),
-        material: new MeshBasicMaterial(),
-      },
-    ],
+    parts: {
+      worker: [
+        {
+          geometry: new BoxGeometry(0.002, 0.003, 0.01),
+          material: new MeshBasicMaterial(),
+        },
+        {
+          geometry: new BoxGeometry(0.001, 0.002, 0.008),
+          material: new MeshBasicMaterial(),
+        },
+      ],
+      drone: [
+        {
+          geometry: new BoxGeometry(0.003, 0.004, 0.014),
+          material: new MeshBasicMaterial(),
+        },
+        {
+          geometry: new BoxGeometry(0.002, 0.003, 0.011),
+          material: new MeshBasicMaterial(),
+        },
+      ],
+    },
   };
   const inspection = createFrameInspection({
     hive,
@@ -245,7 +257,7 @@ function createHarness(options: HarnessOptions = {}): Harness {
     canLiftSuper: () => canSuper,
     canPutBack: (frameKind) => (frameKind === 'super' ? putBackSuper : putBackBrood),
     getQualityTier: () => tier,
-    workerBee,
+    beeModels,
     requestRender: () => {
       renderRequests += 1;
     },
@@ -1083,8 +1095,8 @@ describe('the frame rack', () => {
     advanceAnimationTime(HANG_SECONDS);
     expect(harness.inspection.beesInView()).toBe(false);
     expect(harness.frame.getObjectByName('Bees_front')).toBeUndefined();
-    // Two parts on each of the two faces, each freed exactly once.
-    expect(disposed).toBe(4);
+    // Two parts for each kind of bee on the two faces, each freed exactly once.
+    expect(disposed).toBe(8);
     harness.inspection.dispose();
   });
 
@@ -1498,7 +1510,7 @@ describe('rendering with live bees on the held frame (R6.b, ADR 0011)', () => {
     harness.inspection.dispose();
   });
 
-  it('draws the workers with instancing on both comb faces (ADR 0005)', () => {
+  it('draws workers and drones with instancing on both comb faces (ADR 0005)', () => {
     const harness = createHarness();
     liftFrame(harness);
     advanceAnimationTime(LIFT_SECONDS);
@@ -1513,11 +1525,13 @@ describe('rendering with live bees on the held frame (R6.b, ADR 0011)', () => {
           meshes.push(object);
         }
       });
-      // One InstancedMesh per worker part, never one mesh per bee.
-      expect(meshes).toHaveLength(2);
-      for (const mesh of meshes) {
-        expect(mesh.count).toBe(1000);
-      }
+      // One InstancedMesh per part of each kind of bee, never one mesh per bee.
+      expect(meshes).toHaveLength(4);
+      const counts = meshes.map((mesh) => mesh.count);
+      const [workers = 0, , drones = 0] = counts;
+      expect(counts).toEqual([workers, workers, drones, drones]);
+      expect(workers + drones).toBe(1000);
+      expect(drones).toBeGreaterThan(0);
     }
 
     harness.inspection.dispose();
@@ -1628,12 +1642,12 @@ describe('comb preparation before a lift (R16)', () => {
     expect(harness.frame.getObjectByName('Comb')).toBeUndefined();
   });
 
-  it('places workers, selects routes and builds buffers in different draws', () => {
+  it('chooses drones, places bees, selects routes and builds buffers in different draws', () => {
     const harness = createHarness({ frameNumber: 4 });
     expect(harness.inspection.liftNextFrame()).toBe(true);
     const comb = harness.frame.getObjectByName('Comb') as Group;
     expect(comb.getObjectByName('Bees_front')).toBeUndefined();
-    for (let draw = 1; draw <= 5; draw += 1) {
+    for (let draw = 1; draw <= 6; draw += 1) {
       harness.inspection.updateView();
       expect(comb.getObjectByName('Bees_front')).toBeUndefined();
       expect(comb.position.y).toBe(COMB_OFFSCREEN_Y);
@@ -1642,7 +1656,7 @@ describe('comb preparation before a lift (R16)', () => {
     expect(comb.getObjectByName('Bees_front')).toBeDefined();
     expect(comb.position.y).toBe(COMB_OFFSCREEN_Y);
     while (harness.inspection.isPreparing) harness.inspection.updateView();
-    for (let draw = 1; draw <= 3; draw += 1) {
+    for (let draw = 1; draw <= 4; draw += 1) {
       harness.inspection.updateView();
       expect(comb.getObjectByName('Bees_back')).toBeUndefined();
       expect(harness.inspection.turnFrame()).toBe(false);
@@ -1680,7 +1694,8 @@ describe('comb preparation before a lift (R16)', () => {
     );
     expect(harness.frame.getObjectByName('Bees_back')).toBeUndefined();
     harness.inspection.dispose();
-    expect(disposed).toBe(2);
+    // Body and sheer parts of the workers and of the drones.
+    expect(disposed).toBe(4);
     expect(harness.frame.getObjectByName('Comb')).toBeUndefined();
   });
 

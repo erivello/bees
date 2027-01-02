@@ -25,7 +25,7 @@ import {
   roofFrameHeight,
   roofFrameOffset,
   superFrameCentres,
-  workerBeeLength,
+  beeLength,
 } from './dimensions';
 
 describe('dimensions.json', () => {
@@ -322,7 +322,7 @@ describe('dimensions.json', () => {
 
   it('gives the worker bee the proportions of a real Apis mellifera (R2)', () => {
     const bee = dimensions.workerBee;
-    const length = workerBeeLength(bee);
+    const length = beeLength(bee);
 
     expect(length).toBeGreaterThanOrEqual(12);
     expect(length).toBeLessThanOrEqual(13);
@@ -332,6 +332,19 @@ describe('dimensions.json', () => {
     expect(bee.headWidth).toBeLessThan(bee.thoraxWidth);
     // The folded fore wing covers the hind wing.
     expect(bee.hindWingLength).toBeLessThan(bee.foreWingLength);
+  });
+
+  it('gives the drone a bigger, stouter body than the worker (SPEC §5.1)', () => {
+    const { droneBee, workerBee } = dimensions;
+    const length = beeLength(droneBee);
+
+    expect(length).toBeGreaterThanOrEqual(15);
+    expect(length).toBeLessThanOrEqual(17);
+    expect(droneBee.thoraxWidth).toBeGreaterThan(workerBee.thoraxWidth);
+    expect(droneBee.abdomenWidth).toBeGreaterThan(workerBee.abdomenWidth);
+    // Its huge eyes make the head much wider.
+    expect(droneBee.headWidth).toBeGreaterThan(workerBee.headWidth * 1.3);
+    expect(droneBee.hindWingLength).toBeLessThan(droneBee.foreWingLength);
   });
 
   it('loads the comb cell measurements from the shared file', () => {

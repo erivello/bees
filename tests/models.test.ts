@@ -10,7 +10,7 @@ import {
   millimetresToMetres,
   queenExcluderWireCentres,
   rebateShelfInBox,
-  workerBeeLength,
+  beeLength,
   type Size3,
 } from '../src/domain/dimensions';
 import { frameRackExternalSize } from '../src/domain/frame-rack';
@@ -21,6 +21,9 @@ import {
   BROOD_BOX_NODES,
   BROOD_FRAME_MODEL_FILE,
   BROOD_FRAME_NODES,
+  DRONE_BEE_MATERIALS,
+  DRONE_BEE_MODEL_FILE,
+  DRONE_BEE_NODES,
   ENTRANCE_REDUCER_MODEL_FILE,
   ENTRANCE_REDUCER_NODES,
   FRAME_RACK_MODEL_FILE,
@@ -304,6 +307,7 @@ function modelSpecs(): ModelSpec[] {
     roof,
     entranceCanopy,
     workerBee,
+    droneBee,
   } = dimensions;
   const broodBoxModel = broodBoxExternalSizeMetres(broodBox);
   const rack = frameRackExternalSize();
@@ -432,8 +436,17 @@ function modelSpecs(): ModelSpec[] {
         // The bee faces +Z: its feet spread along X, its back is the top and
         // the antennae reach past the face along Z (SPEC §5, §9).
         length: mm(workerBee.legSpan),
-        width: mm(workerBeeLength(workerBee) + workerBee.antennaReach),
+        width: mm(beeLength(workerBee) + workerBee.antennaReach),
         height: mm(workerBee.bodyHeight + workerBee.furLength),
+      },
+    },
+    {
+      fileName: DRONE_BEE_MODEL_FILE,
+      nodes: Object.values(DRONE_BEE_NODES),
+      size: {
+        length: mm(droneBee.legSpan),
+        width: mm(beeLength(droneBee) + droneBee.antennaReach),
+        height: mm(droneBee.bodyHeight + droneBee.furLength),
       },
     },
   ];
@@ -626,17 +639,61 @@ describe('materials', () => {
     }
   });
 
-  it('draws the whole worker bee with one opaque and one sheer material', () => {
-    const bee = readGlb(WORKER_BEE_MODEL_FILE).json;
-    const { root, contactShadow, fur, wings, ...opaque } = WORKER_BEE_NODES;
+  it.each([
+    ['WorkerBee', WORKER_BEE_MODEL_FILE, WORKER_BEE_NODES, WORKER_BEE_MATERIALS],
+    ['DroneBee', DRONE_BEE_MODEL_FILE, DRONE_BEE_NODES, DRONE_BEE_MATERIALS],
+  ] as const)(
+    'draws the whole %s with one opaque and one sheer material',
+    (rootName, fileName, nodes, materials) => {
+      const bee = readGlb(fileName).json;
+      const { root, contactShadow, fur, wings, ...opaque } = nodes;
 
-    expect(root).toBe('WorkerBee');
-    for (const node of Object.values(opaque)) {
-      expect(nodeMaterialNames(bee, node)).toEqual([WORKER_BEE_MATERIALS.body]);
+      expect(root).toBe(rootName);
+      for (const node of Object.values(opaque)) {
+        expect(nodeMaterialNames(bee, node)).toEqual([materials.body]);
+      }
+      for (const node of [contactShadow, fur, wings]) {
+        expect(nodeMaterialNames(bee, node)).toEqual([materials.sheer]);
+      }
+    },
+  );
+});
+
+describe.each([
+  ['worker', WORKER_BEE_MODEL_FILE, WORKER_BEE_NODES],
+  ['drone', DRONE_BEE_MODEL_FILE, DRONE_BEE_NODES],
+] as const)('%s legs and wings (SPEC §5.1)', (_, fileName, nodes) => {
+  const glb = readGlb(fileName);
+
+  it('roots all six legs inside the thorax, so no open tube end shows', () => {
+    const thorax = nodeTriangles(glb, nodes.thorax);
+    // Only the root rings come this close to the middle of the body.
+    const roots = nodePositions(glb, nodes.legs).filter(
+      ([x]) => Math.abs(x) < millimetresToMetres(1),
+    );
+
+    expect(roots).toHaveLength(6 * 3);
+    for (const root of roots) {
+      expect(windingNumber(root, thorax)).toBeCloseTo(1, 1);
     }
-    for (const node of [contactShadow, fur, wings]) {
-      expect(nodeMaterialNames(bee, node)).toEqual([WORKER_BEE_MATERIALS.sheer]);
+  });
+
+  it('rests the wings on the abdomen, never inside it', () => {
+    const abdomen = nodeTriangles(glb, nodes.abdomen);
+    const steps = 8;
+    let inside = 0;
+    for (const [a, b, c] of nodeTriangles(glb, nodes.wings)) {
+      for (let i = 0; i <= steps; i += 1) {
+        for (let j = 0; j <= steps - i; j += 1) {
+          const [u, v] = [i / steps, j / steps];
+          const at = (axis: 0 | 1 | 2): number => a[axis] * u + b[axis] * v + c[axis] * (1 - u - v);
+          if (windingNumber([at(0), at(1), at(2)], abdomen) > 0.5) {
+            inside += 1;
+          }
+        }
+      }
     }
+    expect(inside).toBe(0);
   });
 });
 
@@ -656,37 +713,6 @@ describe('worker bee shape (SPEC §5.1)', () => {
     expect(size(WORKER_BEE_NODES.head, 0)).toBeCloseTo(mm(workerBee.headWidth), 4);
     expect(size(WORKER_BEE_NODES.head, 0)).toBeLessThan(size(WORKER_BEE_NODES.thorax, 0));
     expect(size(WORKER_BEE_NODES.thorax, 0)).toBeLessThan(size(WORKER_BEE_NODES.abdomen, 0));
-  });
-
-  it('roots all six legs inside the thorax, so no open tube end shows', () => {
-    const thorax = nodeTriangles(glb, WORKER_BEE_NODES.thorax);
-    // Only the root rings come this close to the middle of the body.
-    const roots = nodePositions(glb, WORKER_BEE_NODES.legs).filter(
-      ([x]) => Math.abs(x) < millimetresToMetres(1),
-    );
-
-    expect(roots).toHaveLength(6 * 3);
-    for (const root of roots) {
-      expect(windingNumber(root, thorax)).toBeCloseTo(1, 1);
-    }
-  });
-
-  it('rests the wings on the abdomen, never inside it', () => {
-    const abdomen = nodeTriangles(glb, WORKER_BEE_NODES.abdomen);
-    const steps = 8;
-    let inside = 0;
-    for (const [a, b, c] of nodeTriangles(glb, WORKER_BEE_NODES.wings)) {
-      for (let i = 0; i <= steps; i += 1) {
-        for (let j = 0; j <= steps - i; j += 1) {
-          const [u, v] = [i / steps, j / steps];
-          const at = (axis: 0 | 1 | 2): number => a[axis] * u + b[axis] * v + c[axis] * (1 - u - v);
-          if (windingNumber([at(0), at(1), at(2)], abdomen) > 0.5) {
-            inside += 1;
-          }
-        }
-      }
-    }
-    expect(inside).toBe(0);
   });
 
   it('has a triangular face: widest high up, a broad crown, tapering to the mouth', () => {
@@ -725,6 +751,73 @@ describe('worker bee shape (SPEC §5.1)', () => {
     );
     expect(vertices).toBeLessThanOrEqual(420);
     expect(triangleCount(glb.json)).toBeLessThanOrEqual(620);
+  });
+});
+
+describe('drone shape (SPEC §5.1)', () => {
+  const glb = readGlb(DRONE_BEE_MODEL_FILE);
+  const mm = millimetresToMetres;
+  const size = (node: string, axis: 0 | 1 | 2): number => {
+    const { min, max } = nodeBounds(glb.json, node);
+    return max[axis] - min[axis];
+  };
+
+  it('follows the measures of the body in dimensions.json', () => {
+    const { droneBee } = dimensions;
+
+    expect(size(DRONE_BEE_NODES.abdomen, 2)).toBeCloseTo(mm(droneBee.abdomenLength), 4);
+    expect(size(DRONE_BEE_NODES.abdomen, 0)).toBeCloseTo(mm(droneBee.abdomenWidth), 4);
+    expect(size(DRONE_BEE_NODES.eyes, 0)).toBeCloseTo(mm(droneBee.headWidth), 4);
+  });
+
+  it('has huge eyes that meet on top of the head and part around the face', () => {
+    const eyes = nodePositions(glb, DRONE_BEE_NODES.eyes);
+    const { min, max } = nodeBounds(glb.json, DRONE_BEE_NODES.eyes);
+    const head = nodeBounds(glb.json, DRONE_BEE_NODES.head);
+    const innerEdge = (low: number, high: number): number => {
+      const height = (y: number): number => (y - min[1]) / (max[1] - min[1]);
+      // The first half of the node is the right eye, the rest its mirror image.
+      const right = eyes.slice(0, eyes.length / 2);
+      const band = right.filter(([, y]) => height(y) >= low && height(y) <= high);
+      expect(band.length).toBeGreaterThan(0);
+      return Math.min(...band.map(([x]) => x * Math.sign(right[0]?.[0] ?? 1)));
+    };
+
+    expect(innerEdge(0.7, 0.97)).toBeLessThanOrEqual(0);
+    expect(innerEdge(0, 0.35)).toBeGreaterThan(mm(0.3));
+    // They rise to the crown and stand wider than the skull between them.
+    expect(max[1]).toBeGreaterThanOrEqual(head.max[1] - mm(0.1));
+    expect(size(DRONE_BEE_NODES.eyes, 0)).toBeGreaterThan(size(DRONE_BEE_NODES.head, 0) * 1.3);
+  });
+
+  it('ends in a blunt abdomen, where the worker tapers to the sting', () => {
+    const widthNearTip = (fileName: string, node: string): number => {
+      const positions = nodePositions(readGlb(fileName), node);
+      const depths = positions.map(([, , z]) => z);
+      const [tip, waist] = [Math.min(...depths), Math.max(...depths)];
+      const near = positions.filter(([, , z]) => (z - tip) / (waist - tip) < 0.2);
+      const half = (points: readonly Point[]): number =>
+        Math.max(...points.map(([x]) => Math.abs(x)));
+      return half(near) / half(positions);
+    };
+
+    expect(widthNearTip(DRONE_BEE_MODEL_FILE, DRONE_BEE_NODES.abdomen)).toBeGreaterThan(0.75);
+    expect(widthNearTip(WORKER_BEE_MODEL_FILE, WORKER_BEE_NODES.abdomen)).toBeLessThan(0.65);
+  });
+
+  it('folds long wings back to the tip of the abdomen', () => {
+    const wings = nodeBounds(glb.json, DRONE_BEE_NODES.wings);
+    const abdomen = nodeBounds(glb.json, DRONE_BEE_NODES.abdomen);
+    expect(Math.abs(wings.min[2] - abdomen.min[2])).toBeLessThan(mm(0.3));
+  });
+
+  it('costs little more than a worker, though only a few stand on a face', () => {
+    const vertices = positionAccessors(glb.json).reduce(
+      (total, accessor) => total + (accessor.count ?? 0),
+      0,
+    );
+    expect(vertices).toBeLessThanOrEqual(560);
+    expect(triangleCount(glb.json)).toBeLessThanOrEqual(900);
   });
 });
 

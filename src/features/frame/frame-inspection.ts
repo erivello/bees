@@ -33,7 +33,7 @@ import {
 } from '../../domain/model-contract';
 import { qualitySettings, type QualityTier } from '../../domain/quality';
 import { setFrameShadowCasting } from '../hive/frame-shadows';
-import { createBeeSwarm, disposeBeeSwarm, type WorkerBeeModel } from '../bees/bees';
+import { createBeeSwarm, disposeBeeSwarm, type BeeModels } from '../bees/bees';
 import { COMB_OFFSCREEN_Y, createIncrementalComb, type CombMesh } from '../comb/comb';
 import type { LoadedHive } from '../hive/hive';
 import type { Overlay } from '../ui/overlay';
@@ -169,8 +169,8 @@ export interface FrameInspectionOptions {
   requestRender(): void;
   /** The active quality tier, which sets the comb's content detail (R6). */
   getQualityTier: () => QualityTier;
-  /** The worker bee model the held frame's swarm instances (ADR 0005). */
-  readonly workerBee: WorkerBeeModel;
+  /** The bee models the held frame's swarm instances (ADR 0005). */
+  readonly beeModels: BeeModels;
 }
 
 export interface FrameInspection {
@@ -239,7 +239,7 @@ interface HeldFrame {
   readonly bees: Group[];
   firstBeePrep: FaceBeePreparation | null;
   otherBeePrep: FaceBeePreparation | null;
-  /** Skip the two comb generation/geometry draws before preparing worker data. */
+  /** Skip the two comb generation/geometry draws before preparing bee data. */
   firstCombSteps: number;
   otherCombReady: boolean;
   readonly savedCameraPosition: Vector3;
@@ -471,7 +471,7 @@ export function createFrameInspection(options: FrameInspectionOptions): FrameIns
       prep.step();
       return;
     }
-    const swarm = createBeeSwarm(prep.bees, options.workerBee, frame.kind, face);
+    const swarm = createBeeSwarm(prep.bees, options.beeModels, frame.kind, face);
     frame.comb.attachToFace(face, swarm);
     frame.bees.push(swarm);
     prep.dispose();
@@ -550,7 +550,7 @@ export function createFrameInspection(options: FrameInspectionOptions): FrameIns
       comb.setPreparationPosition(COMB_OFFSCREEN_Y);
     }
 
-    // Full worker models stand on the comb only while the frame is in the hand:
+    // Full bee models stand on the comb only while the frame is in the hand:
     // ADR 0005 calls for simplified bees elsewhere, so on the rack they stay
     // hidden, with their buffers, until that slice arrives. The other face's
     // bees wait for the rise, so the two are not generated in one draw (R16).
@@ -770,7 +770,7 @@ export function createFrameInspection(options: FrameInspectionOptions): FrameIns
     );
     timeline.eventCallback('onComplete', () => {
       hanging.pivot.quaternion.copy(rackQuaternion);
-      // A racked frame shows its comb without the full worker models until the
+      // A racked frame shows its comb without the full bee models until the
       // level-of-detail slice adds the simplified bees (ADR 0005, SPEC §5.2).
       hanging.comb.setAttachmentsShown(false);
       rackBees.set(hanging.frame, hanging.bees);
@@ -1191,7 +1191,7 @@ export function createFrameInspection(options: FrameInspectionOptions): FrameIns
       }
       if (held !== null) {
         if (!held.firstFaceBuilt) {
-          // Keep the frame still until both comb and workers have submitted
+          // Keep the frame still until both comb and bees have submitted
           // their camera-facing face offscreen. The first two comb draws do
           // their own heavy work; later draws carry one bee stage apiece.
           if (!held.comb.firstFaceReady) {
@@ -1214,7 +1214,7 @@ export function createFrameInspection(options: FrameInspectionOptions): FrameIns
             if (!held.otherCombReady) held.otherCombReady = held.comb.prepareStep(1);
             const otherFace = held.firstFace === 'front' ? 'back' : 'front';
             prepareBees(held, otherFace);
-            // Both the cells and worker instances get one complete offscreen
+            // Both the cells and bee instances get one complete offscreen
             // draw before the face can turn toward the camera.
             held.otherFaceBuilt = held.otherCombReady && held.bees.length === 2;
           }
@@ -1245,7 +1245,7 @@ export function createFrameInspection(options: FrameInspectionOptions): FrameIns
     },
 
     beesInView(): boolean {
-      // Only the held frame carries full worker models in this slice; a racked
+      // Only the held frame carries full bee models in this slice; a racked
       // frame has no live bees to keep the scene drawing (ADR 0005).
       return held !== null;
     },

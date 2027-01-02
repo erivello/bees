@@ -159,6 +159,28 @@
     "antennaReach": 1.6,
     "furLength": 0.3
   },
+  "droneBee": {
+    "abdomenLength": 8,
+    "abdomenWidth": 5.9,
+    "abdomenHeight": 5,
+    "thoraxLength": 5,
+    "thoraxWidth": 5.4,
+    "thoraxHeight": 5,
+    "headLength": 2.6,
+    "headWidth": 4.6,
+    "headHeight": 3.9,
+    "standHeight": 1,
+    "bodyHeight": 6.6,
+    "foreWingLength": 11,
+    "foreWingWidth": 4,
+    "hindWingLength": 8,
+    "hindWingWidth": 2.5,
+    "legRadius": 0.24,
+    "legSpan": 12,
+    "antennaRadius": 0.13,
+    "antennaReach": 1.5,
+    "furLength": 0.4
+  },
   "comb": {
     "cellSize": 5.4,
     "droneCellSize": 6.4,

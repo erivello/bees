@@ -16,6 +16,7 @@ export const INNER_COVER_MODEL_FILE = 'inner-cover.glb';
 export const ROOF_MODEL_FILE = 'roof.glb';
 export const FRAME_RACK_MODEL_FILE = 'frame-rack.glb';
 export const WORKER_BEE_MODEL_FILE = 'worker-bee.glb';
+export const DRONE_BEE_MODEL_FILE = 'drone-bee.glb';
 
 export const BROOD_BOX_NODES = {
   root: 'BroodBox',
@@ -146,4 +147,24 @@ export const WORKER_BEE_NODES = {
 export const WORKER_BEE_MATERIALS = {
   body: 'BeeBody',
   sheer: 'BeeWing',
+} as const;
+
+/** Like the worker, plus the huge eyes as a node of their own. */
+export const DRONE_BEE_NODES = {
+  root: 'DroneBee',
+  abdomen: 'DroneBee_Abdomen',
+  thorax: 'DroneBee_Thorax',
+  head: 'DroneBee_Head',
+  eyes: 'DroneBee_Eyes',
+  legs: 'DroneBee_Legs',
+  antennae: 'DroneBee_Antennae',
+  contactShadow: 'DroneBee_ContactShadow',
+  fur: 'DroneBee_Fur',
+  wings: 'DroneBee_Wings',
+} as const;
+
+/** The drone's own pair of materials, so it can carry its own texture set. */
+export const DRONE_BEE_MATERIALS = {
+  body: 'DroneBody',
+  sheer: 'DroneWing',
 } as const;

@@ -71,6 +71,8 @@ describe('baked PBR texture sets', () => {
       'HivePaint',
       'BeeBody',
       'BeeWing',
+      'DroneBody',
+      'DroneWing',
     ]);
     expect(TEXTURE_MAP_TYPES).toEqual(['basecolor', 'normal', 'roughness', 'ao', 'metalness']);
     expect(TEXTURE_RESOLUTIONS).toEqual([1024, 512]);

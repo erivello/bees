@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  type BeePlacement,
   beeHeadingAt,
   beePositionAt,
   beesPerFace,
@@ -14,8 +15,9 @@ import {
   combFaceSize,
   combFoundationTop,
   SPRING_COLONY_SEED,
+  type FrameKind,
 } from './comb';
-import { dimensions, workerBeeLength } from './dimensions';
+import { dimensions, beeLength } from './dimensions';
 
 /** The central brood frames of the fixed spring colony, numbered from 1. */
 const CENTRAL_BROOD_FRAME = 5;
@@ -30,6 +32,12 @@ describe('frame bees (SPEC §5, ADR 0004)', () => {
       const preparation = prepareFaceBees(kind, frame, face);
       expect(preparation.stage).toBe('pending');
       expect(preparation.bees).toBeNull();
+      if (kind === 'brood' && frame === 4) {
+        // A crowded face chooses where its drones stand in a step of its own.
+        expect(preparation.step()).toBe(false);
+        expect(preparation.stage).toBe('drones');
+        expect(preparation.bees).toBeNull();
+      }
       expect(preparation.step()).toBe(false);
       expect(preparation.stage).toBe('placement');
       expect(preparation.bees).toBeNull();
@@ -48,7 +56,7 @@ describe('frame bees (SPEC §5, ADR 0004)', () => {
   });
 
   it('can abandon placement or a route slice without producing a partial swarm', () => {
-    for (const steps of [0, 1, 2]) {
+    for (const steps of [0, 1, 2, 3]) {
       const preparation = prepareFaceBees('brood', 4, 'back');
       for (let index = 0; index < steps; index += 1) preparation.step();
       preparation.dispose();
@@ -58,14 +66,16 @@ describe('frame bees (SPEC §5, ADR 0004)', () => {
     }
   });
 
-  it('gives each face of a central brood frame about 1000 workers', () => {
+  it('gives each face of a central brood frame about 1000 bees, mostly workers', () => {
     expect(beesPerFace('brood', CENTRAL_BROOD_FRAME)).toBe(1000);
 
     const bees = frameBees('brood', CENTRAL_BROOD_FRAME);
     expect(bees.front).toHaveLength(1000);
     expect(bees.back).toHaveLength(1000);
-    for (const bee of [...bees.front, ...bees.back]) {
-      expect(bee.type).toBe('worker');
+    for (const face of [bees.front, bees.back]) {
+      const workers = face.filter((bee) => bee.type === 'worker');
+      expect(workers.length).toBeGreaterThan(900);
+      expect(workers.length).toBeLessThan(1000);
     }
   });
 
@@ -237,7 +247,7 @@ describe('frame bees (SPEC §5, ADR 0004)', () => {
             expect(v).toBeGreaterThanOrEqual(bottom);
             if (bee.walk.radius > 0) {
               // The head and tail must also remain inside as the body turns.
-              const half = workerBeeLength(dimensions.workerBee) / 2;
+              const half = beeLength(dimensions.workerBee) / 2;
               const heading = beeHeadingAt(bee, step * 0.4);
               const size = combFaceSize(kind);
               expect(
@@ -254,6 +264,97 @@ describe('frame bees (SPEC §5, ADR 0004)', () => {
         }
       }
     }
+  });
+
+  it('makes 3–5% of the colony drones, almost none of them in the super (R5.a)', () => {
+    const count = (kind: FrameKind, frames: number): { drones: number; all: number } => {
+      const bees = Array.from({ length: frames }, (_, index) => frameBees(kind, index + 1)).flatMap(
+        ({ front, back }) => [...front, ...back],
+      );
+      return { drones: bees.filter((bee) => bee.type === 'drone').length, all: bees.length };
+    };
+    const brood = count('brood', dimensions.broodBox.frameCount);
+    const inSuper = count('super', dimensions.superBox.frameCount);
+
+    const share = (brood.drones + inSuper.drones) / (brood.all + inSuper.all);
+    expect(share).toBeGreaterThanOrEqual(0.03);
+    expect(share).toBeLessThanOrEqual(0.05);
+    expect(inSuper.drones / inSuper.all).toBeLessThan(0.005);
+    // Drones are part of the bees of a face, not added to them.
+    expect(frameBees('brood', CENTRAL_BROOD_FRAME).front).toHaveLength(
+      beesPerFace('brood', CENTRAL_BROOD_FRAME),
+    );
+  });
+
+  it('gathers the drones near the drone brood of every brood face (R5.a)', () => {
+    const nearMillimetres = 2 * dimensions.comb.cellSize;
+    const { width, height } = combFaceSize('brood');
+    for (const number of [3, 4, 5, 6, 7, 8]) {
+      for (const face of ['front', 'back'] as const) {
+        const comb = broodComb(number, face);
+        const isNear = (bee: BeePlacement): boolean => {
+          const [x, y] = [(bee.u * width) / 2, (bee.v * height) / 2];
+          return [-1, 0, 1].some((dx) =>
+            [-1, 0, 1].some(
+              (dy) =>
+                combContentAt(comb, x + dx * nearMillimetres, y + dy * nearMillimetres) ===
+                'droneBrood',
+            ),
+          );
+        };
+        const bees = faceBees('brood', number, face);
+        const drones = bees.filter((bee) => bee.type === 'drone');
+        const workers = bees.filter((bee) => bee.type === 'worker');
+        const near = (some: readonly BeePlacement[]): number =>
+          some.filter(isNear).length / some.length;
+        expect(near(drones)).toBeGreaterThan(0.6);
+        expect(near(drones)).toBeGreaterThan(near(workers) * 3);
+      }
+    }
+  });
+
+  it('never stands two drones side by side, inside each other', () => {
+    const { width, height } = combFaceSize('brood');
+    for (const number of [3, 4, 5, 6, 7, 8]) {
+      const drones = faceBees('brood', number, 'front').filter((bee) => bee.type === 'drone');
+      for (const [index, one] of drones.entries()) {
+        for (const other of drones.slice(index + 1)) {
+          const apart = Math.hypot(
+            ((one.u - other.u) * width) / 2,
+            ((one.v - other.v) * height) / 2,
+          );
+          expect(apart).toBeGreaterThan(dimensions.droneBee.abdomenWidth);
+        }
+      }
+    }
+  });
+
+  it('keeps the longer drones whole on the comb, some walking and some still', () => {
+    const half = beeLength(dimensions.droneBee) / 2;
+    let walking = 0;
+    let still = 0;
+    for (const number of [1, 2, 4, 5]) {
+      const size = combFaceSize('brood');
+      const bottom = number === 1 ? combFoundationTop() : -1;
+      for (const bee of faceBees('brood', number, 'front')) {
+        if (bee.type !== 'drone') continue;
+        if (bee.walk.radius > 0) walking += 1;
+        else still += 1;
+        for (const seconds of [0, 3, 7, 15]) {
+          const { u, v } = beePositionAt(bee, seconds, 'brood');
+          const heading = beeHeadingAt(bee, seconds);
+          const x = Math.abs((u * size.width) / 2) + half * bee.scale * Math.abs(Math.cos(heading));
+          const reach = half * bee.scale * Math.abs(Math.sin(heading));
+          expect(x).toBeLessThanOrEqual(size.width / 2 + 0.001);
+          expect((v * size.height) / 2 + reach).toBeLessThanOrEqual(size.height / 2 + 0.001);
+          expect((v * size.height) / 2 - reach).toBeGreaterThanOrEqual(
+            (bottom * size.height) / 2 - 0.001,
+          );
+        }
+      }
+    }
+    expect(walking).toBeGreaterThan(0);
+    expect(still).toBeGreaterThan(walking);
   });
 
   it('does not put the same workers on the two faces or on other frames', () => {
