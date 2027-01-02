@@ -5,6 +5,7 @@ import {
   cellAt,
   CELL_CONTENTS,
   combCellSize,
+  combContentShare,
   combGrid,
   isCellContent,
   POLLEN_CONTENTS,
@@ -152,6 +153,20 @@ describe('super comb wax (R7)', () => {
 });
 
 describe('comb grid and cell sizes', () => {
+  it('measures how much of the comb around a point holds one content', () => {
+    const cells = Array<CellContent>(25).fill('empty');
+    cells[12] = 'droneBrood'; // The middle of a 5 × 5 comb.
+    cells[0] = 'droneBrood'; // Its top left corner.
+    const comb: Comb = { columns: 5, rows: 5, waxAge: 0, cells };
+    const cellSize = combCellSize('worker');
+
+    expect(combContentShare(comb, 'droneBrood', 0, 0, 1)).toBeCloseTo(1 / 9);
+    expect(combContentShare(comb, 'droneBrood', 0, 0, 2)).toBeCloseTo(2 / 25);
+    // Beyond the edge there is no comb: the window is not stretched over it.
+    expect(combContentShare(comb, 'droneBrood', -9 * cellSize, 9 * cellSize, 1)).toBeCloseTo(1 / 9);
+    expect(combContentShare(comb, 'honey', 0, 0, 2)).toBe(0);
+  });
+
   it('fills the frame with whole worker cells', () => {
     const { columns, rows } = combGrid();
 

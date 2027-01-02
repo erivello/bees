@@ -43,20 +43,21 @@ esce a **1024** per il livello Alto e **512** per i livelli inferiori, ed è
 codificata in **KTX2** (Basis Universal, ETC1S, mipmap incluse). I file stanno
 in `public/models/textures/<risoluzione>/`:
 
-| Set                 | Mappe                                                 | Materiali GLB        |
-| ------------------- | ----------------------------------------------------- | -------------------- |
-| `hive-wood`         | `basecolor`, `normal`, `roughness`, `ao`              | `HiveWood`           |
-| `hive-wax-propolis` | `basecolor`, `normal`, `roughness`, `ao`              | `HiveWaxPropolis`    |
-| `hive-metal`        | `basecolor`, `normal`, `roughness`, `ao`, `metalness` | `HiveMetal`          |
-| `hive-paint`        | `basecolor`, `normal`, `roughness`, `ao`              | `HivePaint`          |
-| `worker-bee`        | `basecolor` (con alfa), `normal`, `roughness`, `ao`   | `BeeBody`, `BeeWing` |
+| Set                 | Mappe                                                 | Materiali GLB            |
+| ------------------- | ----------------------------------------------------- | ------------------------ |
+| `hive-wood`         | `basecolor`, `normal`, `roughness`, `ao`              | `HiveWood`               |
+| `hive-wax-propolis` | `basecolor`, `normal`, `roughness`, `ao`              | `HiveWaxPropolis`        |
+| `hive-metal`        | `basecolor`, `normal`, `roughness`, `ao`, `metalness` | `HiveMetal`              |
+| `hive-paint`        | `basecolor`, `normal`, `roughness`, `ao`              | `HivePaint`              |
+| `worker-bee`        | `basecolor` (con alfa), `normal`, `roughness`, `ao`   | `BeeBody`, `BeeWing`     |
+| `drone-bee`         | `basecolor` (con alfa), `normal`, `roughness`, `ao`   | `DroneBody`, `DroneWing` |
 
 L'elenco condiviso è in `shared/textures.json`, letto sia dallo script Blender
 sia dal codice TypeScript. I GLB contengono solo geometria e valori PBR piatti
 di ripiego; l'app carica il set della risoluzione giusta con `KTX2Loader` e lo
 sovrappone ai materiali in base al livello di qualità attivo (ADR 0009,
 `src/core/hive-textures.ts`). Nessuna texture supera 1024×1024 e l'intera
-cartella `public/models/` resta intorno ai 2,7 MB.
+cartella `public/models/` resta intorno ai 3,2 MB.
 
 Le facce esterne sono verniciate di giallo (SPEC §3.3): `HivePaint` è una
 vernice satinata sopra l'abete, con la venatura appena visibile. Nelle pareti di
@@ -87,6 +88,12 @@ L'**operaia** ha un solo set, `worker-bee`, condiviso da due materiali: `BeeBody
 che usano il canale alfa del colore base). La tabella `BEE_ATLAS` dello script
 dice quale riquadro dell'immagine spetta a ogni parte: bande dell'addome, peli,
 occhi e venature delle ali sono dipinti lì, non aggiunti come geometria.
+
+Il **fuco** ha un set suo, `drone-bee`, per i materiali `DroneBody` e `DroneWing`.
+Usa la stessa tabella `BEE_ATLAS` e la stessa funzione dell'operaia con altri
+valori (`DRONE_LOOK`): addome più scuro con la punta pelosa, peli più grigi. I
+suoi occhi sono geometria, quindi occupano il riquadro `eye`, che l'operaia non
+usa.
 
 ### Encoder KTX2
 
@@ -282,6 +289,29 @@ e 615 triangoli.
 | `WorkerBee_ContactShadow` | `BeeWing` | ombra morbida sul favo, al posto dell'ombra proiettata    |
 | `WorkerBee_Fur`           | `BeeWing` | guscio di peli attorno al torace                          |
 | `WorkerBee_Wings`         | `BeeWing` | ali piegate sull'addome, le anteriori sopra le posteriori |
+
+### `public/models/drone-bee.glb`
+
+Il fuco a misura reale: corpo di 15,6 mm più le antenne, con la stessa
+convenzione dell'operaia (piedi a Y = 0, testa verso +Z). Nasce dalla stessa
+funzione `build_bee` con un'altra forma (`DRONE_SHAPE`): più grosso e tozzo, occhi
+enormi che si toccano in cima alla testa, torace largo e peloso, addome dalla
+punta tonda e senza pungiglione, ali lunghe fino alla punta dell'addome, zampe
+posteriori senza cestelle del polline. Le misure stanno in
+`shared/dimensions.json` sotto `droneBee`. In tutto 547 vertici e 886 triangoli.
+
+| Nodo                     | Materiale   | Descrizione                                            |
+| ------------------------ | ----------- | ------------------------------------------------------ |
+| `DroneBee`               |             | radice del fuco, piedi sull'origine                    |
+| `DroneBee_Abdomen`       | `DroneBody` | addome largo a punta tonda, bande nella texture        |
+| `DroneBee_Thorax`        | `DroneBody` | torace largo e molto peloso                            |
+| `DroneBee_Head`          | `DroneBody` | testa fra i due occhi                                  |
+| `DroneBee_Eyes`          | `DroneBody` | due grandi occhi composti che si toccano in cima       |
+| `DroneBee_Legs`          | `DroneBody` | sei zampe piegate, senza cestelle del polline          |
+| `DroneBee_Antennae`      | `DroneBody` | due antenne a gomito                                   |
+| `DroneBee_ContactShadow` | `DroneWing` | ombra morbida sul favo, al posto dell'ombra proiettata |
+| `DroneBee_Fur`           | `DroneWing` | guscio di peli attorno al torace                       |
+| `DroneBee_Wings`         | `DroneWing` | ali piegate fino alla punta dell'addome                |
 
 Il test `tests/models.test.ts` verifica che ogni GLB committato contenga i nodi
 documentati, che le misure siano in metri e che l'asse Y sia quello verticale,

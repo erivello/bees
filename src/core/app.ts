@@ -17,7 +17,7 @@ import { createRenderScheduler } from './render-scheduler';
 import { createShadowUpdates, type ShadowUpdates } from './shadow-updates';
 import { backendLabel, createRenderer, waitForGpu, type RendererBackend } from './renderer';
 import { applyMetalEnvironment, createDaylightEnvironment } from '../features/environment/daylight';
-import { faceBees } from '../domain/bees';
+import { BEE_TYPES, faceBees } from '../domain/bees';
 import type { FrameKind } from '../domain/comb';
 import { shadowCastersBoundsMetres } from '../domain/shadow';
 import { createQualityEffects } from '../features/environment/quality-effects';
@@ -39,7 +39,7 @@ import { createHiveInspection, type HiveInspection } from '../features/hive/insp
 import { createSlidingTray, type SlidingTray } from '../features/hive/sliding-tray';
 import { createFrameInspection, type FrameInspection } from '../features/frame/frame-inspection';
 import { COMB_OFFSCREEN_Y, createComb, type CombMesh } from '../features/comb/comb';
-import { createBeeSwarm, loadWorkerBeeModel, type WorkerBeeModel } from '../features/bees/bees';
+import { createBeeSwarm, loadBeeModels, type BeeModels } from '../features/bees/bees';
 import type { Benchmark } from '../features/ui/benchmark';
 import type { DebugOverlay } from '../features/ui/debug-overlay';
 import type { Overlay } from '../features/ui/overlay';
@@ -184,8 +184,9 @@ export async function createApp(
   let frameInspection: FrameInspection | null = null;
   let hiveRoot: Group | null = null;
   let rackRoot: Group | null = null;
-  let workerBee: WorkerBeeModel | null = null;
-  const beeMaterials = (): Material[] => workerBee?.parts.map((part) => part.material) ?? [];
+  let beeModels: BeeModels | null = null;
+  const beeMaterials = (): Material[] =>
+    BEE_TYPES.flatMap((type) => beeModels?.parts[type].map((part) => part.material) ?? []);
   // A comb drawn during the warm-up, then kept hidden, so the first lift does not stall
   // on compiling the cell materials (SPEC §12.1, R16).
   let combWarmUp: CombMesh | null = null;
@@ -199,14 +200,14 @@ export async function createApp(
 
   let loaded = false;
   try {
-    const [hive, rack, loadedWorkerBee] = await Promise.all([
+    const [hive, rack, loadedBees] = await Promise.all([
       loadHive(),
       loadFrameRack(),
-      loadWorkerBeeModel(),
+      loadBeeModels(),
     ]);
     hiveRoot = hive.root;
     rackRoot = rack;
-    workerBee = loadedWorkerBee;
+    beeModels = loadedBees;
     applyMetalEnvironment(hive.root, metalEnvironment);
     setFrameShadows(hive.root, qualitySettings(qualityTier).frameShadows);
     try {
@@ -248,7 +249,7 @@ export async function createApp(
       // of the lift.
       canPutBack: (kind) => inspection?.canExtractFrames(kind) ?? false,
       getQualityTier: () => qualityTier,
-      workerBee: loadedWorkerBee,
+      beeModels: loadedBees,
       requestRender,
     });
     loaded = true;
@@ -262,16 +263,20 @@ export async function createApp(
   // comb far below the camera during the warm-up, out of the visible scene but
   // still submitted so its pipelines compile before the user interacts; it then
   // stays in the scene, hidden, to keep them cached.
-  if (loaded && workerBee !== null) {
+  if (loaded && beeModels !== null) {
     combWarmUp = createComb(4, qualityTier);
     // Warm the deterministic route selection during loading as well as the
     // shader pipeline: the first real brood lift then takes the warm path.
-    const warmWorker = faceBees('brood', 4, 'front')[0];
-    if (!warmWorker) throw new Error('The warm-up brood face has no workers.');
-    // A sample worker on each face compiles the bee materials with the comb,
+    const faceSwarm = faceBees('brood', 4, 'front');
+    const warmBees = BEE_TYPES.map((type) => {
+      const sample = faceSwarm.find((bee) => bee.type === type);
+      if (!sample) throw new Error(`The warm-up brood face has no ${type}.`);
+      return sample;
+    });
+    // A sample of each kind of bee on each face compiles the bee materials with the comb,
     // so the first held frame does not stall on them (SPEC §12.1, R16).
     for (const face of ['front', 'back'] as const) {
-      combWarmUp.attachToFace(face, createBeeSwarm([warmWorker], workerBee, 'brood', face));
+      combWarmUp.attachToFace(face, createBeeSwarm(warmBees, beeModels, 'brood', face));
     }
     combWarmUp.group.position.y = COMB_OFFSCREEN_Y;
     combWarmUp.group.traverse((object) => {
@@ -361,16 +366,16 @@ export async function createApp(
     const render = scheduler.shouldRender({ input: interacting, damping, animating, liveBees });
     if (!render) {
       lastBeeFrame = null;
-      workerBee?.pause();
+      beeModels?.pause();
       return;
     }
 
-    if (liveBees && workerBee !== null) {
-      workerBee.advance(lastBeeFrame === null ? 0 : (now - lastBeeFrame) / 1000);
+    if (liveBees && beeModels !== null) {
+      beeModels.advance(lastBeeFrame === null ? 0 : (now - lastBeeFrame) / 1000);
       lastBeeFrame = now;
     } else {
       lastBeeFrame = null;
-      workerBee?.pause();
+      beeModels?.pause();
     }
 
     // Advancing the controls only while drawing keeps their damping tail

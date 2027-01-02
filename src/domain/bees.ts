@@ -2,6 +2,7 @@ import {
   broodComb,
   cappingRise,
   combContentAt,
+  combContentShare,
   combFaceSize,
   combFoundationTop,
   frameFaceSeed,
@@ -13,17 +14,18 @@ import {
   type FrameKind,
   type FrameRole,
 } from './comb';
-import { dimensions, workerBeeLength, type HiveDimensions } from './dimensions';
+import { beeLength, dimensions, type HiveDimensions } from './dimensions';
 import { mulberry32 } from './random';
 
 /**
- * The kind of bee standing on a comb. Phase 3 starts with the worker bee only;
- * drones and the queen arrive in later slices (SPEC §5).
+ * The kinds of bee standing on a comb (SPEC §5.1). The queen arrives in a later
+ * slice.
  */
-export type BeeType = 'worker';
+export const BEE_TYPES = ['worker', 'drone'] as const;
+export type BeeType = (typeof BEE_TYPES)[number];
 
 /**
- * One worker standing on a comb face, in the face's normalised coordinates:
+ * One bee standing on a comb face, in the face's normalised coordinates:
  * `u` runs across the comb from -1 (left) to 1 (right), `v` from -1 (bottom)
  * to 1 (top) and `heading` turns the body in the comb plane, in radians, from
  * facing right (0) towards facing down (a quarter turn).
@@ -33,11 +35,11 @@ export interface BeePlacement {
   readonly u: number;
   readonly v: number;
   readonly heading: number;
-  /** Small size variation, so the workers do not look stamped. */
+  /** Small size variation, so the bees do not look stamped. */
   readonly scale: number;
   /** How far the cappings under the bee lift it off the cell openings, in millimetres. */
   readonly rise: number;
-  /** Seeded motion; a zero radius means this worker stays at its cell. */
+  /** Seeded motion; a zero radius means this bee stays at its cell. */
   readonly walk: BeeWalk;
 }
 
@@ -80,33 +82,49 @@ export function beePositionAt(
   };
 }
 
-/** The workers on both faces of a frame, generated together from the seed. */
+/** The bees on both faces of a frame, generated together from the seed. */
 export interface FrameBees {
   readonly front: readonly BeePlacement[];
   readonly back: readonly BeePlacement[];
 }
 
 /**
- * How many workers stand on a comb face, by the job of the frame in the colony
- * (SPEC §5.2, PRD #79 R4.b). The central brood frames are crowded with about a
- * thousand workers per face; the stores frames, the side frames being drawn
+ * How many bees, drones included, stand on a comb face, by the job of the frame
+ * in the colony (SPEC §5.2, PRD #79 R4.b). The central brood frames are crowded
+ * with about a thousand bees per face; the stores frames, the side frames being drawn
  * and the super frames carry fewer, as a real colony does.
  */
-const WORKERS_PER_FACE: Record<FrameRole | 'super', number> = {
+const BEES_PER_FACE: Record<FrameRole | 'super', number> = {
   brood: 1000,
   stores: 500,
   side: 300,
   super: 250,
 };
 
-/** Jitter of a worker from its place on the packing grid, as a fraction. */
+/**
+ * The share of drones among the bees of a face. Most keep to the brood frames
+ * and hardly any climb into the super, so the whole colony counts about 4%
+ * drones (SPEC §5.2, PRD #79 R5.a).
+ */
+const DRONE_SHARE: Record<FrameRole | 'super', number> = {
+  brood: 0.06,
+  stores: 0.025,
+  side: 0.01,
+  super: 0.002,
+};
+/** Chance of a drone far from drone brood, against 1 in the middle of it. */
+const DRONE_STRAY_WEIGHT = 0.02;
+/** How far around a bee, in cells, drone brood attracts a drone. */
+const DRONE_BROOD_REACH = 2;
+
+/** Jitter of a bee from its place on the packing grid, as a fraction. */
 const JITTER = 0.6;
-/** Keeps a body off the very edge of the comb, in normalised units. */
+/** Keeps a worker off the very edge of the comb, in normalised units. */
 const EDGE_MARGIN = 0.03;
 const SCALE_MIN = 0.94;
 const SCALE_VARIATION = 0.1;
 /**
- * How many headings a worker tries before settling for the one that overlaps
+ * How many headings a bee tries before settling for the one that overlaps
  * its neighbours least: crowded bees brush past each other, they do not stand
  * inside one another.
  */
@@ -115,8 +133,12 @@ const HEADING_TRIES = 8;
 const NEAR_ROWS = 2;
 /** Points along the body, as fractions of its half length, that rest on the comb. */
 const BODY_POINTS = [-0.6, 0, 0.6] as const;
-/** Target share; narrow or crowded routes become stationary. */
-const WALKER_FRACTION = 0.28;
+/**
+ * Share of each kind that tries to walk; narrow or crowded routes become
+ * stationary. Drones gather near the edges, where most routes have no room for
+ * their longer body, so more of them have to try for some to walk.
+ */
+const WALKER_FRACTION: Record<BeeType, number> = { worker: 0.28, drone: 0.6 };
 /** Maximum route radius as a multiple of the cell pitch. */
 const WALK_RADIUS_CELLS = 2.5;
 /** Signed angular speed is 0.3–0.6 radians per second. */
@@ -128,21 +150,27 @@ const WALK_SAMPLES = 32;
 const MIN_WALK_RADIUS_CELLS = 1.15;
 /** Circle candidates from longest to shortest, tried in both directions. */
 const WALK_RADIUS_FACTORS = [1, 0.8, 0.6] as const;
-/** How close two worker centres may come before a route is penalised (mm). */
+/**
+ * How close two worker centres may come before a route is penalised (mm); a
+ * wider body asks for proportionally more.
+ */
 const NEIGHBOUR_CLEARANCE = 3;
 /** Times sampled for overlap over the first seconds of a walk. */
 const ROUTE_CHECK_SECONDS = [1, 2, 3, 4, 5, 6, 8, 10, 12, 16] as const;
 /** At most one close encounter across all nearby bees and sampled times. */
 const MAX_ROUTE_CONFLICTS = 1;
-/** Maximum workers whose routes and capping clearances are resolved per draw. */
+/** Maximum bees whose routes and capping clearances are resolved per draw. */
 const ROUTES_PER_STEP = 500;
+/** A face with more bees than this chooses its drones in a draw of its own. */
+const BEES_PLACED_WITH_DRONES = 500;
 
 /**
- * Separate salts for placement and routes, independent of comb-cell contents;
- * adding motion must not reshuffle where the still bees stand.
+ * Separate salts for placement, routes and the choice of the drones: each has
+ * its own stream, independent of the one that fills the comb cells.
  */
 const BEE_SEED_SALT = 0x1f83d9ab;
 const WALK_SEED_SALT = 0x5be0cd19;
+const DRONE_SEED_SALT = 0x3c6ef372;
 
 /** The colony role of a frame, with the super as its own role. */
 function frameRole(
@@ -153,34 +181,58 @@ function frameRole(
   return kind === 'super' ? 'super' : springFrameRole(frameNumber, dimensionsInUse);
 }
 
-/** How many workers stand on one face of a frame (SPEC §5.2, R4.b). */
+/** How many bees, drones included, stand on one face of a frame (SPEC §5.2, R4.b). */
 export function beesPerFace(
   kind: FrameKind,
   frameNumber: number,
   dimensionsInUse: HiveDimensions = dimensions,
 ): number {
-  return WORKERS_PER_FACE[frameRole(kind, frameNumber, dimensionsInUse)];
+  return BEES_PER_FACE[frameRole(kind, frameNumber, dimensionsInUse)];
+}
+
+/** The room one kind of bee takes on the comb, in millimetres. */
+interface BodySize {
+  readonly halfLength: number;
+  readonly halfWidth: number;
+  /** Farther apart than the sum of these, no two points along the bodies can touch. */
+  readonly touch: number;
+  /** From the centre to the farthest foot or end of the body, in any heading. */
+  readonly reach: number;
+}
+
+function bodySizes(dimensionsInUse: HiveDimensions): Record<BeeType, BodySize> {
+  const size = (bee: HiveDimensions['workerBee']): BodySize => ({
+    halfLength: beeLength(bee) / 2,
+    halfWidth: bee.abdomenWidth / 2,
+    touch: (Math.max(...BODY_POINTS) * beeLength(bee) + bee.abdomenWidth) / 2,
+    reach: (beeLength(bee) + bee.legSpan) / 2,
+  });
+  return { worker: size(dimensionsInUse.workerBee), drone: size(dimensionsInUse.droneBee) };
 }
 
 /** A body on the comb plane, in millimetres, with the direction it faces. */
 interface Body {
+  readonly size: BodySize;
   readonly x: number;
   readonly y: number;
   readonly alongX: number;
   readonly alongY: number;
 }
 
-function bodyAt(x: number, y: number, heading: number): Body {
-  return { x, y, alongX: Math.cos(heading), alongY: -Math.sin(heading) };
+function bodyAt(size: BodySize, x: number, y: number, heading: number): Body {
+  return { size, x, y, alongX: Math.cos(heading), alongY: -Math.sin(heading) };
 }
 
 /** How deep two bodies stand inside each other, in millimetres; 0 when apart. */
-function overlap(one: Body, other: Body, halfLength: number, width: number): number {
+function overlap(one: Body, other: Body): number {
+  const width = one.size.halfWidth + other.size.halfWidth;
   let depth = 0;
   for (const a of BODY_POINTS) {
     for (const b of BODY_POINTS) {
-      const x = one.x - other.x + (one.alongX * a - other.alongX * b) * halfLength;
-      const y = one.y - other.y + (one.alongY * a - other.alongY * b) * halfLength;
+      const reach = a * one.size.halfLength;
+      const otherReach = b * other.size.halfLength;
+      const x = one.x - other.x + one.alongX * reach - other.alongX * otherReach;
+      const y = one.y - other.y + one.alongY * reach - other.alongY * otherReach;
       const squared = x * x + y * y;
       if (squared < width * width) {
         depth += width - Math.sqrt(squared);
@@ -202,13 +254,19 @@ interface WalkGrid {
   readonly x: Float32Array;
   readonly y: Float32Array;
   readonly samples: (Float32Array | null)[];
+  /** Each bee's half of the distance to keep between two centres, by its width. */
+  readonly clearance: Float32Array;
+  readonly maxClearance: number;
 }
 
 function walkGrid(
   bees: readonly BeePlacement[],
   size: { width: number; height: number },
   cellSize: number,
+  sizes: Record<BeeType, BodySize>,
 ): WalkGrid {
+  const clearance = (type: BeeType): number =>
+    (NEIGHBOUR_CLEARANCE * sizes[type].halfWidth) / (2 * sizes.worker.halfWidth);
   const columns = Math.ceil(size.width / cellSize) + 1;
   const cells = new Map<number, number[]>();
   const x = new Float32Array(bees.length);
@@ -232,6 +290,8 @@ function walkGrid(
     x,
     y,
     samples: Array(bees.length).fill(null),
+    clearance: Float32Array.from(bees, (bee) => clearance(bee.type)),
+    maxClearance: Math.max(...BEE_TYPES.map(clearance)),
   };
 }
 
@@ -243,7 +303,8 @@ function nearbyWalkers(
 ): number[] {
   const x = grid.x[index] as number;
   const y = grid.y[index] as number;
-  const search = 2 * (maxRadius + grid.cellSize / 2) + NEIGHBOUR_CLEARANCE;
+  const clearance = grid.clearance[index] as number;
+  const search = 2 * (maxRadius + grid.cellSize / 2) + clearance + grid.maxClearance;
   const left = Math.max(0, Math.floor((x - search + grid.width / 2) / grid.cellSize));
   const right = Math.min(
     grid.columns - 1,
@@ -259,7 +320,9 @@ function nearbyWalkers(
         const dx = x - (grid.x[other] as number);
         const dy = y - (grid.y[other] as number);
         const reach =
-          2 * (maxRadius + (bees[other] as BeePlacement).walk.radius) + NEIGHBOUR_CLEARANCE;
+          2 * (maxRadius + (bees[other] as BeePlacement).walk.radius) +
+          clearance +
+          (grid.clearance[other] as number);
         if (dx * dx + dy * dy < reach * reach) neighbours.push(other);
       }
     }
@@ -267,7 +330,7 @@ function nearbyWalkers(
   return neighbours;
 }
 
-/** Clearance of a whole route from nearby workers, sampled at the same times. */
+/** Clearance of a whole route from nearby bees, sampled at the same times. */
 function routeConflicts(
   index: number,
   candidate: BeeWalk,
@@ -286,7 +349,8 @@ function routeConflicts(
       const positions = grid.samples[other];
       const dx = candidateX - (positions ? positions[sample * 2]! : grid.x[other]!);
       const dy = candidateY - (positions ? positions[sample * 2 + 1]! : grid.y[other]!);
-      if (dx * dx + dy * dy < NEIGHBOUR_CLEARANCE * NEIGHBOUR_CLEARANCE) {
+      const clearance = grid.clearance[index]! + grid.clearance[other]!;
+      if (dx * dx + dy * dy < clearance * clearance) {
         conflicts += 1;
         if (conflicts > limit) return conflicts;
       }
@@ -303,13 +367,13 @@ function chooseWalk(
   grid: WalkGrid,
   size: { width: number; height: number },
   verticalMin: number,
+  sizes: Record<BeeType, BodySize>,
   dimensionsInUse: HiveDimensions,
   random: () => number,
 ): BeeWalk {
   const x = grid.x[index] as number;
   const y = grid.y[index] as number;
-  const halfLength = workerBeeLength(dimensionsInUse.workerBee) / 2;
-  const bodyReach = (halfLength + dimensionsInUse.workerBee.legSpan / 2) * bee.scale;
+  const bodyReach = sizes[bee.type].reach * bee.scale;
   const available = Math.min(
     size.width / 2 - Math.abs(x),
     size.height / 2 - Math.abs(y),
@@ -323,7 +387,7 @@ function chooseWalk(
 
   const baseSpeed = WALK_SPEED_MIN + random() * WALK_SPEED_SPAN;
   const preferredSide = random() < 0.5 ? -1 : 1;
-  // Only workers whose starting places could meet on a route need testing.
+  // Only bees whose starting places could meet on a route need testing.
   const neighbours = nearbyWalkers(index, maxRadius, all, grid);
   let best = STILL_WALK;
   let fewest = Infinity;
@@ -356,31 +420,74 @@ function chooseWalk(
 }
 
 /**
- * Places `count` workers on a jittered grid that fills the face evenly without
+ * Which places on the packing grid go to a drone: a seeded draw without
+ * repeats, weighted so that drones gather on and around drone brood (R5.a).
+ * No two drones get places side by side, where their longer bodies would stand
+ * inside each other. `places` are the middles of the grid cells, row by row, in
+ * millimetres on the face.
+ */
+function dronePlaces(
+  places: readonly { x: number; y: number }[],
+  columns: number,
+  share: number,
+  comb: Comb,
+  random: () => number,
+  dimensionsInUse: HiveDimensions,
+): Set<number> {
+  // Rounding with a draw lets a share below one bee per face leave most empty.
+  const wanted = Math.floor(places.length * share + random());
+  const ranked = places.map(({ x, y }, index) => {
+    const near = combContentShare(comb, 'droneBrood', x, y, DRONE_BROOD_REACH, dimensionsInUse);
+    const weight = DRONE_STRAY_WEIGHT + (1 - DRONE_STRAY_WEIGHT) * near;
+    return { index, rank: random() ** (1 / weight) };
+  });
+  ranked.sort((one, other) => other.rank - one.rank);
+  const chosen = new Set<number>();
+  for (const { index } of ranked) {
+    if (chosen.size >= wanted) break;
+    const column = index % columns;
+    const beside =
+      (column > 0 && chosen.has(index - 1)) ||
+      (column < columns - 1 && chosen.has(index + 1)) ||
+      chosen.has(index - columns) ||
+      chosen.has(index + columns);
+    if (!beside) chosen.add(index);
+  }
+  return chosen;
+}
+
+/**
+ * Places `count` bees on a jittered grid that fills the face evenly without
  * the clumps a purely random scatter gives. The grid follows the shape of the
  * covered area, so a wide comb gets more columns than rows. Every random value
  * comes from the seeded generator, so the same seed always gives the same swarm
  * (ADR 0004).
  */
-function* placeWorkers(
+function* placeBees(
   count: number,
+  droneShare: number,
   comb: Comb,
   size: { width: number; height: number },
   verticalMin: number,
   random: () => number,
   walkRandom: () => number,
+  droneRandom: () => number,
   dimensionsInUse: HiveDimensions,
-): Generator<'placement' | 'routes', BeePlacement[]> {
-  const { workerBee } = dimensionsInUse;
-  const halfLength = workerBeeLength(workerBee) / 2;
-  // Farther apart than this, no two of the points along the bodies can touch.
-  const reach = 2 * Math.max(...BODY_POINTS) * halfLength + workerBee.abdomenWidth;
+): Generator<'drones' | 'placement' | 'routes', BeePlacement[]> {
+  const sizes = bodySizes(dimensionsInUse);
   const verticalSpan = 1 - verticalMin;
   const aspect = (size.width / size.height) * (2 / verticalSpan);
   const columns = Math.max(1, Math.round(Math.sqrt(count * aspect)));
   const rows = Math.max(1, Math.ceil(count / columns));
   const uStep = 2 / columns;
   const vStep = verticalSpan / rows;
+
+  const places = Array.from({ length: count }, (_, index) => ({
+    x: ((-1 + ((index % columns) + 0.5) * uStep) * size.width) / 2,
+    y: ((verticalMin + (Math.floor(index / columns) + 0.5) * vStep) * size.height) / 2,
+  }));
+  const drones = dronePlaces(places, columns, droneShare, comb, droneRandom, dimensionsInUse);
+  if (count > BEES_PLACED_WITH_DRONES) yield 'drones';
 
   const bees: BeePlacement[] = [];
   const bodies: Body[] = [];
@@ -390,8 +497,14 @@ function* placeWorkers(
 
     const jitteredU = -1 + (column + 0.5) * uStep + (random() - 0.5) * uStep * JITTER;
     const jitteredV = verticalMin + (row + 0.5) * vStep + (random() - 0.5) * vStep * JITTER;
-    const u = Math.min(1 - EDGE_MARGIN, Math.max(-1 + EDGE_MARGIN, jitteredU));
-    const v = Math.min(1 - EDGE_MARGIN, Math.max(verticalMin + EDGE_MARGIN, jitteredV));
+    const type: BeeType = drones.has(index) ? 'drone' : 'worker';
+    const bodySize = sizes[type];
+    // A drone is long enough to hang over the edge: keep all of it on the comb.
+    const room = type === 'drone' ? 2 * bodySize.halfLength * (SCALE_MIN + SCALE_VARIATION) : 0;
+    const uMargin = Math.max(EDGE_MARGIN, room / size.width);
+    const vMargin = Math.max(EDGE_MARGIN, room / size.height);
+    const u = Math.min(1 - uMargin, Math.max(-1 + uMargin, jitteredU));
+    const v = Math.min(1 - vMargin, Math.max(verticalMin + vMargin, jitteredV));
     const x = (u * size.width) / 2;
     const y = (v * size.height) / 2;
 
@@ -399,17 +512,18 @@ function* placeWorkers(
     const near = bodies.slice(-NEAR_ROWS * columns).filter((other) => {
       const dx = other.x - x;
       const dy = other.y - y;
+      const reach = bodySize.touch + other.size.touch;
       return dx * dx + dy * dy < reach * reach;
     });
     let heading = 0;
-    let body = bodyAt(x, y, heading);
+    let body = bodyAt(bodySize, x, y, heading);
     let least = Infinity;
     for (let attempt = 0; attempt < HEADING_TRIES && least > 0; attempt += 1) {
       const candidate = random() * Math.PI * 2;
-      const turned = bodyAt(x, y, candidate);
+      const turned = bodyAt(bodySize, x, y, candidate);
       let depth = 0;
       for (const other of near) {
-        depth += overlap(turned, other, halfLength, workerBee.abdomenWidth);
+        depth += overlap(turned, other);
       }
       if (depth < least) {
         least = depth;
@@ -421,7 +535,7 @@ function* placeWorkers(
     const scale = SCALE_MIN + random() * SCALE_VARIATION;
     bodies.push(body);
     bees.push({
-      type: 'worker',
+      type,
       u,
       v,
       heading,
@@ -433,13 +547,14 @@ function* placeWorkers(
 
   // Select routes only after every original placement is known, so a walk can
   // be compared to stationary neighbours on both earlier and later rows.
-  const grid = walkGrid(bees, size, dimensionsInUse.comb.cellSize * WALK_RADIUS_CELLS * 2);
-  const intentions = bees.map(() => walkRandom() < WALKER_FRACTION);
+  const grid = walkGrid(bees, size, dimensionsInUse.comb.cellSize * WALK_RADIUS_CELLS * 2, sizes);
+  const intentions = bees.map((bee) => walkRandom() < WALKER_FRACTION[bee.type]);
   yield 'placement';
   for (let index = 0; index < bees.length; index += 1) {
     const bee = bees[index] as BeePlacement;
+    const { halfLength } = sizes[bee.type];
     const walk = intentions[index]
-      ? chooseWalk(index, bee, bees, grid, size, verticalMin, dimensionsInUse, walkRandom)
+      ? chooseWalk(index, bee, bees, grid, size, verticalMin, sizes, dimensionsInUse, walkRandom)
       : STILL_WALK;
     if (walk.radius > 0) {
       const positions = new Float32Array(ROUTE_CHECK_SECONDS.length * 2);
@@ -490,7 +605,7 @@ function* placeWorkers(
 
 /** Pure, deterministic preparation; each call performs only one bounded stage. */
 export interface FaceBeePreparation {
-  readonly stage: 'pending' | 'placement' | 'routes' | 'ready' | 'disposed';
+  readonly stage: 'pending' | 'drones' | 'placement' | 'routes' | 'ready' | 'disposed';
   readonly bees: readonly BeePlacement[] | null;
   step(): boolean;
   dispose(): void;
@@ -509,14 +624,16 @@ export function prepareFaceBees(
   const count = beesPerFace(kind, frameNumber, dimensionsInUse);
   const verticalMin = role === 'side' ? combFoundationTop(dimensionsInUse) : -1;
   const seed = frameFaceSeed(kind, frameNumber, face, colonySeed);
-  function* steps(): Generator<'placement' | 'routes', BeePlacement[]> {
-    return yield* placeWorkers(
+  function* steps(): Generator<'drones' | 'placement' | 'routes', BeePlacement[]> {
+    return yield* placeBees(
       count,
+      DRONE_SHARE[role],
       generate(frameNumber, face, dimensionsInUse),
       size,
       verticalMin,
       mulberry32((seed ^ BEE_SEED_SALT) >>> 0),
       mulberry32((seed ^ WALK_SEED_SALT) >>> 0),
+      mulberry32((seed ^ DRONE_SEED_SALT) >>> 0),
       dimensionsInUse,
     );
   }
@@ -548,10 +665,10 @@ export function prepareFaceBees(
 }
 
 /**
- * The workers on one face of a frame, from the fixed spring colony and its
- * single seed (ADR 0004, SPEC §5.2). Pure and deterministic: the same face and
- * seed always give the same workers in the same places. Only workers exist in
- * this slice; drones and the queen come later.
+ * The bees on one face of a frame, from the fixed spring colony and its single
+ * seed (ADR 0004, SPEC §5.2). Pure and deterministic: the same face and seed
+ * always give the same workers and drones in the same places. The queen comes
+ * in a later slice.
  */
 export function faceBees(
   kind: FrameKind,
@@ -567,7 +684,7 @@ export function faceBees(
   return preparation.bees as readonly BeePlacement[];
 }
 
-/** The workers on both faces of a frame. */
+/** The bees on both faces of a frame. */
 export function frameBees(
   kind: FrameKind,
   frameNumber: number,

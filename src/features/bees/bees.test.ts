@@ -13,8 +13,13 @@ import { describe, expect, it } from 'vitest';
 import { applyTextureSetsToMaterials } from '../../core/hive-textures';
 import type { BeePlacement } from '../../domain/bees';
 import { dimensions, millimetresToMetres } from '../../domain/dimensions';
-import { WORKER_BEE_MATERIALS, WORKER_BEE_NODES } from '../../domain/model-contract';
-import { createBeeClock, createBeeSwarm, disposeBeeSwarm, mergeWorkerBeeParts } from './bees';
+import {
+  DRONE_BEE_MATERIALS,
+  DRONE_BEE_NODES,
+  WORKER_BEE_MATERIALS,
+  WORKER_BEE_NODES,
+} from '../../domain/model-contract';
+import { createBeeClock, createBeeModels, createBeeSwarm, disposeBeeSwarm } from './bees';
 
 describe('bee animation clock', () => {
   it('keeps the previous pose, caps long frames and restarts without a time jump', () => {
@@ -35,11 +40,15 @@ describe('bee animation clock', () => {
   });
 });
 
-/** A stand-in for the worker GLB: one box per documented node. */
-function createModel(skipped?: string): Group {
-  const body = new MeshStandardMaterial({ name: WORKER_BEE_MATERIALS.body });
-  const sheer = new MeshStandardMaterial({ name: WORKER_BEE_MATERIALS.sheer });
-  const { root: rootName, contactShadow, fur, wings, ...opaque } = WORKER_BEE_NODES;
+/** A stand-in for a bee GLB: one box per documented node. */
+function createModel(
+  nodes: typeof WORKER_BEE_NODES | typeof DRONE_BEE_NODES,
+  materials: typeof WORKER_BEE_MATERIALS | typeof DRONE_BEE_MATERIALS,
+  skipped?: string,
+): Group {
+  const body = new MeshStandardMaterial({ name: materials.body });
+  const sheer = new MeshStandardMaterial({ name: materials.sheer });
+  const { root: rootName, contactShadow, fur, wings, ...opaque } = nodes;
   const root = new Group();
   root.name = rootName;
   const add = (name: string, material: MeshStandardMaterial): void => {
@@ -53,9 +62,17 @@ function createModel(skipped?: string): Group {
   return new Group().add(root);
 }
 
-describe('worker bee model', () => {
+function createModels(skipped?: string) {
+  return createBeeModels({
+    worker: createModel(WORKER_BEE_NODES, WORKER_BEE_MATERIALS, skipped),
+    drone: createModel(DRONE_BEE_NODES, DRONE_BEE_MATERIALS, skipped),
+  });
+}
+
+describe('bee models', () => {
   it('merges the nodes into one part per material, so a face costs two draw calls', () => {
-    const { parts } = mergeWorkerBeeParts(createModel());
+    const models = createModels();
+    const parts = models.parts.worker;
     const boxVertices = new BoxGeometry().getAttribute('position').count;
 
     expect(parts.map((part) => part.material.name)).toEqual(['BeeBody', 'BeeWing']);
@@ -75,10 +92,21 @@ describe('worker bee model', () => {
     expect(bodyParts?.array).toContain(1); // Legs retain their vertex tag after merging.
     expect(bodyParts?.array).toContain(2); // Antennae have a separate animation.
     expect(parts[1]?.geometry.getAttribute('beePart').array).toContain(3); // Wings.
+
+    // The drone has one opaque node more, its eyes, and moves by the same shader.
+    const { drone } = models.parts;
+    expect(drone.map((part) => part.material.name)).toEqual(['DroneBody', 'DroneWing']);
+    expect(drone.map((part) => part.geometry.getAttribute('position').count)).toEqual([
+      6 * boxVertices,
+      3 * boxVertices,
+    ]);
+    expect((drone[0]?.material as MeshStandardNodeMaterial).positionNode).toBe(
+      (parts[0]?.material as MeshStandardNodeMaterial).positionNode,
+    );
   });
 
-  it('hides the sheer parts until their alpha map is there', () => {
-    const materials = mergeWorkerBeeParts(createModel()).parts.map((part) => part.material);
+  it.each(['worker', 'drone'] as const)('hides the sheer %s parts until textured', (type) => {
+    const materials = createModels().parts[type].map((part) => part.material);
     expect(materials.map((material) => material.visible)).toEqual([true, false]);
 
     applyTextureSetsToMaterials(materials, new Map());
@@ -93,13 +121,14 @@ describe('worker bee model', () => {
   });
 
   it('rejects a model without a documented node', () => {
-    expect(() => mergeWorkerBeeParts(createModel(WORKER_BEE_NODES.wings))).toThrow(/Wings/);
+    expect(() => createModels(WORKER_BEE_NODES.wings)).toThrow(/WorkerBee_Wings/);
+    expect(() => createModels(DRONE_BEE_NODES.eyes)).toThrow(/DroneBee_Eyes/);
   });
 });
 
 describe('bee swarm', () => {
   it('stands each bee on the comb, back outwards, lifted by the cappings', () => {
-    const model = mergeWorkerBeeParts(createModel());
+    const model = createModels();
     const bee: BeePlacement = {
       type: 'worker',
       u: 0,
@@ -125,8 +154,34 @@ describe('bee swarm', () => {
     );
   });
 
+  it('draws each kind of bee on the face with its own parts, and only those present', () => {
+    const models = createModels();
+    const worker: BeePlacement = {
+      type: 'worker',
+      u: 0,
+      v: 0,
+      heading: 0,
+      scale: 1,
+      rise: 0,
+      walk: { radius: 0, speed: 0, phase: 0 },
+    };
+    const drone: BeePlacement = { ...worker, type: 'drone', u: 0.5 };
+    const mixed = createBeeSwarm([worker, drone, worker], models, 'brood', 'front');
+    const meshes = mixed.children as InstancedMesh[];
+
+    expect(meshes.map((mesh) => mesh.count)).toEqual([2, 2, 1, 1]);
+    expect(meshes.map((mesh) => mesh.material)).toEqual([
+      ...models.parts.worker.map((part) => part.material),
+      ...models.parts.drone.map((part) => part.material),
+    ]);
+    expect(meshes.every((mesh) => !mesh.castShadow && !mesh.frustumCulled)).toBe(true);
+    // Without drones, as on many super faces, a face keeps its two draw calls.
+    expect(createBeeSwarm([worker], models, 'super', 'front').children).toHaveLength(2);
+    disposeBeeSwarm(mixed);
+  });
+
   it('disposes private instance data without releasing shared model buffers', () => {
-    const model = mergeWorkerBeeParts(createModel());
+    const model = createModels();
     const bee: BeePlacement = {
       type: 'worker',
       u: 0,
@@ -140,7 +195,7 @@ describe('bee swarm', () => {
     const second = createBeeSwarm([bee], model, 'brood', 'back');
     const mesh = first.children[0] as InstancedMesh;
     const other = second.children[0] as InstancedMesh;
-    const shared = model.parts[0]?.geometry.getAttribute('position');
+    const shared = model.parts.worker[0]?.geometry.getAttribute('position');
     expect(mesh.geometry.getAttribute('position')).toBe(shared);
     expect(other.geometry.getAttribute('position')).toBe(shared);
 
@@ -148,7 +203,7 @@ describe('bee swarm', () => {
     expect(mesh.geometry.getAttribute('position')).toBeUndefined();
     expect(mesh.geometry.getIndex()).toBeNull();
     expect(other.geometry.getAttribute('position')).toBe(shared);
-    expect(model.parts[0]?.geometry.getAttribute('position')).toBe(shared);
+    expect(model.parts.worker[0]?.geometry.getAttribute('position')).toBe(shared);
     disposeBeeSwarm(second);
   });
 });

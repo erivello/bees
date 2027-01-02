@@ -32,10 +32,13 @@ import {
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { loadModel } from '../../core/assets';
 import { skipRaycast } from '../../core/pick';
-import type { BeePlacement } from '../../domain/bees';
+import { BEE_TYPES, type BeePlacement, type BeeType } from '../../domain/bees';
 import { combFaceSize, type FrameFace, type FrameKind } from '../../domain/comb';
 import { dimensions, millimetresToMetres, type HiveDimensions } from '../../domain/dimensions';
 import {
+  DRONE_BEE_MATERIALS,
+  DRONE_BEE_MODEL_FILE,
+  DRONE_BEE_NODES,
   WORKER_BEE_MATERIALS,
   WORKER_BEE_MODEL_FILE,
   WORKER_BEE_NODES,
@@ -95,39 +98,75 @@ function turnInPlane(
   return vec2(cosine.mul(y).sub(sine.mul(z)), sine.mul(y).add(cosine.mul(z)));
 }
 
-/** All the parts of the worker that share a material, as one geometry. */
-export interface WorkerBeePart {
+/** The file, nodes and materials each kind of bee is loaded from. */
+const BEE_CONTRACTS = {
+  worker: {
+    file: WORKER_BEE_MODEL_FILE,
+    nodes: WORKER_BEE_NODES,
+    materials: WORKER_BEE_MATERIALS,
+  },
+  drone: {
+    file: DRONE_BEE_MODEL_FILE,
+    nodes: DRONE_BEE_NODES,
+    materials: DRONE_BEE_MATERIALS,
+  },
+} as const;
+type BeeContract = (typeof BEE_CONTRACTS)[BeeType];
+
+/** All the parts of one kind of bee that share a material, as one geometry. */
+export interface BeePart {
   readonly geometry: BufferGeometry;
   readonly material: Material;
 }
 
 /**
- * The loaded worker bee, one part per material. Every part is drawn with one
- * InstancedMesh per comb face, never as one mesh per bee (ADR 0005).
+ * The loaded bees, one part per material for each kind. Every part is drawn with
+ * one InstancedMesh per comb face, never as one mesh per bee (ADR 0005).
  */
-export interface WorkerBeeModel {
-  readonly parts: readonly WorkerBeePart[];
+export interface BeeModels {
+  readonly parts: Readonly<Record<BeeType, readonly BeePart[]>>;
   /** Advances the shared shader clock only by visible, bounded frame time. */
   advance(seconds: number): void;
   pause(): void;
 }
 
 /**
- * Loads the worker bee GLB and merges its nodes by material, in the bee's own
- * space, with the feet at the origin and the body facing +Z: the nodes stay
+ * Loads the GLB of every kind of bee and merges its nodes by material, in the
+ * bee's own space, with the feet at the origin and the body facing +Z: the nodes stay
  * separate in the file, but a face of bees costs one draw call per material.
  * The parts are shared by every swarm for the whole session, so disposing a
  * swarm must not free them.
  */
-export async function loadWorkerBeeModel(): Promise<WorkerBeeModel> {
-  return mergeWorkerBeeParts(await loadModel(WORKER_BEE_MODEL_FILE));
+export async function loadBeeModels(): Promise<BeeModels> {
+  const [worker, drone] = await Promise.all([
+    loadModel(BEE_CONTRACTS.worker.file),
+    loadModel(BEE_CONTRACTS.drone.file),
+  ]);
+  return createBeeModels({ worker, drone });
 }
 
-/** Merges the nodes of a loaded worker by material, in the contract's order. */
-export function mergeWorkerBeeParts(model: Group): WorkerBeeModel {
-  const root = model.getObjectByName(WORKER_BEE_NODES.root);
+/** Prepares the loaded bees; they all move by one clock and one shader. */
+export function createBeeModels(models: Readonly<Record<BeeType, Group>>): BeeModels {
+  const animation = createBeeAnimation();
+  return {
+    parts: {
+      worker: mergeBeeParts(models.worker, BEE_CONTRACTS.worker, animation.vertexMotion),
+      drone: mergeBeeParts(models.drone, BEE_CONTRACTS.drone, animation.vertexMotion),
+    },
+    advance: animation.advance,
+    pause: animation.pause,
+  };
+}
+
+/** Merges the nodes of a loaded bee by material, in the contract's order. */
+function mergeBeeParts(
+  model: Group,
+  { file, nodes, materials }: BeeContract,
+  vertexMotion: Node<'vec3'>,
+): readonly BeePart[] {
+  const root = model.getObjectByName(nodes.root);
   if (!root) {
-    throw new Error(`Model ${WORKER_BEE_MODEL_FILE} has no "${WORKER_BEE_NODES.root}" node.`);
+    throw new Error(`Model ${file} has no "${nodes.root}" node.`);
   }
 
   model.updateMatrixWorld(true);
@@ -136,23 +175,21 @@ export function mergeWorkerBeeParts(model: Group): WorkerBeeModel {
 
   // The contract lists the sheer nodes from the comb outwards, so within one
   // bee the wings blend over the hair and the hair over the contact shadow.
-  const partNodes = Object.values(WORKER_BEE_NODES).filter(
-    (name) => name !== WORKER_BEE_NODES.root,
-  );
+  const partNodes = Object.values(nodes).filter((name) => name !== nodes.root);
   for (const name of partNodes) {
     const node = root.getObjectByName(name);
     if (!(node instanceof Mesh) || Array.isArray(node.material)) {
-      throw new Error(`Model ${WORKER_BEE_MODEL_FILE} needs one mesh and material in "${name}".`);
+      throw new Error(`Model ${file} needs one mesh and material in "${name}".`);
     }
     const material = node.material as Material;
     const geometry = (node.geometry as BufferGeometry).clone();
     geometry.applyMatrix4(rootInverse.clone().multiply(node.matrixWorld));
     const partCode =
-      name === WORKER_BEE_NODES.legs
+      name === nodes.legs
         ? PART.legs
-        : name === WORKER_BEE_NODES.antennae
+        : name === nodes.antennae
           ? PART.antennae
-          : name === WORKER_BEE_NODES.wings
+          : name === nodes.wings
             ? PART.wings
             : PART.body;
     geometry.setAttribute(
@@ -167,6 +204,34 @@ export function mergeWorkerBeeParts(model: Group): WorkerBeeModel {
     byMaterial.set(material.name, group);
   }
 
+  return [materials.body, materials.sheer].map((name) => {
+    const group = byMaterial.get(name);
+    if (!group) {
+      throw new Error(`Model ${file} has no "${name}" material.`);
+    }
+    const geometry = mergeGeometries(group.geometries) as BufferGeometry | null;
+    if (geometry === null) {
+      throw new Error(`Model ${file} has mismatched "${name}" meshes.`);
+    }
+    for (const source of group.geometries) {
+      source.dispose();
+    }
+    const material = new MeshStandardNodeMaterial().copy(group.material);
+    material.name = group.material.name;
+    material.positionNode = vertexMotion;
+    prepareMaterial(material, name === materials.sheer);
+    return { geometry, material };
+  });
+}
+
+/** The TSL motion every bee material shares, and the clock that drives it. */
+interface BeeAnimation {
+  readonly vertexMotion: Node<'vec3'>;
+  advance(seconds: number): void;
+  pause(): void;
+}
+
+function createBeeAnimation(): BeeAnimation {
   const time = uniform(0);
   const previousTime = uniform(0);
   const beeClock = createBeeClock();
@@ -228,27 +293,8 @@ export function mergeWorkerBeeParts(model: Group): WorkerBeeModel {
     return positionLocal.add(animatedPosition(time));
   })();
 
-  const parts = [WORKER_BEE_MATERIALS.body, WORKER_BEE_MATERIALS.sheer].map((name) => {
-    const group = byMaterial.get(name);
-    if (!group) {
-      throw new Error(`Model ${WORKER_BEE_MODEL_FILE} has no "${name}" material.`);
-    }
-    const geometry = mergeGeometries(group.geometries) as BufferGeometry | null;
-    if (geometry === null) {
-      throw new Error(`Model ${WORKER_BEE_MODEL_FILE} has mismatched "${name}" meshes.`);
-    }
-    for (const source of group.geometries) {
-      source.dispose();
-    }
-    const material = new MeshStandardNodeMaterial().copy(group.material);
-    material.name = group.material.name;
-    material.positionNode = vertexMotion;
-    prepareMaterial(material);
-    return { geometry, material };
-  });
-
   return {
-    parts,
+    vertexMotion,
     advance(seconds: number): void {
       beeClock.advance(seconds);
       previousTime.value = beeClock.previous;
@@ -264,10 +310,10 @@ export function mergeWorkerBeeParts(model: Group): WorkerBeeModel {
 const SHEER_ALPHA_FLOOR = 0.06;
 
 /** Sets what the GLB cannot say about how the two materials are drawn. */
-function prepareMaterial(material: Material): void {
+function prepareMaterial(material: Material, sheer: boolean): void {
   // The hive-sized occlusion radius would blacken a bee, as it does the comb.
   skipScreenSpaceAO(material);
-  if (material.name === WORKER_BEE_MATERIALS.sheer) {
+  if (sheer) {
     // The outlines live in the texture's alpha: without it the sheets would be
     // pale rectangles, so they stay hidden until the maps are applied.
     material.visible = false;
@@ -326,14 +372,14 @@ function beeMatrix(bee: BeePlacement, layout: FaceLayout): Matrix4 {
 }
 
 /**
- * Builds one InstancedMesh per worker part for a face, all sharing the same
- * per-bee matrices, so a face with a thousand bees costs one draw call per
- * part and not one per bee (ADR 0005). The caller hangs the group on that comb
- * face, so the bees of the face turned away are not drawn.
+ * Builds one InstancedMesh per bee part for a face, all the bees of a kind
+ * sharing the same matrices, so a face with a thousand bees costs two draw calls
+ * per kind of bee on it and not one per bee (ADR 0005). The caller hangs the
+ * group on that comb face, so the bees of the face turned away are not drawn.
  */
 export function createBeeSwarm(
   bees: readonly BeePlacement[],
-  model: WorkerBeeModel,
+  models: BeeModels,
   kind: FrameKind,
   face: FrameFace,
   dimensionsInUse: HiveDimensions = dimensions,
@@ -341,10 +387,23 @@ export function createBeeSwarm(
   const layout = faceLayout(kind, dimensionsInUse);
   const group = new Group();
   group.name = `Bees_${face}`;
-  if (bees.length === 0) {
-    return group;
+  for (const type of BEE_TYPES) {
+    const sameKind = bees.filter((bee) => bee.type === type);
+    // Many super faces have no drone: they must not pay for empty draws.
+    if (sameKind.length > 0) {
+      group.add(...beeMeshes(sameKind, models.parts[type], layout, `${type}_${face}`));
+    }
   }
+  return group;
+}
 
+/** The instanced meshes of one kind of bee on a face, one per part. */
+function beeMeshes(
+  bees: readonly BeePlacement[],
+  parts: readonly BeePart[],
+  layout: FaceLayout,
+  label: string,
+): InstancedMesh[] {
   const matrices = bees.map((bee) => beeMatrix(bee, layout).clone());
   // The merged vertex buffers stay shared; only the per-swarm motion attribute
   // and a light geometry wrapper are private to each face.
@@ -355,7 +414,7 @@ export function createBeeSwarm(
       index * 4,
     );
   });
-  for (const [index, part] of model.parts.entries()) {
+  return parts.map((part, index) => {
     const geometry = new BufferGeometry();
     geometry.setIndex(part.geometry.getIndex());
     for (const [name, buffer] of Object.entries(part.geometry.attributes)) {
@@ -363,7 +422,7 @@ export function createBeeSwarm(
     }
     geometry.setAttribute('beeMotion', new InstancedBufferAttribute(motion, 4));
     const mesh = new InstancedMesh(geometry, part.material, bees.length);
-    mesh.name = `BeePart_${index}_${face}`;
+    mesh.name = `BeePart_${index}_${label}`;
     mesh.castShadow = false;
     mesh.receiveShadow = false;
     // Bees do not answer rays yet: identifying one arrives with a later slice,
@@ -376,14 +435,12 @@ export function createBeeSwarm(
     // The seeded path stays inside the face, but the static instance bounds do
     // not include shader motion. The comb face controls visibility instead.
     mesh.frustumCulled = false;
-    group.add(mesh);
-  }
-
-  return group;
+    return mesh;
+  });
 }
 
 /**
- * Frees a swarm's instance buffers. The worker geometries and materials are
+ * Frees a swarm's instance buffers. The bee geometries and materials are
  * shared for the session, so they stay.
  */
 export function disposeBeeSwarm(swarm: Group): void {

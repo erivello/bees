@@ -25,6 +25,11 @@
       "name": "worker-bee",
       "materials": ["BeeBody", "BeeWing"],
       "maps": ["basecolor", "normal", "roughness", "ao"]
+    },
+    {
+      "name": "drone-bee",
+      "materials": ["DroneBody", "DroneWing"],
+      "maps": ["basecolor", "normal", "roughness", "ao"]
     }
   ]
 }

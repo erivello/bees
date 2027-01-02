@@ -288,12 +288,48 @@ export function combContentAt(
   y: number,
   dimensionsInUse: HiveDimensions = dimensions,
 ): CellContent {
+  const { row, column } = combCellUnder(comb, x, y, dimensionsInUse);
+  return comb.cells[row * comb.columns + column] ?? 'empty';
+}
+
+/**
+ * How much of the comb around a point holds one content, from 0 to 1: the share
+ * of the cells up to `reach` rows and columns away from the one under the point.
+ * Cells beyond the edge of the comb count as holding something else.
+ */
+export function combContentShare(
+  comb: Comb,
+  content: CellContent,
+  x: number,
+  y: number,
+  reach: number,
+  dimensionsInUse: HiveDimensions = dimensions,
+): number {
+  const { row, column } = combCellUnder(comb, x, y, dimensionsInUse);
+  const lastRow = Math.min(comb.rows - 1, row + reach);
+  const lastColumn = Math.min(comb.columns - 1, column + reach);
+  let found = 0;
+  for (let near = Math.max(0, row - reach); near <= lastRow; near += 1) {
+    for (let beside = Math.max(0, column - reach); beside <= lastColumn; beside += 1) {
+      if (comb.cells[near * comb.columns + beside] === content) found += 1;
+    }
+  }
+  return found / (2 * reach + 1) ** 2;
+}
+
+/** The cell under a point of a comb face, or the nearest one to a point outside. */
+function combCellUnder(
+  comb: Comb,
+  x: number,
+  y: number,
+  dimensionsInUse: HiveDimensions,
+): { row: number; column: number } {
   const cellSize = combCellSize('worker', dimensionsInUse);
   const clamp = (value: number, count: number): number =>
     Math.min(count - 1, Math.max(0, Math.round(value)));
   const row = clamp((comb.rows - 1) / 2 - y / combRowSpacing(cellSize), comb.rows);
   const column = clamp(x / cellSize + (comb.columns - 1) / 2 - (row % 2) * 0.5, comb.columns);
-  return comb.cells[row * comb.columns + column] ?? 'empty';
+  return { row, column };
 }
 
 /** How many cells one comb face holds, from the frame and comb measures. */
