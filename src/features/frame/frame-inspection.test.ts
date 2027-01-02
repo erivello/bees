@@ -1557,6 +1557,10 @@ describe('comb preparation before a lift (R16)', () => {
         preparationDraws += 1;
         expect(preparationDraws).toBeLessThanOrEqual(12);
       }
+      expect(preparationDraws).toBe(
+        kind === 'brood' && frameNumber === 4 ? 10 : kind === 'brood' ? 6 : 5,
+      );
+      expect(front.getObjectByName('Bees_front')).toBeDefined();
       const cells =
         kind === 'brood' ? broodComb(frameNumber, 'front') : superComb(frameNumber, 'front');
       expect(faceMeshes(front).reduce((total, mesh) => total + mesh.count, 0)).toBe(
@@ -1589,6 +1593,7 @@ describe('comb preparation before a lift (R16)', () => {
       }
       expect(sawHiddenUpload).toBe(true);
       expect(back.position.y).toBe(0);
+      expect(back.getObjectByName('Bees_back')).toBeDefined();
       const drawn = [drawnCells(front), drawnCells(back)].sort((a, b) => a - b);
       expect(drawn[1]).toBeGreaterThan(8 * (drawn[0] ?? 0));
       const otherCells =
@@ -1620,6 +1625,62 @@ describe('comb preparation before a lift (R16)', () => {
     harness.inspection.dispose();
     expect(instanceDisposed).toBe(true);
     expect(geometryDisposed).toBe(true);
+    expect(harness.frame.getObjectByName('Comb')).toBeUndefined();
+  });
+
+  it('places workers, selects routes and builds buffers in different draws', () => {
+    const harness = createHarness({ frameNumber: 4 });
+    expect(harness.inspection.liftNextFrame()).toBe(true);
+    const comb = harness.frame.getObjectByName('Comb') as Group;
+    expect(comb.getObjectByName('Bees_front')).toBeUndefined();
+    for (let draw = 1; draw <= 5; draw += 1) {
+      harness.inspection.updateView();
+      expect(comb.getObjectByName('Bees_front')).toBeUndefined();
+      expect(comb.position.y).toBe(COMB_OFFSCREEN_Y);
+    }
+    harness.inspection.updateView(); // Only now are the instance buffers built.
+    expect(comb.getObjectByName('Bees_front')).toBeDefined();
+    expect(comb.position.y).toBe(COMB_OFFSCREEN_Y);
+    while (harness.inspection.isPreparing) harness.inspection.updateView();
+    for (let draw = 1; draw <= 3; draw += 1) {
+      harness.inspection.updateView();
+      expect(comb.getObjectByName('Bees_back')).toBeUndefined();
+      expect(harness.inspection.turnFrame()).toBe(false);
+    }
+    harness.inspection.updateView(); // The second face builds its buffers separately too.
+    expect(comb.getObjectByName('Bees_back')).toBeDefined();
+    expect((comb.getObjectByName('Comb_back') as Group).position.y).toBe(COMB_OFFSCREEN_Y);
+
+    // Revealing the comb turns culling back on for its cells, not for the bees,
+    // which the shader moves out of the bounds the renderer knows.
+    for (let draw = 1; draw <= 30; draw += 1) harness.inspection.updateView();
+    for (const face of ['front', 'back']) {
+      const bees = comb.getObjectByName(`Bees_${face}`) as Group;
+      expect(bees.children.some((mesh) => mesh.frustumCulled)).toBe(false);
+    }
+    expect(comb.getObjectByName('Comb_empty_front')?.frustumCulled).toBe(true);
+    harness.inspection.dispose();
+  });
+
+  it('releases the first swarm and an unfinished second face on interruption', () => {
+    const harness = createHarness({ frameNumber: 4 });
+    expect(harness.inspection.liftNextFrame()).toBe(true);
+    for (let step = 0; harness.inspection.isPreparing; step += 1) {
+      expect(step).toBeLessThan(12);
+      harness.inspection.updateView();
+    }
+    harness.inspection.updateView(); // Starts the second face's placement.
+    const swarm = harness.frame.getObjectByName('Bees_front') as Group;
+    const meshes = swarm.children as InstancedMesh[];
+    let disposed = 0;
+    meshes.forEach((mesh) =>
+      mesh.addEventListener('dispose', () => {
+        disposed += 1;
+      }),
+    );
+    expect(harness.frame.getObjectByName('Bees_back')).toBeUndefined();
+    harness.inspection.dispose();
+    expect(disposed).toBe(2);
     expect(harness.frame.getObjectByName('Comb')).toBeUndefined();
   });
 

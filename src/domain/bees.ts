@@ -134,6 +134,8 @@ const NEIGHBOUR_CLEARANCE = 3;
 const ROUTE_CHECK_SECONDS = [1, 2, 3, 4, 5, 6, 8, 10, 12, 16] as const;
 /** At most one close encounter across all nearby bees and sampled times. */
 const MAX_ROUTE_CONFLICTS = 1;
+/** Maximum workers whose routes and capping clearances are resolved per draw. */
+const ROUTES_PER_STEP = 500;
 
 /**
  * Separate salts for placement and routes, independent of comb-cell contents;
@@ -360,7 +362,7 @@ function chooseWalk(
  * comes from the seeded generator, so the same seed always gives the same swarm
  * (ADR 0004).
  */
-function placeWorkers(
+function* placeWorkers(
   count: number,
   comb: Comb,
   size: { width: number; height: number },
@@ -368,7 +370,7 @@ function placeWorkers(
   random: () => number,
   walkRandom: () => number,
   dimensionsInUse: HiveDimensions,
-): BeePlacement[] {
+): Generator<'placement' | 'routes', BeePlacement[]> {
   const { workerBee } = dimensionsInUse;
   const halfLength = workerBeeLength(workerBee) / 2;
   // Farther apart than this, no two of the points along the bodies can touch.
@@ -433,6 +435,7 @@ function placeWorkers(
   // be compared to stationary neighbours on both earlier and later rows.
   const grid = walkGrid(bees, size, dimensionsInUse.comb.cellSize * WALK_RADIUS_CELLS * 2);
   const intentions = bees.map(() => walkRandom() < WALKER_FRACTION);
+  yield 'placement';
   for (let index = 0; index < bees.length; index += 1) {
     const bee = bees[index] as BeePlacement;
     const walk = intentions[index]
@@ -479,9 +482,69 @@ function placeWorkers(
       rise,
       walk: walk.radius > 0 ? walk : { ...walk, phase: bee.heading },
     };
+    if ((index + 1) % ROUTES_PER_STEP === 0 && index + 1 < bees.length) yield 'routes';
   }
 
   return bees;
+}
+
+/** Pure, deterministic preparation; each call performs only one bounded stage. */
+export interface FaceBeePreparation {
+  readonly stage: 'pending' | 'placement' | 'routes' | 'ready' | 'disposed';
+  readonly bees: readonly BeePlacement[] | null;
+  step(): boolean;
+  dispose(): void;
+}
+
+export function prepareFaceBees(
+  kind: FrameKind,
+  frameNumber: number,
+  face: FrameFace,
+  colonySeed: number = SPRING_COLONY_SEED,
+  dimensionsInUse: HiveDimensions = dimensions,
+): FaceBeePreparation {
+  const role = frameRole(kind, frameNumber, dimensionsInUse);
+  const generate = kind === 'super' ? superComb : broodComb;
+  const size = combFaceSize(kind, dimensionsInUse);
+  const count = beesPerFace(kind, frameNumber, dimensionsInUse);
+  const verticalMin = role === 'side' ? combFoundationTop(dimensionsInUse) : -1;
+  const seed = frameFaceSeed(kind, frameNumber, face, colonySeed);
+  function* steps(): Generator<'placement' | 'routes', BeePlacement[]> {
+    return yield* placeWorkers(
+      count,
+      generate(frameNumber, face, dimensionsInUse),
+      size,
+      verticalMin,
+      mulberry32((seed ^ BEE_SEED_SALT) >>> 0),
+      mulberry32((seed ^ WALK_SEED_SALT) >>> 0),
+      dimensionsInUse,
+    );
+  }
+  const work = steps();
+  let stage: FaceBeePreparation['stage'] = 'pending';
+  let bees: readonly BeePlacement[] | null = null;
+  return {
+    get stage() {
+      return stage;
+    },
+    get bees() {
+      return bees;
+    },
+    step(): boolean {
+      if (stage === 'ready') return true;
+      if (stage === 'disposed') return false;
+      const next = work.next();
+      stage = next.done ? 'ready' : next.value;
+      if (next.done) bees = next.value;
+      return next.done === true;
+    },
+    dispose(): void {
+      if (stage === 'disposed') return;
+      work.return([]);
+      bees = null;
+      stage = 'disposed';
+    },
+  };
 }
 
 /**
@@ -497,19 +560,11 @@ export function faceBees(
   colonySeed: number = SPRING_COLONY_SEED,
   dimensionsInUse: HiveDimensions = dimensions,
 ): readonly BeePlacement[] {
-  const role = frameRole(kind, frameNumber, dimensionsInUse);
-  const generate = kind === 'super' ? superComb : broodComb;
-  return placeWorkers(
-    beesPerFace(kind, frameNumber, dimensionsInUse),
-    generate(frameNumber, face, dimensionsInUse),
-    combFaceSize(kind, dimensionsInUse),
-    // On a side frame the lower part is still smooth undrawn foundation, so its
-    // workers stay on the new comb above the same limit the cells use (R2.b).
-    role === 'side' ? combFoundationTop(dimensionsInUse) : -1,
-    mulberry32((frameFaceSeed(kind, frameNumber, face, colonySeed) ^ BEE_SEED_SALT) >>> 0),
-    mulberry32((frameFaceSeed(kind, frameNumber, face, colonySeed) ^ WALK_SEED_SALT) >>> 0),
-    dimensionsInUse,
-  );
+  const preparation = prepareFaceBees(kind, frameNumber, face, colonySeed, dimensionsInUse);
+  while (!preparation.step()) {
+    /* Synchronous use for callers that need a completed face. */
+  }
+  return preparation.bees as readonly BeePlacement[];
 }
 
 /** The workers on both faces of a frame. */

@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { beeHeadingAt, beePositionAt, beesPerFace, frameBees } from './bees';
+import {
+  beeHeadingAt,
+  beePositionAt,
+  beesPerFace,
+  frameBees,
+  faceBees,
+  prepareFaceBees,
+} from './bees';
 import {
   broodComb,
   cappingRise,
@@ -14,6 +21,43 @@ import { dimensions, workerBeeLength } from './dimensions';
 const CENTRAL_BROOD_FRAME = 5;
 
 describe('frame bees (SPEC §5, ADR 0004)', () => {
+  it('prepares placement and bounded route slices in separate steps with the same result', () => {
+    for (const [kind, frame, face] of [
+      ['brood', 4, 'front'],
+      ['brood', 1, 'back'],
+      ['super', 5, 'front'],
+    ] as const) {
+      const preparation = prepareFaceBees(kind, frame, face);
+      expect(preparation.stage).toBe('pending');
+      expect(preparation.bees).toBeNull();
+      expect(preparation.step()).toBe(false);
+      expect(preparation.stage).toBe('placement');
+      expect(preparation.bees).toBeNull();
+      if (kind === 'brood' && frame === 4) {
+        expect(preparation.step()).toBe(false);
+        expect(preparation.stage).toBe('routes');
+      }
+      expect(preparation.step()).toBe(true);
+      expect(preparation.stage).toBe('ready');
+      expect(preparation.bees).toEqual(faceBees(kind, frame, face));
+      expect(preparation.step()).toBe(true);
+      preparation.dispose();
+      expect(preparation.bees).toBeNull();
+      expect(preparation.step()).toBe(false);
+    }
+  });
+
+  it('can abandon placement or a route slice without producing a partial swarm', () => {
+    for (const steps of [0, 1, 2]) {
+      const preparation = prepareFaceBees('brood', 4, 'back');
+      for (let index = 0; index < steps; index += 1) preparation.step();
+      preparation.dispose();
+      expect(preparation.stage).toBe('disposed');
+      expect(preparation.bees).toBeNull();
+      expect(preparation.step()).toBe(false);
+    }
+  });
+
   it('gives each face of a central brood frame about 1000 workers', () => {
     expect(beesPerFace('brood', CENTRAL_BROOD_FRAME)).toBe(1000);
 
