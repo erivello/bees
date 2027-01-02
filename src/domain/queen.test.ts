@@ -246,6 +246,15 @@ describe('the other bees on the face of the queen', () => {
     }
   });
 
+  it('cover the top of the comb from side to side, as on every other face', () => {
+    for (const { bees } of SEEDED) {
+      for (const from of [-1, -0.5, 0, 0.5]) {
+        const top = bees.filter(({ u, v }) => v > 0.9 && u >= from && u < from + 0.5);
+        expect(top.length).toBeGreaterThanOrEqual(6);
+      }
+    }
+  });
+
   it('never stand on her or her court, nor walk through them', () => {
     const { width, height } = combFaceSize('brood');
     for (const { court, bees } of SEEDED) {

@@ -459,12 +459,13 @@ function packingGrid(count: number, size: { width: number; height: number }, ver
     x: ((-1 + ((index % columns) + 0.5) * uStep) * size.width) / 2,
     y: ((verticalMin + (Math.floor(index / columns) + 0.5) * vStep) * size.height) / 2,
   }));
-  return { columns, uStep, vStep, places };
+  return { columns, rows, uStep, vStep, places };
 }
 
 /**
  * The packing grid of the queen's face: a little denser, so that leaving out the
- * places on the ground of her court still gives `count` bees.
+ * places on the ground of her court still gives `count` bees. Every row is full:
+ * a last row with a few bees would leave the top of the comb bare.
  */
 function packingGridAround(
   count: number,
@@ -473,9 +474,6 @@ function packingGridAround(
   verticalMin: number,
   worker: BodySize,
 ) {
-  const { ground } = court;
-  const distance = ({ x, y }: { x: number; y: number }): number =>
-    Math.hypot(x - ground.x, y - ground.y);
   const point: BodySize = {
     ...worker,
     halfLength: 0,
@@ -483,6 +481,10 @@ function packingGridAround(
   };
   for (let total = count; ;) {
     const grid = packingGrid(total, size, verticalMin);
+    if (total < grid.columns * grid.rows) {
+      total = grid.columns * grid.rows;
+      continue;
+    }
     const free = grid.places.flatMap((place, index) =>
       court.intrusion(bodyAt(point, place.x, place.y, 0)) > 0 ? [] : [index],
     );
@@ -491,13 +493,9 @@ function packingGridAround(
       total += count - free.length;
       continue;
     }
-    // A new row can free more places than needed: give up those nearest to her.
-    free.sort(
-      (one, other) =>
-        distance(grid.places[other] as { x: number; y: number }) -
-        distance(grid.places[one] as { x: number; y: number }),
-    );
-    const kept = new Set(free.slice(0, count));
+    // Full rows give more places than needed: leave out a few, evenly spaced.
+    const upTo = (place: number): number => Math.floor((place * count) / free.length);
+    const kept = new Set(free.filter((_, place) => upTo(place + 1) > upTo(place)));
     return { ...grid, isTaken: (index: number): boolean => !kept.has(index) };
   }
 }
