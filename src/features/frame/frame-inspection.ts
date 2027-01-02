@@ -3,6 +3,7 @@ import {
   BoxGeometry,
   Group,
   InstancedMesh,
+  MathUtils,
   Mesh,
   Quaternion,
   Vector2,
@@ -13,7 +14,7 @@ import {
 } from 'three';
 import type { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { t } from '../../core/i18n';
-import { ScenePicker, isPartOf, skipRaycast } from '../../core/pick';
+import { ScenePicker, canvasCoordinates, isPartOf, skipRaycast } from '../../core/pick';
 import { dimensions, millimetresToMetres } from '../../domain/dimensions';
 import {
   isCellContent,
@@ -24,6 +25,14 @@ import {
 } from '../../domain/comb';
 import { prepareFaceBees, type FaceBeePreparation } from '../../domain/bees';
 import { cellInfoKeys } from '../../domain/cell-info';
+import {
+  cameraScale,
+  clampZoom,
+  moveCloseUp,
+  type CloseUpView,
+  type FrameExtent,
+  type FramePoint,
+} from '../../domain/close-up-view';
 import { frameRackSlotPosition, nextFreeFrameRackSlot } from '../../domain/frame-rack';
 import {
   BROOD_FRAME_NODES,
@@ -47,10 +56,9 @@ const RETURN_DURATION_SECONDS = 0.7;
 const TURN_DURATION_SECONDS = 0.6;
 /** How fast a wheel notch moves the close-up camera, per pixel of scroll. */
 const WHEEL_ZOOM_RATE = 0.0015;
-/** Closest and farthest the close-up camera can get to the held frame. */
-const ZOOM_MIN_SCALE = 0.4;
-const ZOOM_MAX_SCALE = 2.2;
 const TAP_TOLERANCE_PIXELS = 8;
+/** `PointerEvent.button` of the right mouse button. */
+const RIGHT_BUTTON = 2;
 const DRAG_RADIANS_PER_PIXEL = 0.008;
 /** How far the close-up camera rises above the held frame, per metre of distance. */
 const CAMERA_RISE_RATIO = 0.08;
@@ -181,8 +189,8 @@ export interface FrameInspection {
   /** Whether a frame is out of the box in the close-up view. */
   readonly isHeld: boolean;
   /**
-   * The world-space centre of the frame in hand, for the depth of field, or
-   * null when no frame is held (SPEC §12.1).
+   * The world-space point of the frame in hand the close-up looks at, for the
+   * depth of field, or null when no frame is held (SPEC §12.1).
    */
   readonly focusPoint: Vector3 | null;
   /**
@@ -246,8 +254,8 @@ interface HeldFrame {
   readonly savedTarget: Vector3;
   /** Vector from the frame to the close-up camera at the default zoom. */
   readonly cameraOffset: Vector3;
-  /** Multiplier of `cameraOffset`: 1 at the default distance. */
-  zoom: number;
+  /** The point of the frame in the middle of the view, and the zoom. */
+  view: CloseUpView;
   /** The camera-facing face is built; its offscreen draw runs on this tick. */
   firstFaceBuilt: boolean;
   /** Both faces have had a complete draw; turn and rack can be offered. */
@@ -260,6 +268,14 @@ interface HeldFrame {
   readonly firstFace: FrameFace;
   liftFinished: boolean;
   finishLift: () => void;
+}
+
+/** A two-finger gesture in progress. */
+interface Pinch {
+  readonly startSpan: number;
+  readonly startZoom: number;
+  /** The point between the fingers at the last move. */
+  middle: Vector2;
 }
 
 interface PickedFrame {
@@ -295,7 +311,8 @@ function isTopBarHit(object: Object3D, frame: Object3D, kind: FrameKind): boolea
 /**
  * Lifts a brood or super frame out of its box and holds it in a close-up view:
  * the top bar is tapped, the frame rises clear of the rim with a GSAP tween, the
- * camera follows, dragging turns the frame freely, wheel or pinch zooms,
+ * camera follows, dragging turns the frame freely, wheel or pinch zooms, two
+ * fingers or the right button move the view across the frame,
  * "Gira" turns it over about the vertical axis, "Appendi al cavalletto" hangs it
  * on the rack and a button puts it back in its own slot. A frame already on the
  * rack is taken back into the hand by touching it. Brood frames need the super
@@ -348,7 +365,10 @@ export function createFrameInspection(options: FrameInspectionOptions): FrameIns
   let lastX = 0;
   let lastY = 0;
   const activePointers = new Map<number, Vector2>();
-  let pinchSpan: number | null = null;
+  let pinch: Pinch | null = null;
+  /** The pointer moving the view with the right button, and where it was last. */
+  let panPointerId: number | null = null;
+  const panPoint = new Vector2();
   /** Whether the identification card is on screen, to avoid hiding it twice. */
   let cellCardVisible = false;
 
@@ -592,7 +612,7 @@ export function createFrameInspection(options: FrameInspectionOptions): FrameIns
       savedCameraPosition,
       savedTarget,
       cameraOffset,
-      zoom: 1,
+      view: { centre: { y: 0, z: 0 }, zoom: 1 },
       firstFaceBuilt: fromRack,
       bothFacesSubmitted: fromRack,
       otherFaceBuilt: fromRack,
@@ -691,6 +711,12 @@ export function createFrameInspection(options: FrameInspectionOptions): FrameIns
       });
     }
     overlay.showFrameControls(label, actions);
+    overlay.setStatus(t('frame.hint'));
+  }
+
+  function hideHeldControls(): void {
+    overlay.hideFrameControls();
+    overlay.setStatus(t('scene.hint'));
   }
 
   /**
@@ -709,7 +735,7 @@ export function createFrameInspection(options: FrameInspectionOptions): FrameIns
       return false;
     }
     hideCellCard();
-    overlay.hideFrameControls();
+    hideHeldControls();
 
     rack.updateWorldMatrix(true, true);
     const slotPosition = frameRackSlotPosition(hanging.kind, slot);
@@ -717,6 +743,7 @@ export function createFrameInspection(options: FrameInspectionOptions): FrameIns
       new Vector3(slotPosition.x, slotPosition.y + hanging.halfFrame, slotPosition.z),
     );
     const startQuaternion = hanging.pivot.quaternion.clone();
+    const { centre } = hanging.view;
     const turn = { progress: 0 };
 
     const timeline = gsap.timeline();
@@ -729,8 +756,10 @@ export function createFrameInspection(options: FrameInspectionOptions): FrameIns
         progress: 1,
         duration: UPRIGHT_DURATION_SECONDS,
         ease: 'sine.inOut',
-        onUpdate: () =>
-          hanging.pivot.quaternion.slerpQuaternions(startQuaternion, rackQuaternion, turn.progress),
+        onUpdate: () => {
+          hanging.pivot.quaternion.slerpQuaternions(startQuaternion, rackQuaternion, turn.progress);
+          recentre(hanging, centre, turn.progress);
+        },
       },
       0,
     );
@@ -802,7 +831,8 @@ export function createFrameInspection(options: FrameInspectionOptions): FrameIns
    * Turns the held frame over the way a beekeeper does: a half turn around the
    * vertical axis through its top bar, so the comb stays vertical throughout
    * (R9.b). A press while another turn or the lift/return runs is ignored, and
-   * every press flips the face shown, also after a free drag.
+   * every press flips the face shown, also after a free drag. The view goes back
+   * to the middle of the frame on the way, and keeps its zoom.
    */
   function turnFrame(): boolean {
     if (held === null || motion !== null) {
@@ -812,10 +842,12 @@ export function createFrameInspection(options: FrameInspectionOptions): FrameIns
     const turning = held;
     const start = turning.pivot.quaternion.clone();
     const yaw = new Quaternion();
+    const { centre } = turning.view;
     const turn = { progress: 0 };
     const apply = (): void => {
       yaw.setFromAxisAngle(WORLD_UP, Math.PI * turn.progress);
       turning.pivot.quaternion.copy(start).premultiply(yaw);
+      recentre(turning, centre, turn.progress);
     };
 
     const timeline = gsap.timeline();
@@ -843,9 +875,10 @@ export function createFrameInspection(options: FrameInspectionOptions): FrameIns
     }
     hideCellCard();
     const returning = held;
-    overlay.hideFrameControls();
+    hideHeldControls();
 
     const startQuaternion = returning.pivot.quaternion.clone();
+    const { centre } = returning.view;
     const neutralQuaternion = new Quaternion();
     const returnCentre = homeCentre(returning.home, returning.halfFrame);
     const turn = { progress: 0 };
@@ -866,6 +899,7 @@ export function createFrameInspection(options: FrameInspectionOptions): FrameIns
             neutralQuaternion,
             turn.progress,
           );
+          recentre(returning, centre, turn.progress);
         },
       },
       0,
@@ -947,21 +981,101 @@ export function createFrameInspection(options: FrameInspectionOptions): FrameIns
     rotation.setFromAxisAngle(cameraRight, deltaY * DRAG_RADIANS_PER_PIXEL);
     held.pivot.quaternion.premultiply(rotation);
 
+    // A moved view stays on its point of the comb while the frame turns.
+    placeCamera(held);
     options.requestRender();
   }
 
-  /** Moves the close-up camera closer to or farther from the comb (R9.c). */
-  function zoomBy(factor: number): void {
+  /** The point of the frame in the middle of the view, in the world. */
+  function viewCentre(frame: HeldFrame): Vector3 {
+    const { y, z } = frame.view.centre;
+    return new Vector3(0, y, z).applyQuaternion(frame.pivot.quaternion).add(frame.pivot.position);
+  }
+
+  /** How far the view reaches over the frame, and where the camera cannot go. */
+  function frameExtent({ kind, halfFrame }: HeldFrame): FrameExtent {
+    const box = kind === 'super' ? dimensions.superBox : dimensions.broodBox;
+    const { comb, droneBee } = dimensions;
+    const faceDepth = comb.midribThickness / 2 + comb.cellDepth;
+    // The tallest thing on the comb is a drone standing on a drone capping.
+    const standing = comb.droneCappingHeight + droneBee.bodyHeight + droneBee.furLength;
+    // From the camera to a corner of its near plane, which cuts what it enters.
+    const halfView = Math.tan(MathUtils.degToRad(camera.fov) / 2);
+    const clearance = camera.near * Math.hypot(1, halfView, halfView * camera.aspect);
+    return {
+      halfHeight: halfFrame,
+      halfWidth: millimetresToMetres(box.frameWidth) / 2,
+      faceDepth: millimetresToMetres(faceDepth),
+      keepOut: {
+        x: millimetresToMetres(faceDepth + standing) + clearance,
+        y: halfFrame + clearance,
+        z: millimetresToMetres(box.topBarLength) / 2 + clearance,
+      },
+    };
+  }
+
+  /**
+   * Points the close-up camera at the middle of the view. It always looks the
+   * same way, so only its position follows the view and the turned frame, and
+   * it never stands inside the frame.
+   */
+  function placeCamera(frame: HeldFrame): void {
+    const offset = frame.cameraOffset
+      .clone()
+      .applyQuaternion(frame.pivot.quaternion.clone().invert());
+    const scale = cameraScale(frame.view, offset, frameExtent(frame));
+    controls.target.copy(viewCentre(frame));
+    camera.position.copy(controls.target).addScaledVector(frame.cameraOffset, scale);
+    camera.lookAt(controls.target);
+  }
+
+  /**
+   * Brings the view back to the middle of the frame while the frame turns on its
+   * own. Cubed, so it is almost centred by the time the frame is edge-on, where
+   * the camera would otherwise have to back away farther.
+   */
+  function recentre(frame: HeldFrame, from: FramePoint, progress: number): void {
+    const left = (1 - progress) ** 3;
+    frame.view = { centre: { y: from.y * left, z: from.z * left }, zoom: frame.view.zoom };
+    placeCamera(frame);
+  }
+
+  /** The ray through a point of the page, in the axes of a turned frame. */
+  function frameRay(point: Vector2, toFrame: Quaternion): Vector3 {
+    const { x, y } = canvasCoordinates(point.x, point.y, domElement, new Vector2());
+    const halfHeight = Math.tan(MathUtils.degToRad(camera.fov) / 2);
+    return new Vector3(x * halfHeight * camera.aspect, y * halfHeight, -1)
+      .applyQuaternion(camera.quaternion)
+      .applyQuaternion(toFrame);
+  }
+
+  /**
+   * Zooms the close-up view and moves it across the frame in one step, keeping
+   * the comb that was under `from` under `to` (R9.c, SPEC §6.3).
+   */
+  function moveView(from: Vector2, to: Vector2, zoom: number): void {
     if (held === null) {
       return;
     }
-    const next = Math.min(ZOOM_MAX_SCALE, Math.max(ZOOM_MIN_SCALE, held.zoom * factor));
-    if (next === held.zoom) {
+    const panned = !from.equals(to);
+    if (!panned && clampZoom(zoom) === held.view.zoom) {
       return;
     }
-    held.zoom = next;
-    camera.position.copy(controls.target).addScaledVector(held.cameraOffset, held.zoom);
-    camera.lookAt(controls.target);
+    if (panned) {
+      hideCellCard();
+    }
+    const toFrame = held.pivot.quaternion.clone().invert();
+    held.view = moveCloseUp(
+      held.view,
+      {
+        cameraOffset: held.cameraOffset.clone().applyQuaternion(toFrame),
+        from: frameRay(from, toFrame),
+        to: frameRay(to, toFrame),
+        zoom,
+      },
+      frameExtent(held),
+    );
+    placeCamera(held);
     options.requestRender();
   }
 
@@ -970,23 +1084,51 @@ export function createFrameInspection(options: FrameInspectionOptions): FrameIns
       return;
     }
     event.preventDefault();
-    zoomBy(Math.exp(event.deltaY * WHEEL_ZOOM_RATE));
+    const point = new Vector2(event.clientX, event.clientY);
+    moveView(point, point, held.view.zoom * Math.exp(event.deltaY * WHEEL_ZOOM_RATE));
   }
 
-  function pinchDistance(): number {
-    const points = [...activePointers.values()];
-    const first = points[0];
-    const second = points[1];
-    if (!first || !second) {
-      return 0;
+  /** The right button moves the view of a held frame, so it opens no menu. */
+  function onContextMenu(event: Event): void {
+    if (held !== null) {
+      event.preventDefault();
     }
-    return Math.hypot(first.x - second.x, first.y - second.y);
   }
 
-  function beginPinch(): void {
-    pinchSpan = pinchDistance();
+  /** The distance between the first two fingers and the point between them. */
+  function pinchPose(): { span: number; middle: Vector2 } | null {
+    const [first, second] = [...activePointers.values()];
+    if (!first || !second) {
+      return null;
+    }
+    return { span: first.distanceTo(second), middle: first.clone().lerp(second, 0.5) };
+  }
+
+  function beginPinch(frame: HeldFrame): void {
+    const pose = pinchPose();
+    pinch = pose && {
+      startSpan: pose.span,
+      startZoom: frame.view.zoom,
+      middle: pose.middle,
+    };
     rotating = false;
     pressPointerId = null;
+    panPointerId = null;
+  }
+
+  /**
+   * The zoom follows the span since the gesture began, not since the last move:
+   * the fingers report one at a time, so at a zoom limit the small changes of
+   * span of a plain pan would otherwise add up to a zoom.
+   */
+  function movePinch(current: Pinch): void {
+    const pose = pinchPose();
+    if (!pose) {
+      return;
+    }
+    const scale = pose.span > 0 && current.startSpan > 0 ? current.startSpan / pose.span : 1;
+    moveView(current.middle, pose.middle, current.startZoom * scale);
+    current.middle = pose.middle;
   }
 
   function handleTap(event: PointerEvent): void {
@@ -1010,7 +1152,17 @@ export function createFrameInspection(options: FrameInspectionOptions): FrameIns
     activePointers.set(event.pointerId, new Vector2(event.clientX, event.clientY));
 
     if (held !== null && motion === null && activePointers.size >= 2) {
-      beginPinch();
+      beginPinch(held);
+      return;
+    }
+
+    if (held !== null && motion === null && event.isPrimary && event.button === RIGHT_BUTTON) {
+      panPointerId = event.pointerId;
+      panPoint.set(event.clientX, event.clientY);
+      pressPointerId = null;
+      rotating = false;
+      // The drag goes on, and its end is seen, also outside the canvas.
+      domElement.setPointerCapture(event.pointerId);
       return;
     }
 
@@ -1036,12 +1188,18 @@ export function createFrameInspection(options: FrameInspectionOptions): FrameIns
       tracked.set(event.clientX, event.clientY);
     }
 
-    if (held !== null && motion === null && pinchSpan !== null && activePointers.size >= 2) {
-      const span = pinchDistance();
-      if (pinchSpan > 0 && span > 0) {
-        zoomBy(pinchSpan / span);
+    if (pinch !== null || event.pointerId === panPointerId) {
+      if (held === null || motion !== null) {
+        // A button pressed mid-gesture took the view over: the gesture is done.
+        pinch = null;
+        panPointerId = null;
+      } else if (pinch !== null) {
+        movePinch(pinch);
+      } else {
+        const point = new Vector2(event.clientX, event.clientY);
+        moveView(panPoint, point, held.view.zoom);
+        panPoint.copy(point);
       }
-      pinchSpan = span;
       return;
     }
 
@@ -1058,10 +1216,17 @@ export function createFrameInspection(options: FrameInspectionOptions): FrameIns
   function onPointerUp(event: PointerEvent): void {
     activePointers.delete(event.pointerId);
 
-    if (pinchSpan !== null) {
-      pinchSpan = null;
-      rotating = false;
-      pressPointerId = null;
+    if (event.pointerId === panPointerId) {
+      panPointerId = null;
+      return;
+    }
+
+    if (pinch !== null) {
+      // With a third finger down, the two left go on from where they are.
+      pinch = null;
+      if (held !== null && motion === null && activePointers.size >= 2) {
+        beginPinch(held);
+      }
       return;
     }
 
@@ -1089,7 +1254,8 @@ export function createFrameInspection(options: FrameInspectionOptions): FrameIns
 
   function onPointerCancel(event: PointerEvent): void {
     activePointers.delete(event.pointerId);
-    pinchSpan = null;
+    pinch = null;
+    panPointerId = null;
     pressPointerId = null;
     rotating = false;
   }
@@ -1143,6 +1309,7 @@ export function createFrameInspection(options: FrameInspectionOptions): FrameIns
   domElement.addEventListener('pointerup', onPointerUp);
   domElement.addEventListener('pointercancel', onPointerCancel);
   domElement.addEventListener('wheel', onWheel, { passive: false });
+  domElement.addEventListener('contextmenu', onContextMenu);
 
   return {
     get isAnimating(): boolean {
@@ -1164,7 +1331,7 @@ export function createFrameInspection(options: FrameInspectionOptions): FrameIns
       if (held === null) {
         return null;
       }
-      return held.pivot.getWorldPosition(new Vector3());
+      return viewCentre(held);
     },
 
     get framesOut(): ReadonlySet<FrameKind> {
@@ -1267,12 +1434,14 @@ export function createFrameInspection(options: FrameInspectionOptions): FrameIns
       domElement.removeEventListener('pointerup', onPointerUp);
       domElement.removeEventListener('pointercancel', onPointerCancel);
       domElement.removeEventListener('wheel', onWheel);
+      domElement.removeEventListener('contextmenu', onContextMenu);
       motion?.kill();
       motion = null;
       rotating = false;
       pressPointerId = null;
       activePointers.clear();
-      pinchSpan = null;
+      pinch = null;
+      panPointerId = null;
       hideCellCard();
 
       if (held !== null) {
@@ -1283,7 +1452,7 @@ export function createFrameInspection(options: FrameInspectionOptions): FrameIns
         camera.lookAt(controls.target);
         controls.enabled = true;
         controls.update();
-        overlay.hideFrameControls();
+        hideHeldControls();
         if (held === returning) {
           held = null;
         }

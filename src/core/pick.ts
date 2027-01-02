@@ -15,6 +15,20 @@ export function isPartOf(object: Object3D, ancestor: Object3D): boolean {
   return false;
 }
 
+/** Where a point of the page falls on the canvas, in normalised device coordinates. */
+export function canvasCoordinates(
+  clientX: number,
+  clientY: number,
+  domElement: HTMLElement,
+  target: Vector2,
+): Vector2 {
+  const rect = domElement.getBoundingClientRect();
+  return target.set(
+    ((clientX - rect.left) / rect.width) * 2 - 1,
+    -((clientY - rect.top) / rect.height) * 2 + 1,
+  );
+}
+
 /**
  * Shoots the pointer ray through every given root and returns the nearest hit.
  *
@@ -32,11 +46,7 @@ export class ScenePicker {
     domElement: HTMLElement,
     roots: readonly Object3D[],
   ): Intersection | null {
-    const rect = domElement.getBoundingClientRect();
-    this.pointer.set(
-      ((event.clientX - rect.left) / rect.width) * 2 - 1,
-      -((event.clientY - rect.top) / rect.height) * 2 + 1,
-    );
+    canvasCoordinates(event.clientX, event.clientY, domElement, this.pointer);
     this.raycaster.setFromCamera(this.pointer, camera);
 
     const [nearest] = this.raycaster.intersectObjects([...roots], true);

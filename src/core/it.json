@@ -13,6 +13,7 @@
   "frame": {
     "boxBrood": "Nido",
     "boxSuper": "Melario",
+    "hint": "Trascina per ruotare il telaino. Muovi due dita insieme, o trascina con il tasto destro, per spostare la vista; pizzica o usa la rotella per avvicinarti.",
     "held": "{box} — telaino {number} di {total}",
     "turn": "Gira",
     "hang": "Appendi al cavalletto",
