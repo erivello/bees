@@ -7,6 +7,7 @@ import {
   Mesh,
   MeshBasicMaterial,
   PerspectiveCamera,
+  Quaternion,
   Raycaster,
   Vector3,
   type Intersection,
@@ -31,6 +32,7 @@ import {
 import type { QualityTier } from '../../domain/quality';
 import { createQueenCourt, queenHome } from '../../domain/queen';
 import { createRenderScheduler } from '../../core/render-scheduler';
+import { t } from '../../core/i18n';
 import { COMB_OFFSCREEN_Y } from '../comb/comb';
 import type { Overlay } from '../ui/overlay';
 import type { LoadedHive } from '../hive/hive';
@@ -48,6 +50,7 @@ interface Harness {
   controls: OrbitControls;
   overlay: {
     readonly label: string | null;
+    readonly status: string | null;
     readonly actions: readonly string[];
     readonly cellCard: { readonly name: string; readonly explanation: string } | null;
     press(text: string): void;
@@ -59,7 +62,9 @@ interface Harness {
   setTier(value: QualityTier): void;
   setBeeSeconds(value: number): void;
   fire(type: 'pointerdown' | 'pointermove' | 'pointerup', event: PointerEvent): void;
-  wheel(deltaY: number): void;
+  wheel(deltaY: number, at?: { clientX: number; clientY: number }): void;
+  /** Opens the context menu; returns whether the page prevented it. */
+  contextMenu(): boolean;
 }
 
 const activeInspections: FrameInspection[] = [];
@@ -83,8 +88,8 @@ function pointer(overrides: Partial<PointerEvent>): PointerEvent {
   } as PointerEvent;
 }
 
-function wheelEvent(deltaY: number): WheelEvent {
-  return { deltaY, preventDefault: () => {} } as WheelEvent;
+function wheelEvent(deltaY: number, at = { clientX: 400, clientY: 300 }): WheelEvent {
+  return { deltaY, ...at, preventDefault: () => {} } as WheelEvent;
 }
 
 interface ExtraFrame {
@@ -191,9 +196,12 @@ function createHarness(options: HarnessOptions = {}): Harness {
 
   let actions = new Map<string, () => void>();
   let label: string | null = null;
+  let status: string | null = null;
   let cellCard: { name: string; explanation: string } | null = null;
   const overlay: Overlay = {
-    setStatus: () => {},
+    setStatus(text): void {
+      status = text;
+    },
     showMessage: () => {},
     showFrameControls(text, nextActions): void {
       label = text;
@@ -217,6 +225,7 @@ function createHarness(options: HarnessOptions = {}): Harness {
     addEventListener: (type: string, listener: (event: Event) => void) =>
       listeners.set(type, listener),
     removeEventListener: (type: string) => listeners.delete(type),
+    setPointerCapture: () => {},
   } as unknown as HTMLElement;
 
   let renderRequests = 0;
@@ -302,6 +311,9 @@ function createHarness(options: HarnessOptions = {}): Harness {
       get label(): string | null {
         return label;
       },
+      get status(): string | null {
+        return status;
+      },
       get actions(): readonly string[] {
         return [...actions.keys()];
       },
@@ -318,8 +330,14 @@ function createHarness(options: HarnessOptions = {}): Harness {
     fire(type, event): void {
       listeners.get(type)?.(event);
     },
-    wheel(deltaY): void {
-      listeners.get('wheel')?.(wheelEvent(deltaY));
+    wheel(deltaY, at): void {
+      listeners.get('wheel')?.(wheelEvent(deltaY, at));
+    },
+    contextMenu(): boolean {
+      let prevented = false;
+      const event = { preventDefault: () => (prevented = true) } as unknown as Event;
+      listeners.get('contextmenu')?.(event);
+      return prevented;
     },
   };
 }
@@ -921,6 +939,231 @@ describe('working on a held frame', () => {
     harness.wheel(-200);
 
     expect(harness.camera.position.distanceTo(start)).toBeLessThan(1e-9);
+  });
+});
+
+describe('moving the close-up view of a held frame (SPEC §6.3)', () => {
+  type Point = readonly [number, number];
+  const finger = (id: number, [clientX, clientY]: Point): PointerEvent =>
+    pointer({ pointerId: id, isPrimary: id === 1, clientX, clientY });
+
+  function heldHarness(): Harness {
+    const harness = createHarness();
+    liftFrame(harness);
+    advanceAnimationTime(LIFT_SECONDS);
+    return harness;
+  }
+
+  const pivotOf = (harness: Harness): Object3D => harness.frame.parent as Object3D;
+
+  /** The point in the middle of the view, in the axes of the held frame. */
+  function centreOnFrame(harness: Harness): Vector3 {
+    const pivot = pivotOf(harness);
+    pivot.updateWorldMatrix(true, false);
+    return pivot.worldToLocal(harness.controls.target.clone());
+  }
+
+  /** The point of the near comb face under a point of the page, in frame axes. */
+  function combUnder(harness: Harness, [x, y]: Point): Vector3 {
+    const { camera } = harness;
+    camera.updateMatrixWorld(true);
+    const pivot = pivotOf(harness);
+    pivot.updateWorldMatrix(true, false);
+    const eye = pivot.worldToLocal(camera.position.clone());
+    const through = new Vector3((x / 800) * 2 - 1, 1 - (y / 600) * 2, 0.5).unproject(camera);
+    const ray = pivot.worldToLocal(through).sub(eye);
+    const { midribThickness, cellDepth } = dimensions.comb;
+    const face = Math.sign(eye.x) * millimetresToMetres(midribThickness / 2 + cellDepth);
+    return eye.clone().addScaledVector(ray, (face - eye.x) / ray.x);
+  }
+
+  function rightDrag(harness: Harness, from: Point, to: Point): void {
+    const at = ([clientX, clientY]: Point): PointerEvent =>
+      pointer({ button: 2, clientX, clientY });
+    harness.fire('pointerdown', at(from));
+    harness.fire('pointermove', at(to));
+    harness.fire('pointerup', at(to));
+  }
+
+  const distance = (harness: Harness): number =>
+    harness.camera.position.distanceTo(harness.controls.target);
+
+  it('keeps the comb under the pointer while the wheel zooms', () => {
+    const harness = heldHarness();
+    const before = combUnder(harness, [520, 240]);
+
+    for (let index = 0; index < 4; index += 1) {
+      harness.wheel(-100, { clientX: 520, clientY: 240 });
+    }
+
+    expect(centreOnFrame(harness).length()).toBeGreaterThan(0.01);
+    expect(combUnder(harness, [520, 240]).distanceTo(before)).toBeLessThan(1e-6);
+  });
+
+  it('follows two fingers that move and pinch in one gesture, without turning the frame', () => {
+    const harness = heldHarness();
+    const before = combUnder(harness, [400, 300]);
+    const start = distance(harness);
+
+    harness.fire('pointerdown', finger(1, [350, 300]));
+    harness.fire('pointerdown', finger(2, [450, 300]));
+    harness.fire('pointermove', finger(1, [380, 330]));
+    harness.fire('pointermove', finger(2, [500, 330]));
+
+    expect(combUnder(harness, [440, 330]).distanceTo(before)).toBeLessThan(1e-6);
+    expect(distance(harness)).toBeCloseTo((start * 100) / 120, 6);
+    expect(pivotOf(harness).quaternion.angleTo(new Quaternion())).toBe(0);
+  });
+
+  it('does not drift away from the closest zoom while two fingers pan', () => {
+    const harness = heldHarness();
+    for (let index = 0; index < 20; index += 1) harness.wheel(-500);
+    const nearest = distance(harness);
+
+    harness.fire('pointerdown', finger(1, [350, 300]));
+    harness.fire('pointerdown', finger(2, [450, 300]));
+    for (let x = 5; x <= 60; x += 5) {
+      harness.fire('pointermove', finger(1, [350 + x, 300]));
+      harness.fire('pointermove', finger(2, [450 + x, 300]));
+    }
+
+    expect(distance(harness)).toBeCloseTo(nearest, 9);
+    expect(centreOnFrame(harness).length()).toBeGreaterThan(0.01);
+  });
+
+  it('turns and taps with one finger right after a two-finger gesture', () => {
+    const harness = heldHarness();
+    harness.fire('pointerdown', finger(1, [350, 300]));
+    harness.fire('pointerdown', finger(2, [450, 300]));
+    harness.fire('pointermove', finger(2, [460, 310]));
+    harness.fire('pointerup', finger(2, [460, 310]));
+
+    // The finger left down neither turns the frame nor moves the view.
+    const view = harness.controls.target.clone();
+    harness.fire('pointermove', finger(1, [300, 250]));
+    harness.fire('pointerup', finger(1, [300, 250]));
+    expect(pivotOf(harness).quaternion.angleTo(new Quaternion())).toBe(0);
+    expect(harness.controls.target.distanceTo(view)).toBe(0);
+
+    aimAtCellInstance(harness, 'cappedBrood');
+    tap(harness);
+    expect(harness.overlay.cellCard?.name).toBe('Covata opercolata');
+
+    harness.fire('pointerdown', finger(1, [400, 300]));
+    harness.fire('pointermove', finger(1, [450, 300]));
+    harness.fire('pointerup', finger(1, [450, 300]));
+    expect(pivotOf(harness).quaternion.angleTo(new Quaternion())).toBeCloseTo(0.4, 6);
+  });
+
+  it('goes on with the two fingers left when a third is lifted', () => {
+    const harness = heldHarness();
+    harness.fire('pointerdown', finger(1, [350, 300]));
+    harness.fire('pointerdown', finger(2, [450, 300]));
+    harness.fire('pointerdown', finger(3, [600, 500]));
+    harness.fire('pointerup', finger(1, [350, 300]));
+    expect(centreOnFrame(harness).length()).toBeLessThan(1e-9);
+
+    const before = combUnder(harness, [525, 400]);
+    harness.fire('pointermove', finger(2, [470, 300]));
+    harness.fire('pointermove', finger(3, [620, 500]));
+    expect(combUnder(harness, [545, 400]).distanceTo(before)).toBeLessThan(1e-6);
+  });
+
+  it('moves the view with the right button, without a menu, a turn or a card', () => {
+    const harness = createHarness();
+    expect(harness.contextMenu()).toBe(false);
+    liftFrame(harness);
+    advanceAnimationTime(LIFT_SECONDS);
+    const before = combUnder(harness, [400, 300]);
+    const start = distance(harness);
+
+    rightDrag(harness, [400, 300], [450, 280]);
+
+    expect(harness.contextMenu()).toBe(true);
+    expect(combUnder(harness, [450, 280]).distanceTo(before)).toBeLessThan(1e-6);
+    expect(distance(harness)).toBeCloseTo(start, 9);
+    expect(pivotOf(harness).quaternion.angleTo(new Quaternion())).toBe(0);
+
+    rightDrag(harness, [400, 300], [400, 300]);
+    expect(harness.overlay.cellCard).toBeNull();
+    // Released: the pointer moves nothing any more.
+    const view = harness.controls.target.clone();
+    harness.fire('pointermove', pointer({ clientX: 100 }));
+    expect(harness.controls.target.distanceTo(view)).toBe(0);
+  });
+
+  it('keeps the middle of the view and the focus on the frame however it is turned', () => {
+    const harness = heldHarness();
+    rightDrag(harness, [400, 300], [300, 220]);
+    const point = centreOnFrame(harness);
+    expect(point.length()).toBeGreaterThan(0.05);
+    const halfHeight = millimetresToMetres(dimensions.broodBox.frameHeight) / 2;
+    const halfWidth = millimetresToMetres(dimensions.broodBox.frameWidth) / 2;
+
+    for (let index = 0; index < 24; index += 1) {
+      harness.fire('pointerdown', pointer({}));
+      harness.fire('pointermove', pointer({ clientX: 433, clientY: 320 }));
+      harness.fire('pointerup', pointer({ clientX: 433, clientY: 320 }));
+      expect(centreOnFrame(harness).distanceTo(point)).toBeLessThan(1e-9);
+      expect(harness.inspection.focusPoint?.distanceTo(harness.controls.target)).toBeLessThan(1e-9);
+    }
+
+    for (let index = 0; index < 24; index += 1) {
+      harness.fire('pointerdown', pointer({}));
+      harness.fire('pointermove', pointer({ clientX: 433, clientY: 320 }));
+      harness.fire('pointerup', pointer({ clientX: 433, clientY: 320 }));
+      rightDrag(harness, [100, 100], index % 2 === 0 ? [700, 500] : [100, 500]);
+      const { x, y, z } = centreOnFrame(harness);
+      expect(Math.abs(x)).toBeLessThan(1e-9);
+      expect(Math.abs(y)).toBeLessThanOrEqual(halfHeight + 1e-9);
+      expect(Math.abs(z)).toBeLessThanOrEqual(halfWidth + 1e-9);
+    }
+  });
+
+  it('centres the view on «Gira», keeping the zoom', () => {
+    const harness = heldHarness();
+    harness.wheel(-300, { clientX: 500, clientY: 250 });
+    const zoomed = distance(harness);
+
+    harness.overlay.press('Gira');
+    advanceAnimationTime(TURN_SECONDS);
+
+    expect(centreOnFrame(harness).length()).toBeLessThan(1e-9);
+    expect(distance(harness)).toBeCloseTo(zoomed, 9);
+  });
+
+  for (const button of ['Appendi al cavalletto', 'Rimetti il telaino']) {
+    it(`restores the saved camera from a moved view on «${button}», then lifts centred`, () => {
+      const harness = createHarness();
+      const camera = harness.camera.position.clone();
+      const target = harness.controls.target.clone();
+      liftFrame(harness);
+      advanceAnimationTime(LIFT_SECONDS);
+      harness.wheel(-300);
+      rightDrag(harness, [400, 300], [300, 220]);
+
+      harness.overlay.press(button);
+      advanceAnimationTime(HANG_SECONDS);
+
+      expect(harness.inspection.isHeld).toBe(false);
+      expect(harness.camera.position.distanceTo(camera)).toBeLessThan(1e-6);
+      expect(harness.controls.target.distanceTo(target)).toBeLessThan(1e-6);
+
+      expect(harness.inspection.liftNextFrame()).toBe(true);
+      advanceAnimationTime(LIFT_SECONDS);
+      expect(centreOnFrame(harness).length()).toBeLessThan(1e-9);
+    });
+  }
+
+  it('explains the gestures on screen only while a frame is in hand', () => {
+    const harness = heldHarness();
+    expect(harness.overlay.status).toBe(t('frame.hint'));
+    expect(harness.overlay.status).toContain('due dita');
+    expect(harness.overlay.status).toContain('tasto destro');
+
+    harness.overlay.press('Rimetti il telaino');
+    advanceAnimationTime(HANG_SECONDS);
+    expect(harness.overlay.status).toBe(t('scene.hint'));
   });
 });
 
