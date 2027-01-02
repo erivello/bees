@@ -718,14 +718,10 @@ describe.each([
 
 describe('worker bee shape (SPEC §5.1)', () => {
   const glb = readGlb(WORKER_BEE_MODEL_FILE);
-  const size = (node: string, axis: 0 | 1 | 2): number => {
-    const { min, max } = nodeBounds(glb.json, node);
-    return max[axis] - min[axis];
-  };
+  const size = nodeSizer(glb);
 
   it('follows the measures of the body in dimensions.json', () => {
     const { workerBee } = dimensions;
-    const mm = millimetresToMetres;
 
     expect(size(WORKER_BEE_NODES.abdomen, 2)).toBeCloseTo(mm(workerBee.abdomenLength), 4);
     expect(size(WORKER_BEE_NODES.abdomen, 0)).toBeLessThanOrEqual(mm(workerBee.abdomenWidth));
@@ -764,22 +760,14 @@ describe('worker bee shape (SPEC §5.1)', () => {
   });
 
   it('stays within the vertex and triangle budget of a thousand bees', () => {
-    const vertices = positionAccessors(glb.json).reduce(
-      (total, accessor) => total + (accessor.count ?? 0),
-      0,
-    );
-    expect(vertices).toBeLessThanOrEqual(420);
+    expect(vertexCount(glb)).toBeLessThanOrEqual(420);
     expect(triangleCount(glb.json)).toBeLessThanOrEqual(620);
   });
 });
 
 describe('drone shape (SPEC §5.1)', () => {
   const glb = readGlb(DRONE_BEE_MODEL_FILE);
-  const mm = millimetresToMetres;
-  const size = (node: string, axis: 0 | 1 | 2): number => {
-    const { min, max } = nodeBounds(glb.json, node);
-    return max[axis] - min[axis];
-  };
+  const size = nodeSizer(glb);
 
   it('follows the measures of the body in dimensions.json', () => {
     const { droneBee } = dimensions;
@@ -821,24 +809,18 @@ describe('drone shape (SPEC §5.1)', () => {
   });
 
   it('costs little more than a worker, though only a few stand on a face', () => {
-    const vertices = positionAccessors(glb.json).reduce(
-      (total, accessor) => total + (accessor.count ?? 0),
-      0,
-    );
-    expect(vertices).toBeLessThanOrEqual(560);
+    expect(vertexCount(glb)).toBeLessThanOrEqual(560);
     expect(triangleCount(glb.json)).toBeLessThanOrEqual(900);
   });
 });
 
 describe('queen shape (SPEC §5.1)', () => {
   const glb = readGlb(QUEEN_BEE_MODEL_FILE);
-  const mm = millimetresToMetres;
   const bounds = (node: string) => nodeBounds(glb.json, node);
 
   it('follows the measures of the body in dimensions.json', () => {
     const { queenBee } = dimensions;
-    const size = (node: string, axis: 0 | 1 | 2): number =>
-      bounds(node).max[axis] - bounds(node).min[axis];
+    const size = nodeSizer(glb);
 
     expect(size(QUEEN_BEE_NODES.abdomen, 2)).toBeCloseTo(mm(queenBee.abdomenLength), 4);
     expect(size(QUEEN_BEE_NODES.abdomen, 0)).toBeCloseTo(mm(queenBee.abdomenWidth), 4);
@@ -873,14 +855,23 @@ describe('queen shape (SPEC §5.1)', () => {
   });
 
   it('stays within a budget fit for the one queen of the colony', () => {
-    const vertices = positionAccessors(glb.json).reduce(
-      (total, accessor) => total + (accessor.count ?? 0),
-      0,
-    );
-    expect(vertices).toBeLessThanOrEqual(600);
+    expect(vertexCount(glb)).toBeLessThanOrEqual(600);
     expect(triangleCount(glb.json)).toBeLessThanOrEqual(950);
   });
 });
+
+/** Measures the size of a node along an axis, in metres. */
+function nodeSizer(glb: Glb): (node: string, axis: 0 | 1 | 2) => number {
+  return (node, axis) => {
+    const { min, max } = nodeBounds(glb.json, node);
+    return max[axis] - min[axis];
+  };
+}
+
+/** All the vertices of a model. */
+function vertexCount(glb: Glb): number {
+  return positionAccessors(glb.json).reduce((total, { count }) => total + (count ?? 0), 0);
+}
 
 /** Width of an abdomen in the last fifth of its length, against its widest part. */
 function widthNearTip(fileName: string, node: string): number {

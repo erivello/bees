@@ -1,5 +1,6 @@
 import {
   BoxGeometry,
+  Color,
   Group,
   InstancedMesh,
   Matrix4,
@@ -21,7 +22,13 @@ import {
   WORKER_BEE_MATERIALS,
   WORKER_BEE_NODES,
 } from '../../domain/model-contract';
-import { createQueenCourt, queenHome, type CourtPose } from '../../domain/queen';
+import {
+  createQueenCourt,
+  QUEEN_BIRTH_YEAR,
+  queenHome,
+  queenMarkColour,
+  type CourtPose,
+} from '../../domain/queen';
 import {
   createBeeClock,
   createBeeModels,
@@ -122,7 +129,17 @@ describe('bee models', () => {
     expect(queen.map((part) => part.material.name)).toEqual(['QueenBody', 'QueenWing']);
     expect(body?.geometry.getAttribute('beePart').array).toContain(4); // The dot of paint.
     expect(worker[0]?.geometry.getAttribute('beePart').array).not.toContain(4);
-    expect((body?.material as MeshStandardNodeMaterial).colorNode).toBeTruthy();
+    const tints: Color[] = [];
+    (body?.material as MeshStandardNodeMaterial).colorNode?.traverse((node) => {
+      const { value } = node as unknown as { value?: unknown };
+      if (value instanceof Color) tints.push(value);
+    });
+    expect(queenMarkColour(QUEEN_BIRTH_YEAR)).toBe('blue');
+    expect(tints).toHaveLength(1);
+    const [tint = new Color()] = tints;
+    expect(tint.b).toBeGreaterThan(0.8);
+    expect(tint.b).toBeGreaterThan(tint.r * 3);
+    expect(tint.b).toBeGreaterThan(tint.g * 3);
     for (const part of [sheer, ...worker]) {
       expect((part?.material as MeshStandardNodeMaterial).colorNode).toBeNull();
     }
@@ -241,6 +258,40 @@ describe('bee swarm', () => {
         );
       }
       for (const mesh of meshes.slice(2)) stands(mesh, 0, court.queenAt(seconds));
+    }
+    disposeBeeSwarm(swarm);
+  });
+
+  it('sizes the steps of the queen and her court by how fast they walk', () => {
+    const court = createQueenCourt(queenHome());
+    const swarm = createBeeSwarm([], createModels(), 'brood', court.face, court);
+    const [workers, , queen] = swarm.children as InstancedMesh[];
+    const stepOf = (mesh: InstancedMesh | undefined, index: number): number =>
+      -1 - (mesh?.geometry.getAttribute('beeMotion').getZ(index) ?? NaN);
+    const walks = {
+      queen: [] as { speed: number; step: number }[],
+      court: [] as { speed: number; step: number }[],
+    };
+    for (let seconds = 0; seconds < 20; seconds += 0.25) {
+      poseCourt(swarm, seconds);
+      walks.queen.push({ speed: court.queenAt(seconds).speed, step: stepOf(queen, 0) });
+      court.members.forEach((member, index) =>
+        walks.court.push({
+          speed: court.memberAt(member, seconds).speed,
+          step: stepOf(workers, index),
+        }),
+      );
+    }
+    // Paused on a cell, her legs rest.
+    expect(walks.queen[0]?.speed).toBe(0);
+    expect(walks.queen[0]?.step).toBeCloseTo(0);
+    for (const walk of Object.values(walks)) {
+      walk.sort((one, other) => one.speed - other.speed);
+      walk.slice(1).forEach(({ step }, index) => {
+        expect(step).toBeGreaterThanOrEqual((walk[index]?.step ?? 0) - 1e-6);
+      });
+      expect(walk[0]?.step).toBeLessThan(0.3);
+      expect(walk.at(-1)?.step).toBeCloseTo(1);
     }
     disposeBeeSwarm(swarm);
   });

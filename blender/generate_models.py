@@ -136,6 +136,18 @@ Drone bee — ``public/models/drone-bee.glb``:
   - ``DroneBee_Fur``        hair fringe around the thorax (sheer material)
   - ``DroneBee_Wings``      long folded wings down to the abdomen's tip (sheer)
 
+Queen bee — ``public/models/queen-bee.glb``:
+  - ``QueenBee``            root node, feet on the comb at the origin
+  - ``QueenBee_Abdomen``    long abdomen tapering to a point
+  - ``QueenBee_Thorax``     dark, nearly bald thorax
+  - ``QueenBee_Head``       small head with its eyes in the texture
+  - ``QueenBee_Mark``       dot of white paint on the thorax, tinted by the app
+  - ``QueenBee_Legs``       six long legs, without pollen baskets
+  - ``QueenBee_Antennae``   two elbowed antennae
+  - ``QueenBee_ContactShadow`` soft shadow on the comb (sheer material)
+  - ``QueenBee_Fur``        thin hair fringe around the thorax (sheer material)
+  - ``QueenBee_Wings``      folded wings that leave the abdomen's end bare (sheer)
+
 Keep these names stable: the app loads the model by file and looks up the root
 node by name.
 """

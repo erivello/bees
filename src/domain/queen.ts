@@ -128,8 +128,15 @@ const STOP_JITTER_CELLS = 0.3;
 const MIN_BEND_RADIUS = 7.5;
 /** Points measured along each leg to walk it at an even pace. */
 const LEG_SAMPLES = 24;
-/** Points looked at along each leg for its bends and the cells under it. */
+/** Points looked at along each leg for its bends. */
 const BEND_SAMPLES = 8;
+/**
+ * Points checked along each leg for the cells under her, about a tenth of a
+ * millimetre apart, and how far to either side: together they leave no corner of
+ * another cell that the path could clip between two points.
+ */
+const FOOTING_SAMPLES = 128;
+const FOOTING_MARGIN = 0.15;
 /** Average millimetres per second between two cells; the peak is half as much again. */
 const QUEEN_SPEED = 1.8;
 const PAUSE_MIN_SECONDS = 2;
@@ -140,6 +147,12 @@ const COURT_SPAN = 3;
 /** Room between the queen and the heads of her court, in millimetres. */
 const COURT_GAP = 1.9;
 const COURT_SWAY = 0.45;
+/** How fast each worker shifts towards the queen and back, in radians per second. */
+const SWAY_SPEED_MIN = 0.5;
+const SWAY_SPEED_SPAN = 0.5;
+/** Small size differences, so the court does not look stamped. */
+const COURT_SCALE_MIN = 0.95;
+const COURT_SCALE_VARIATION = 0.07;
 /** How far from an even spread a worker may stand, as a fraction of a place. */
 const COURT_ANGLE_JITTER = 0.1;
 const COURT_LAG_MIN = 0.3;
@@ -233,8 +246,8 @@ export function createQueenCourt(
     angle: turn + ((index + (random() - 0.5) * 2 * COURT_ANGLE_JITTER) * Math.PI * 2) / count,
     lag: COURT_LAG_MIN + random() * COURT_LAG_SPAN,
     swayPhase: random() * Math.PI * 2,
-    swaySpeed: 0.5 + random() * 0.5,
-    scale: 0.95 + random() * 0.07,
+    swaySpeed: SWAY_SPEED_MIN + random() * SWAY_SPEED_SPAN,
+    scale: COURT_SCALE_MIN + random() * COURT_SCALE_VARIATION,
   }));
 
   /** Where she is, which way she walks and how far she has come, without the rise. */
@@ -463,11 +476,16 @@ function staysOnBrood(
   room: number,
   dimensionsInUse: HiveDimensions,
 ): boolean {
-  for (let sample = 0; sample < stops.length * BEND_SAMPLES; sample += 1) {
-    const leg = Math.floor(sample / BEND_SAMPLES);
-    const { x, y } = curveAt(stops, leg, (sample % BEND_SAMPLES) / BEND_SAMPLES);
+  const isBrood = (x: number, y: number): boolean =>
+    BROOD_CONTENTS.has(combContentAt(comb, x, y, dimensionsInUse));
+  for (let sample = 0; sample < stops.length * FOOTING_SAMPLES; sample += 1) {
+    const leg = Math.floor(sample / FOOTING_SAMPLES);
+    const point = curveAt(stops, leg, (sample % FOOTING_SAMPLES) / FOOTING_SAMPLES);
+    const { x, y } = point;
     if (Math.abs(x) + room >= face.width / 2 || Math.abs(y) + room >= face.height / 2) return false;
-    if (!BROOD_CONTENTS.has(combContentAt(comb, x, y, dimensionsInUse))) return false;
+    const asideX = -point.alongY * FOOTING_MARGIN;
+    const asideY = point.alongX * FOOTING_MARGIN;
+    if (!isBrood(x + asideX, y + asideY) || !isBrood(x - asideX, y - asideY)) return false;
   }
   return true;
 }
