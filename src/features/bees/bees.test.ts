@@ -16,10 +16,19 @@ import { dimensions, millimetresToMetres } from '../../domain/dimensions';
 import {
   DRONE_BEE_MATERIALS,
   DRONE_BEE_NODES,
+  QUEEN_BEE_MATERIALS,
+  QUEEN_BEE_NODES,
   WORKER_BEE_MATERIALS,
   WORKER_BEE_NODES,
 } from '../../domain/model-contract';
-import { createBeeClock, createBeeModels, createBeeSwarm, disposeBeeSwarm } from './bees';
+import { createQueenCourt, queenHome, type CourtPose } from '../../domain/queen';
+import {
+  createBeeClock,
+  createBeeModels,
+  createBeeSwarm,
+  disposeBeeSwarm,
+  poseCourt,
+} from './bees';
 
 describe('bee animation clock', () => {
   it('keeps the previous pose, caps long frames and restarts without a time jump', () => {
@@ -42,8 +51,8 @@ describe('bee animation clock', () => {
 
 /** A stand-in for a bee GLB: one box per documented node. */
 function createModel(
-  nodes: typeof WORKER_BEE_NODES | typeof DRONE_BEE_NODES,
-  materials: typeof WORKER_BEE_MATERIALS | typeof DRONE_BEE_MATERIALS,
+  nodes: typeof WORKER_BEE_NODES | typeof DRONE_BEE_NODES | typeof QUEEN_BEE_NODES,
+  materials: typeof WORKER_BEE_MATERIALS | typeof DRONE_BEE_MATERIALS | typeof QUEEN_BEE_MATERIALS,
   skipped?: string,
 ): Group {
   const body = new MeshStandardMaterial({ name: materials.body });
@@ -66,6 +75,7 @@ function createModels(skipped?: string) {
   return createBeeModels({
     worker: createModel(WORKER_BEE_NODES, WORKER_BEE_MATERIALS, skipped),
     drone: createModel(DRONE_BEE_NODES, DRONE_BEE_MATERIALS, skipped),
+    queen: createModel(QUEEN_BEE_NODES, QUEEN_BEE_MATERIALS, skipped),
   });
 }
 
@@ -105,24 +115,41 @@ describe('bee models', () => {
     );
   });
 
-  it.each(['worker', 'drone'] as const)('hides the sheer %s parts until textured', (type) => {
-    const materials = createModels().parts[type].map((part) => part.material);
-    expect(materials.map((material) => material.visible)).toEqual([true, false]);
+  it('paints only the mark of the queen, without a part of its own', () => {
+    const { queen, worker } = createModels().parts;
+    const [body, sheer] = queen;
 
-    applyTextureSetsToMaterials(materials, new Map());
-    expect(materials.map((material) => material.visible)).toEqual([true, false]);
-
-    const maps = { basecolor: new Texture() };
-    applyTextureSetsToMaterials(
-      materials,
-      new Map(materials.map((material) => [material.name, maps])),
-    );
-    expect(materials.map((material) => material.visible)).toEqual([true, true]);
+    expect(queen.map((part) => part.material.name)).toEqual(['QueenBody', 'QueenWing']);
+    expect(body?.geometry.getAttribute('beePart').array).toContain(4); // The dot of paint.
+    expect(worker[0]?.geometry.getAttribute('beePart').array).not.toContain(4);
+    expect((body?.material as MeshStandardNodeMaterial).colorNode).toBeTruthy();
+    for (const part of [sheer, ...worker]) {
+      expect((part?.material as MeshStandardNodeMaterial).colorNode).toBeNull();
+    }
   });
+
+  it.each(['worker', 'drone', 'queen'] as const)(
+    'hides the sheer %s parts until textured',
+    (type) => {
+      const materials = createModels().parts[type].map((part) => part.material);
+      expect(materials.map((material) => material.visible)).toEqual([true, false]);
+
+      applyTextureSetsToMaterials(materials, new Map());
+      expect(materials.map((material) => material.visible)).toEqual([true, false]);
+
+      const maps = { basecolor: new Texture() };
+      applyTextureSetsToMaterials(
+        materials,
+        new Map(materials.map((material) => [material.name, maps])),
+      );
+      expect(materials.map((material) => material.visible)).toEqual([true, true]);
+    },
+  );
 
   it('rejects a model without a documented node', () => {
     expect(() => createModels(WORKER_BEE_NODES.wings)).toThrow(/WorkerBee_Wings/);
     expect(() => createModels(DRONE_BEE_NODES.eyes)).toThrow(/DroneBee_Eyes/);
+    expect(() => createModels(QUEEN_BEE_NODES.mark)).toThrow(/QueenBee_Mark/);
   });
 });
 
@@ -178,6 +205,44 @@ describe('bee swarm', () => {
     // Without drones, as on many super faces, a face keeps its two draw calls.
     expect(createBeeSwarm([worker], models, 'super', 'front').children).toHaveLength(2);
     disposeBeeSwarm(mixed);
+  });
+
+  it('adds the queen and her court with four draw calls and moves them with the clock', () => {
+    const models = createModels();
+    const home = queenHome();
+    const court = createQueenCourt(home);
+    const swarm = createBeeSwarm([], models, 'brood', home.face, court);
+    const meshes = swarm.children as InstancedMesh[];
+    const count = court.members.length;
+
+    expect(meshes.map((mesh) => mesh.count)).toEqual([count, count, 1, 1]);
+    expect(meshes.every((mesh) => !mesh.castShadow && !mesh.frustumCulled)).toBe(true);
+
+    const matrix = new Matrix4();
+    const millimetre = millimetresToMetres(1);
+    for (const seconds of [0, 7, court.period + 3]) {
+      poseCourt(swarm, seconds);
+      const stands = (mesh: InstancedMesh, index: number, pose: CourtPose): void => {
+        mesh.getMatrixAt(index, matrix);
+        const position = new Vector3().setFromMatrixPosition(matrix);
+        expect(position.z / millimetre).toBeCloseTo(pose.x, 3);
+        expect(position.y / millimetre).toBeCloseTo(pose.y, 3);
+        const head = new Vector3(0, 0, 1).transformDirection(matrix);
+        expect(head.z).toBeCloseTo(Math.cos(pose.heading), 4);
+        expect(head.y).toBeCloseTo(-Math.sin(pose.heading), 4);
+        const motion = mesh.geometry.getAttribute('beeMotion');
+        expect(motion.getX(index)).toBeCloseTo(pose.heading, 4);
+        // At or below minus one: the matrix, not a circular route, moves this bee.
+        expect(motion.getZ(index)).toBeLessThanOrEqual(-1);
+      };
+      for (const mesh of meshes.slice(0, 2)) {
+        court.members.forEach((member, index) =>
+          stands(mesh, index, court.memberAt(member, seconds)),
+        );
+      }
+      for (const mesh of meshes.slice(2)) stands(mesh, 0, court.queenAt(seconds));
+    }
+    disposeBeeSwarm(swarm);
   });
 
   it('disposes private instance data without releasing shared model buffers', () => {

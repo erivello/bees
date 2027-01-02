@@ -24,6 +24,9 @@ import {
   DRONE_BEE_MATERIALS,
   DRONE_BEE_MODEL_FILE,
   DRONE_BEE_NODES,
+  QUEEN_BEE_MATERIALS,
+  QUEEN_BEE_MODEL_FILE,
+  QUEEN_BEE_NODES,
   ENTRANCE_REDUCER_MODEL_FILE,
   ENTRANCE_REDUCER_NODES,
   FRAME_RACK_MODEL_FILE,
@@ -293,6 +296,9 @@ function triangleCount(json: GltfJson): number {
     }, 0);
 }
 
+/** How far the middle of the queen's dot of paint stands over her back, in millimetres. */
+const MARK_THICKNESS = 0.2;
+
 function modelSpecs(): ModelSpec[] {
   const {
     broodBox,
@@ -308,6 +314,7 @@ function modelSpecs(): ModelSpec[] {
     entranceCanopy,
     workerBee,
     droneBee,
+    queenBee,
   } = dimensions;
   const broodBoxModel = broodBoxExternalSizeMetres(broodBox);
   const rack = frameRackExternalSize();
@@ -447,6 +454,16 @@ function modelSpecs(): ModelSpec[] {
         length: mm(droneBee.legSpan),
         width: mm(beeLength(droneBee) + droneBee.antennaReach),
         height: mm(droneBee.bodyHeight + droneBee.furLength),
+      },
+    },
+    {
+      fileName: QUEEN_BEE_MODEL_FILE,
+      nodes: Object.values(QUEEN_BEE_NODES),
+      size: {
+        length: mm(queenBee.legSpan),
+        width: mm(beeLength(queenBee) + queenBee.antennaReach),
+        // The dot of paint is the highest point of her back.
+        height: mm(queenBee.bodyHeight + MARK_THICKNESS),
       },
     },
   ];
@@ -642,6 +659,7 @@ describe('materials', () => {
   it.each([
     ['WorkerBee', WORKER_BEE_MODEL_FILE, WORKER_BEE_NODES, WORKER_BEE_MATERIALS],
     ['DroneBee', DRONE_BEE_MODEL_FILE, DRONE_BEE_NODES, DRONE_BEE_MATERIALS],
+    ['QueenBee', QUEEN_BEE_MODEL_FILE, QUEEN_BEE_NODES, QUEEN_BEE_MATERIALS],
   ] as const)(
     'draws the whole %s with one opaque and one sheer material',
     (rootName, fileName, nodes, materials) => {
@@ -662,6 +680,7 @@ describe('materials', () => {
 describe.each([
   ['worker', WORKER_BEE_MODEL_FILE, WORKER_BEE_NODES],
   ['drone', DRONE_BEE_MODEL_FILE, DRONE_BEE_NODES],
+  ['queen', QUEEN_BEE_MODEL_FILE, QUEEN_BEE_NODES],
 ] as const)('%s legs and wings (SPEC §5.1)', (_, fileName, nodes) => {
   const glb = readGlb(fileName);
 
@@ -791,16 +810,6 @@ describe('drone shape (SPEC §5.1)', () => {
   });
 
   it('ends in a blunt abdomen, where the worker tapers to the sting', () => {
-    const widthNearTip = (fileName: string, node: string): number => {
-      const positions = nodePositions(readGlb(fileName), node);
-      const depths = positions.map(([, , z]) => z);
-      const [tip, waist] = [Math.min(...depths), Math.max(...depths)];
-      const near = positions.filter(([, , z]) => (z - tip) / (waist - tip) < 0.2);
-      const half = (points: readonly Point[]): number =>
-        Math.max(...points.map(([x]) => Math.abs(x)));
-      return half(near) / half(positions);
-    };
-
     expect(widthNearTip(DRONE_BEE_MODEL_FILE, DRONE_BEE_NODES.abdomen)).toBeGreaterThan(0.75);
     expect(widthNearTip(WORKER_BEE_MODEL_FILE, WORKER_BEE_NODES.abdomen)).toBeLessThan(0.65);
   });
@@ -820,6 +829,68 @@ describe('drone shape (SPEC §5.1)', () => {
     expect(triangleCount(glb.json)).toBeLessThanOrEqual(900);
   });
 });
+
+describe('queen shape (SPEC §5.1)', () => {
+  const glb = readGlb(QUEEN_BEE_MODEL_FILE);
+  const mm = millimetresToMetres;
+  const bounds = (node: string) => nodeBounds(glb.json, node);
+
+  it('follows the measures of the body in dimensions.json', () => {
+    const { queenBee } = dimensions;
+    const size = (node: string, axis: 0 | 1 | 2): number =>
+      bounds(node).max[axis] - bounds(node).min[axis];
+
+    expect(size(QUEEN_BEE_NODES.abdomen, 2)).toBeCloseTo(mm(queenBee.abdomenLength), 4);
+    expect(size(QUEEN_BEE_NODES.abdomen, 0)).toBeCloseTo(mm(queenBee.abdomenWidth), 4);
+    expect(size(QUEEN_BEE_NODES.head, 0)).toBeCloseTo(mm(queenBee.headWidth), 4);
+  });
+
+  it('tapers to a more slender tip than the worker', () => {
+    expect(widthNearTip(QUEEN_BEE_MODEL_FILE, QUEEN_BEE_NODES.abdomen)).toBeLessThan(
+      widthNearTip(WORKER_BEE_MODEL_FILE, WORKER_BEE_NODES.abdomen),
+    );
+  });
+
+  it('leaves the end of her abdomen bare: the wings cover half to two thirds of it', () => {
+    const abdomen = bounds(QUEEN_BEE_NODES.abdomen);
+    const covered =
+      (abdomen.max[2] - bounds(QUEEN_BEE_NODES.wings).min[2]) / (abdomen.max[2] - abdomen.min[2]);
+    expect(covered).toBeGreaterThan(0.5);
+    expect(covered).toBeLessThan(0.67);
+  });
+
+  it('carries the round mark on top of the thorax, above the hair (R3)', () => {
+    const mark = bounds(QUEEN_BEE_NODES.mark);
+    const thorax = bounds(QUEEN_BEE_NODES.thorax);
+    const diameter = mm(dimensions.queenBee.markDiameter);
+
+    expect(mark.max[0] - mark.min[0]).toBeCloseTo(diameter, 4);
+    expect(mark.max[2] - mark.min[2]).toBeCloseTo(diameter, 4);
+    expect(mark.max[0] + mark.min[0]).toBeCloseTo(0, 5);
+    expect(mark.min[2]).toBeGreaterThan(thorax.min[2]);
+    expect(mark.max[2]).toBeLessThan(thorax.max[2]);
+    expect(mark.max[1]).toBeGreaterThan(bounds(QUEEN_BEE_NODES.fur).max[1]);
+  });
+
+  it('stays within a budget fit for the one queen of the colony', () => {
+    const vertices = positionAccessors(glb.json).reduce(
+      (total, accessor) => total + (accessor.count ?? 0),
+      0,
+    );
+    expect(vertices).toBeLessThanOrEqual(600);
+    expect(triangleCount(glb.json)).toBeLessThanOrEqual(950);
+  });
+});
+
+/** Width of an abdomen in the last fifth of its length, against its widest part. */
+function widthNearTip(fileName: string, node: string): number {
+  const positions = nodePositions(readGlb(fileName), node);
+  const depths = positions.map(([, , z]) => z);
+  const [tip, waist] = [Math.min(...depths), Math.max(...depths)];
+  const near = positions.filter(([, , z]) => (z - tip) / (waist - tip) < 0.2);
+  const half = (points: readonly Point[]): number => Math.max(...points.map(([x]) => Math.abs(x)));
+  return half(near) / half(positions);
+}
 
 type Point = [number, number, number];
 

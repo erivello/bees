@@ -30,6 +30,11 @@
       "name": "drone-bee",
       "materials": ["DroneBody", "DroneWing"],
       "maps": ["basecolor", "normal", "roughness", "ao"]
+    },
+    {
+      "name": "queen-bee",
+      "materials": ["QueenBody", "QueenWing"],
+      "maps": ["basecolor", "normal", "roughness", "ao"]
     }
   ]
 }

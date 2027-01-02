@@ -179,12 +179,16 @@ function createHarness(): Harness {
   const beeModels: BeeModels = {
     advance: () => {},
     pause: () => {},
+    seconds: 0,
     parts: {
       worker: [
         { geometry: new BoxGeometry(0.002, 0.003, 0.01), material: new MeshBasicMaterial() },
       ],
       drone: [
         { geometry: new BoxGeometry(0.003, 0.004, 0.014), material: new MeshBasicMaterial() },
+      ],
+      queen: [
+        { geometry: new BoxGeometry(0.003, 0.004, 0.018), material: new MeshBasicMaterial() },
       ],
     },
   };

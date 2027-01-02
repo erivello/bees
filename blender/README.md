@@ -51,13 +51,14 @@ in `public/models/textures/<risoluzione>/`:
 | `hive-paint`        | `basecolor`, `normal`, `roughness`, `ao`              | `HivePaint`              |
 | `worker-bee`        | `basecolor` (con alfa), `normal`, `roughness`, `ao`   | `BeeBody`, `BeeWing`     |
 | `drone-bee`         | `basecolor` (con alfa), `normal`, `roughness`, `ao`   | `DroneBody`, `DroneWing` |
+| `queen-bee`         | `basecolor` (con alfa), `normal`, `roughness`, `ao`   | `QueenBody`, `QueenWing` |
 
 L'elenco condiviso è in `shared/textures.json`, letto sia dallo script Blender
 sia dal codice TypeScript. I GLB contengono solo geometria e valori PBR piatti
 di ripiego; l'app carica il set della risoluzione giusta con `KTX2Loader` e lo
 sovrappone ai materiali in base al livello di qualità attivo (ADR 0009,
 `src/core/hive-textures.ts`). Nessuna texture supera 1024×1024 e l'intera
-cartella `public/models/` resta intorno ai 3,2 MB.
+cartella `public/models/` resta intorno ai 3,6 MB.
 
 Le facce esterne sono verniciate di giallo (SPEC §3.3): `HivePaint` è una
 vernice satinata sopra l'abete, con la venatura appena visibile. Nelle pareti di
@@ -94,6 +95,11 @@ Usa la stessa tabella `BEE_ATLAS` e la stessa funzione dell'operaia con altri
 valori (`DRONE_LOOK`): addome più scuro con la punta pelosa, peli più grigi. I
 suoi occhi sono geometria, quindi occupano il riquadro `eye`, che l'operaia non
 usa.
+
+La **regina** ha il set `queen-bee`, per i materiali `QueenBody` e `QueenWing`, con
+i valori di `QUEEN_LOOK`. Nel riquadro `mark` c'è la vernice della marca, bianca:
+l'app la tinge con il colore dell'anno di nascita (`src/domain/queen.ts`), quindi
+cambiare anno non richiede di rigenerare i modelli.
 
 ### Encoder KTX2
 
@@ -312,6 +318,28 @@ posteriori senza cestelle del polline. Le misure stanno in
 | `DroneBee_ContactShadow` | `DroneWing` | ombra morbida sul favo, al posto dell'ombra proiettata |
 | `DroneBee_Fur`           | `DroneWing` | guscio di peli attorno al torace                       |
 | `DroneBee_Wings`         | `DroneWing` | ali piegate fino alla punta dell'addome                |
+
+### `public/models/queen-bee.glb`
+
+La regina a misura reale: corpo di 18,3 mm più le antenne, con la stessa
+convenzione dell'operaia (piedi a Y = 0, testa verso +Z). Nasce dalla stessa
+funzione `build_bee` con un'altra forma (`QUEEN_SHAPE`): addome lungo che si
+assottiglia a punta, torace quasi senza peli, ali che coprono poco più di metà
+dell'addome, zampe lunghe senza cestelle del polline. Le misure stanno in
+`shared/dimensions.json` sotto `queenBee`. In tutto 536 vertici e 866 triangoli.
+
+| Nodo                     | Materiale   | Descrizione                                            |
+| ------------------------ | ----------- | ------------------------------------------------------ |
+| `QueenBee`               |             | radice della regina, piedi sull'origine                |
+| `QueenBee_Abdomen`       | `QueenBody` | addome lungo e affusolato, bande nella texture         |
+| `QueenBee_Thorax`        | `QueenBody` | torace scuro, quasi senza peli                         |
+| `QueenBee_Head`          | `QueenBody` | testa piccola, occhi nella texture                     |
+| `QueenBee_Mark`          | `QueenBody` | marca di vernice sul torace, tinta dall'app            |
+| `QueenBee_Legs`          | `QueenBody` | sei zampe lunghe, senza cestelle del polline           |
+| `QueenBee_Antennae`      | `QueenBody` | due antenne a gomito                                   |
+| `QueenBee_ContactShadow` | `QueenWing` | ombra morbida sul favo, al posto dell'ombra proiettata |
+| `QueenBee_Fur`           | `QueenWing` | guscio di peli radi attorno al torace                  |
+| `QueenBee_Wings`         | `QueenWing` | ali corte rispetto all'addome                          |
 
 Il test `tests/models.test.ts` verifica che ogni GLB committato contenga i nodi
 documentati, che le misure siano in metri e che l'asse Y sia quello verticale,

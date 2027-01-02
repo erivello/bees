@@ -347,6 +347,19 @@ describe('dimensions.json', () => {
     expect(droneBee.hindWingLength).toBeLessThan(droneBee.foreWingLength);
   });
 
+  it('gives the queen a long body on a thorax barely wider than a worker (SPEC §5.1)', () => {
+    const { queenBee, workerBee } = dimensions;
+    const length = beeLength(queenBee);
+
+    expect(length).toBeGreaterThanOrEqual(18);
+    expect(length).toBeLessThanOrEqual(20);
+    expect(queenBee.thoraxWidth).toBeGreaterThan(workerBee.thoraxWidth);
+    expect(queenBee.thoraxWidth).toBeLessThan(workerBee.thoraxWidth * 1.2);
+    expect(queenBee.abdomenLength).toBeGreaterThan(length / 2);
+    expect(queenBee.markDiameter).toBeGreaterThanOrEqual(2);
+    expect(queenBee.markDiameter).toBeLessThanOrEqual(3);
+  });
+
   it('loads the comb cell measurements from the shared file', () => {
     expect(dimensions.comb.cellSize).toBeCloseTo(5.4);
     expect(dimensions.comb.droneCellSize).toBeCloseTo(6.4);
