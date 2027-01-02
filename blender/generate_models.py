@@ -136,6 +136,18 @@ Drone bee — ``public/models/drone-bee.glb``:
   - ``DroneBee_Fur``        hair fringe around the thorax (sheer material)
   - ``DroneBee_Wings``      long folded wings down to the abdomen's tip (sheer)
 
+Queen bee — ``public/models/queen-bee.glb``:
+  - ``QueenBee``            root node, feet on the comb at the origin
+  - ``QueenBee_Abdomen``    long abdomen tapering to a point
+  - ``QueenBee_Thorax``     dark, nearly bald thorax
+  - ``QueenBee_Head``       small head with its eyes in the texture
+  - ``QueenBee_Mark``       dot of white paint on the thorax, tinted by the app
+  - ``QueenBee_Legs``       six long legs, without pollen baskets
+  - ``QueenBee_Antennae``   two elbowed antennae
+  - ``QueenBee_ContactShadow`` soft shadow on the comb (sheer material)
+  - ``QueenBee_Fur``        thin hair fringe around the thorax (sheer material)
+  - ``QueenBee_Wings``      folded wings that leave the abdomen's end bare (sheer)
+
 Keep these names stable: the app loads the model by file and looks up the root
 node by name.
 """
@@ -173,6 +185,7 @@ TEXTURE_SET_SEEDS = {
     "hive-paint": 45,
     "worker-bee": 57,
     "drone-bee": 71,
+    "queen-bee": 83,
 }
 # Warm yellow of the painted outer faces, read from the reference photo the
 # user chose (SPEC 3.3). It is an sRGB base colour, like the other sets.
@@ -202,6 +215,7 @@ ROOF_FILE = "roof.glb"
 FRAME_RACK_FILE = "frame-rack.glb"
 WORKER_BEE_FILE = "worker-bee.glb"
 DRONE_BEE_FILE = "drone-bee.glb"
+QUEEN_BEE_FILE = "queen-bee.glb"
 
 
 def repo_root():
@@ -546,6 +560,8 @@ BEE_ATLAS = {
     "foreWing": (0.0, 0.5, 0.625, 0.75),
     "hindWing": (0.0, 0.75, 0.5, 1.0),
     "fur": (0.625, 0.5, 1.0, 0.75),
+    # Only for the queen: the dot of paint on her thorax.
+    "mark": (0.5, 0.75, 0.75, 1.0),
     "contactShadow": (0.75, 0.75, 1.0, 1.0),
 }
 # Keeps the mapped area off the region's border, so mipmaps do not bleed.
@@ -588,8 +604,26 @@ TERGITE_ENDS = (0.17, 0.35, 0.53, 0.70, 0.85, 1.0)
 
 # What tells one kind of bee from another in its texture: where each plate turns
 # dark, how amber it is, the hair colours, how far the tip of the abdomen is
-# covered in hair and whether the eyes are painted on the head.
+# covered in hair and whether the eyes are painted on the head. The last group is
+# the same for worker and drone: the plate colours, how strong the pale bands are,
+# how much hair covers the thorax, the leg colours, how
+# clouded the wings are and the mark of the queen.
+COMMON_LOOK = {
+    "amber": BEE_AMBER,
+    "brown": BEE_BROWN,
+    "dark": BEE_BLACK,
+    "belly": BEE_BELLY,
+    "band_strength": 1.0,
+    "thorax_cover": 1.0,
+    "thorax_roughness": 0.95,
+    "fringe_cover": 1.0,
+    "leg_root": tuple(channel * 1.3 for channel in BEE_BLACK),
+    "leg_tip": (0.40, 0.23, 0.10),
+    "wing_film": 1.0,
+    "mark": False,
+}
 WORKER_LOOK = {
+    **COMMON_LOOK,
     "tergite_dark_from": (0.80, 0.66, 0.55, 0.26, 0.16, 0.0),
     "tergite_amber": (0.75, 1.0, 0.92, 0.55, 0.30, 0.0),
     "band_hair": BEE_HAIR,
@@ -600,12 +634,36 @@ WORKER_LOOK = {
 # The drone is darker, with narrower amber bands, greyer and denser hair and a
 # hairy tip where the worker has her sting.
 DRONE_LOOK = {
+    **COMMON_LOOK,
     "tergite_dark_from": (0.62, 0.50, 0.44, 0.34, 0.22, 0.0),
     "tergite_amber": (0.50, 0.80, 0.68, 0.42, 0.25, 0.05),
     "band_hair": (0.66, 0.55, 0.38),
     "thorax_hair": (0.58, 0.47, 0.31),
     "tail_hair": 0.75,
     "painted_eyes": False,
+}
+# The queen is sleek and reddish: long warm plates with narrow dark rims, hardly
+# any bands of hair, a dark and nearly bald thorax and chestnut legs.
+QUEEN_LOOK = {
+    **COMMON_LOOK,
+    "tergite_dark_from": (0.86, 0.80, 0.77, 0.74, 0.68, 0.55),
+    "tergite_amber": (0.35, 0.80, 0.90, 0.72, 0.50, 0.30),
+    "band_hair": (0.66, 0.50, 0.30),
+    "thorax_hair": (0.42, 0.29, 0.16),
+    "tail_hair": 0.0,
+    "painted_eyes": True,
+    "amber": (0.60, 0.33, 0.13),
+    "brown": (0.35, 0.17, 0.07),
+    "dark": (0.17, 0.09, 0.05),
+    "belly": (0.58, 0.34, 0.15),
+    "band_strength": 0.22,
+    "thorax_cover": 0.45,
+    "thorax_roughness": 0.62,
+    "fringe_cover": 0.35,
+    "leg_root": (0.30, 0.15, 0.06),
+    "leg_tip": (0.56, 0.31, 0.13),
+    "wing_film": 0.55,
+    "mark": True,
 }
 EYE_COLOUR = (0.09, 0.06, 0.05)
 # Large facets on top of a drone's eye look browner than the small ones below.
@@ -724,20 +782,21 @@ def bee_texture_maps(size, seed, look):
         dark_from = look["tergite_dark_from"][index]
         dark = smoothstep(dark_from - 0.10, dark_from + 0.10, local)
         plate = blend(
-            np.ones_like(skin) * np.array(BEE_AMBER),
-            BEE_BROWN,
+            np.ones_like(skin) * np.array(look["amber"]),
+            look["brown"],
             np.full_like(local, 1 - look["tergite_amber"][index]),
         )
-        plate = blend(plate, BEE_BLACK, dark)
+        plate = blend(plate, look["dark"], dark)
         skin = np.where(here[..., None], plate, skin)
         step = np.where(here, local, step)
         if index > 0:
             # A band of pale hair covers the front of each plate.
             band = 1 - smoothstep(0.14, 0.42, local)
-            fringe = np.where(here, band * (0.35 + 0.65 * hair[area]), fringe)
+            strands = band * (0.35 + 0.65 * hair[area]) * look["band_strength"]
+            fringe = np.where(here, strands, fringe)
         start = end
     belly = 1 - smoothstep(0.10, 0.30, dorsal)
-    skin = blend(skin, BEE_BELLY, belly * 0.75 * (1 - smoothstep(0.72, 1.0, step)))
+    skin = blend(skin, look["belly"], belly * 0.75 * (1 - smoothstep(0.72, 1.0, step)))
     skin = blend(skin, look["band_hair"], fringe * (0.72 - 0.35 * belly))
     # Hair hangs from the thorax over the first plate, in uneven strands.
     ragged = 1 - smoothstep(0.04, 0.13, along + (hair[area] - 0.5) * 0.14)
@@ -758,10 +817,10 @@ def bee_texture_maps(size, seed, look):
     fur = np.ones((*along.shape, 3)) * np.array(BEE_BROWN)
     bare = smoothstep(0.90, 1.0, dorsal) * (1 - np.abs(along - 0.5) * 1.6).clip(0, 1)
     cover = np.clip(0.58 + 0.38 * hair[area] - 0.35 * bare, 0, 1)
-    fur = blend(fur, look["thorax_hair"], cover)
+    fur = blend(fur, look["thorax_hair"], cover * look["thorax_cover"])
     colour[area] = fur * (0.80 + 0.30 * blotches[area])[..., None]
     height[area] = 0.25 + 0.6 * hair[area]
-    roughness[area] = 0.95
+    roughness[area] = look["thorax_roughness"]
     ends = smoothstep(0.0, 0.14, along) * (1 - smoothstep(0.86, 1.0, along))
     colour[area] *= (0.70 + 0.30 * ends)[..., None]
     occlusion[area] = 0.45 + 0.55 * smoothstep(0.0, 0.5, dorsal)
@@ -793,8 +852,8 @@ def bee_texture_maps(size, seed, look):
 
     # Legs and antennae: dark at the thigh, browner towards the foot.
     area, _, along = region_grid(size, "leg")
-    limb = np.ones((*along.shape, 3)) * np.array(BEE_BLACK) * 1.3
-    limb = blend(limb, (0.40, 0.23, 0.10), smoothstep(0.45, 0.9, along) * 0.8)
+    limb = np.ones((*along.shape, 3)) * np.array(look["leg_root"])
+    limb = blend(limb, look["leg_tip"], smoothstep(0.45, 0.9, along) * 0.8)
     limb = blend(limb, look["band_hair"], hair[area] * 0.22 * (1 - along))
     colour[area] = limb
     height[area] = 0.4 + 0.2 * hair[area]
@@ -808,7 +867,7 @@ def bee_texture_maps(size, seed, look):
         colour[area] = blend(membrane, (0.24, 0.14, 0.07), veins)
         # The hind wing lies under the fore wing: thinner, so the bands stay readable.
         film = 0.18 if region == "foreWing" else 0.08
-        alpha[area] = inside * (film + 0.08 * blotches[area] + 0.50 * veins)
+        alpha[area] = inside * ((film + 0.08 * blotches[area]) * look["wing_film"] + 0.50 * veins)
         height[area] = 0.5 + 0.3 * veins
         roughness[area] = 0.28 + 0.3 * veins
 
@@ -821,7 +880,7 @@ def bee_texture_maps(size, seed, look):
     colour[area] = np.array(look["thorax_hair"]) * (0.95 + 0.3 * fine[area])[..., None]
     alpha[area] = (
         smoothstep(0.42, 0.62, strands) * 0.85 * ends * smoothstep(0.15, 0.4, dorsal)
-    )
+    ) * look["fringe_cover"]
     roughness[area] = 1.0
 
     # Contact shadow: a soft dark oval.
@@ -830,6 +889,15 @@ def bee_texture_maps(size, seed, look):
     colour[area] = np.array((0.05, 0.03, 0.02))
     alpha[area] = 0.55 * (1 - smoothstep(0.15, 0.95, distance))
     roughness[area] = 1.0
+
+    if look["mark"]:
+        # White paint, a little uneven: the app tints it by her year of birth.
+        area, across, along = region_grid(size, "mark")
+        distance = np.hypot((across - 0.5) * 2, (along - 0.5) * 2)
+        paint = (0.90 + 0.10 * blotches[area]) * (1 - 0.25 * smoothstep(0.80, 1.0, distance))
+        colour[area] = paint[..., None]
+        height[area] = 0.5 + 0.06 * blotches[area]
+        roughness[area] = 0.42 + 0.10 * fine[area]
 
     basecolor = np.concatenate(
         (np.clip(colour, 0.0, 1.0), np.clip(alpha, 0.0, 1.0)[..., None]), axis=-1
@@ -849,6 +917,7 @@ TEXTURE_SET_GENERATORS = {
     "hive-paint": painted_texture_maps,
     "worker-bee": functools.partial(bee_texture_maps, look=WORKER_LOOK),
     "drone-bee": functools.partial(bee_texture_maps, look=DRONE_LOOK),
+    "queen-bee": functools.partial(bee_texture_maps, look=QUEEN_LOOK),
 }
 
 
@@ -2290,6 +2359,35 @@ def sheet_piece(stations, region):
     return {"vertices": vertices, "faces": faces, "uvs": uvs}
 
 
+def dome_piece(radius, surface_height, centre_z, region, segments=16):
+    """A drop of paint lying on the back: a low dome whose rim sinks into it.
+
+    `surface_height` gives the back under a point, so the dome follows its curve.
+    """
+    # Radius and height over the back, from the middle outwards.
+    profile = ((0.55, 0.18), (0.94, 0.12), (1.0, -0.25))
+    vertices = [(0.0, surface_height(0.0, centre_z) + 0.20, centre_z)]
+    flat = [(0.5, 0.5)]
+    for share, lift in profile:
+        for index in range(segments):
+            angle = 2 * math.pi * index / segments
+            x = math.cos(angle) * share * radius
+            z = centre_z - math.sin(angle) * share * radius
+            vertices.append((x, surface_height(x, z) + lift, z))
+            flat.append((0.5 + math.cos(angle) * share / 2, 0.5 - math.sin(angle) * share / 2))
+    faces = [(0, 1 + index, 1 + (index + 1) % segments) for index in range(segments)]
+    for ring in range(len(profile) - 1):
+        inner = 1 + ring * segments
+        outer = inner + segments
+        for index in range(segments):
+            following = (index + 1) % segments
+            faces.append(
+                (inner + index, outer + index, outer + following, inner + following)
+            )
+    uvs = [[bee_atlas_uv(region, *flat[corner]) for corner in face] for face in faces]
+    return {"vertices": vertices, "faces": faces, "uvs": uvs}
+
+
 def rest_sheet_on(points, across, surface_height, clearance):
     """Raise a grid of points until its triangles clear the surface below.
 
@@ -2387,6 +2485,7 @@ def add_bee_part(name, pieces, material, root, closed=True):
 #   half depth; ``crown`` is the height of its top.
 # - ``eyes``: sections of the right eye, or None when the texture paints them.
 # - ``legs`` and ``antenna``: joints of one side, as ``(point, width, height)``.
+# - ``mark``: only for the queen, where her dot of paint sits along the thorax.
 # - ``wings``: name, root across and forward of the waist, tip across, slope down
 #   the flank, clearance over the back and points across.
 
@@ -2437,6 +2536,31 @@ def drone_leg_joints(r, span, waist, neck):
             ((span * 0.80, 1.35, waist - 3.5), r * 0.9, r * 1.1),
             ((span * 0.84, 0.60, waist - 4.6), r * 0.7, r * 0.8),
             ((span * 0.88, 0.0, waist - 5.9), r * 0.35, r * 0.35),
+        ),
+    )
+
+
+def queen_leg_joints(r, span, waist, neck):
+    """Long slender legs, the hind pair far back; no pollen basket."""
+    return (
+        (
+            ((0.50, 2.65, neck - 1.1), r, r),
+            ((span * 0.50, 2.85, neck + 0.25), r * 1.1, r * 1.1),
+            ((span * 0.64, 1.05, neck + 1.45), r * 0.9, r * 0.9),
+            ((span * 0.70, 0.0, neck + 2.6), r * 0.35, r * 0.35),
+        ),
+        (
+            ((0.50, 2.65, neck - 2.2), r, r),
+            ((span * 0.58, 3.15, neck - 2.2), r * 1.15, r * 1.15),
+            ((span * 0.85, 1.10, neck - 3.0), r * 0.9, r * 0.9),
+            ((span, 0.0, neck - 4.0), r * 0.35, r * 0.35),
+        ),
+        (
+            ((0.50, 2.65, waist + 1.2), r * 1.1, r * 1.1),
+            ((span * 0.58, 3.30, waist - 1.0), r * 1.25, r * 1.25),
+            ((span * 0.76, 1.30, waist - 4.0), r * 0.95, r * 1.1),
+            ((span * 0.81, 0.55, waist - 5.3), r * 0.7, r * 0.8),
+            ((span * 0.86, 0.0, waist - 6.8), r * 0.35, r * 0.35),
         ),
     )
 
@@ -2566,6 +2690,38 @@ DRONE_SHAPE = {
         ("hindWing", 1.70, 1.2, 2.45, 0.7, 0.08, 2),
         ("foreWing", 1.95, 3.05, 3.45, 1.5, 0.20, 3),
     ),
+}
+
+
+QUEEN_SHAPE = {
+    **WORKER_SHAPE,
+    "name": "QueenBee",
+    "materials": ("QueenBody", "QueenWing"),
+    # Long and smooth, widest in its first third, then tapering to a point.
+    "abdomen": (
+        (0.00, 0.46, 0.46),
+        (0.04, 0.68, 0.68),
+        (0.12, 0.88, 0.87),
+        (0.25, 1.00, 1.00),
+        (0.40, 0.99, 1.00),
+        (0.55, 0.92, 0.94),
+        (0.69, 0.79, 0.82),
+        (0.82, 0.59, 0.63),
+        (0.92, 0.37, 0.41),
+        (0.98, 0.18, 0.20),
+    ),
+    "abdomen_segments": 16,
+    "droop": 0.26,
+    "thorax_segments": 12,
+    "head_segments": 12,
+    "legs": queen_leg_joints,
+    # Short for her body: they leave the last two fifths of the abdomen bare.
+    "wings": (
+        ("hindWing", 1.35, 1.4, 2.15, 0.6, 0.06, 2),
+        ("foreWing", 1.55, 2.3, 2.75, 1.2, 0.16, 3),
+    ),
+    # Middle of the dot of paint along the thorax, from the waist to the neck.
+    "mark": 0.56,
 }
 
 
@@ -2721,6 +2877,21 @@ def build_bee(bee, shape, _materials):
             add_bee_part(f"{name}_Eyes", [eye, mirrored_piece(eye)], body_material, root)
         ]
 
+    mark = []
+    if "mark" in shape:
+        rings = thorax_rings(shape["thorax"], 0.0)
+
+        def thorax_top(x, z):
+            depths = [ring[0][2] for ring in rings]
+            half = np.interp(z, depths, [ring[1][0] for ring in rings])
+            rise = np.interp(z, depths, [ring[2][1] for ring in rings])
+            return float(thorax_y + rise * math.sqrt(max(0.0, 1 - (x / half) ** 2)))
+
+        dot = dome_piece(
+            bee["markDiameter"] / 2, thorax_top, waist + shape["mark"] * thorax_length, "mark"
+        )
+        mark = [add_bee_part(f"{name}_Mark", [dot], body_material, root, closed=False)]
+
     # Legs: rooted inside the thorax, so no open end shows; thigh, shin and foot
     # bent at the joints, the hind pair trailing backwards.
     leg_joints = shape["legs"](bee["legRadius"], bee["legSpan"] / 2, waist, neck)
@@ -2837,7 +3008,7 @@ def build_bee(bee, shape, _materials):
         closed=False,
     )
 
-    return root, [abdomen, thorax, head, *eyes, legs, antennae, shadow, fur, wings]
+    return root, [abdomen, thorax, head, *eyes, *mark, legs, antennae, shadow, fur, wings]
 
 
 def build_bottom_board(board, reducer, landing, hardware, materials):
@@ -3506,6 +3677,7 @@ def main():
         )
         generate_model(WORKER_BEE_FILE, build_bee, dimensions["workerBee"], WORKER_SHAPE)
         generate_model(DRONE_BEE_FILE, build_bee, dimensions["droneBee"], DRONE_SHAPE)
+        generate_model(QUEEN_BEE_FILE, build_bee, dimensions["queenBee"], QUEEN_SHAPE)
     finally:
         shutil.rmtree(texture_directory, ignore_errors=True)
 

@@ -17,6 +17,7 @@ export const ROOF_MODEL_FILE = 'roof.glb';
 export const FRAME_RACK_MODEL_FILE = 'frame-rack.glb';
 export const WORKER_BEE_MODEL_FILE = 'worker-bee.glb';
 export const DRONE_BEE_MODEL_FILE = 'drone-bee.glb';
+export const QUEEN_BEE_MODEL_FILE = 'queen-bee.glb';
 
 export const BROOD_BOX_NODES = {
   root: 'BroodBox',
@@ -167,4 +168,24 @@ export const DRONE_BEE_NODES = {
 export const DRONE_BEE_MATERIALS = {
   body: 'DroneBody',
   sheer: 'DroneWing',
+} as const;
+
+/** Like the worker, plus the dot of paint on the thorax as a node of its own. */
+export const QUEEN_BEE_NODES = {
+  root: 'QueenBee',
+  abdomen: 'QueenBee_Abdomen',
+  thorax: 'QueenBee_Thorax',
+  head: 'QueenBee_Head',
+  mark: 'QueenBee_Mark',
+  legs: 'QueenBee_Legs',
+  antennae: 'QueenBee_Antennae',
+  contactShadow: 'QueenBee_ContactShadow',
+  fur: 'QueenBee_Fur',
+  wings: 'QueenBee_Wings',
+} as const;
+
+/** The queen's own pair of materials, so she can carry her own texture set. */
+export const QUEEN_BEE_MATERIALS = {
+  body: 'QueenBody',
+  sheer: 'QueenWing',
 } as const;

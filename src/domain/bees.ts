@@ -14,15 +14,17 @@ import {
   type FrameKind,
   type FrameRole,
 } from './comb';
-import { beeLength, dimensions, type HiveDimensions } from './dimensions';
+import { BODY_POINTS, bodyAt, bodySizes, overlap, type Body, type BodySize } from './bee-body';
+import { dimensions, type HiveDimensions } from './dimensions';
+import { faceQueenCourt, type QueenCourt } from './queen';
 import { mulberry32 } from './random';
 
 /**
- * The kinds of bee standing on a comb (SPEC §5.1). The queen arrives in a later
- * slice.
+ * The bees that fill a face, each on a place or a small route of her own. The
+ * queen and the court that follows her come from `queen.ts`.
  */
-export const BEE_TYPES = ['worker', 'drone'] as const;
-export type BeeType = (typeof BEE_TYPES)[number];
+export const SWARM_TYPES = ['worker', 'drone'] as const;
+export type SwarmType = (typeof SWARM_TYPES)[number];
 
 /**
  * One bee standing on a comb face, in the face's normalised coordinates:
@@ -31,7 +33,7 @@ export type BeeType = (typeof BEE_TYPES)[number];
  * facing right (0) towards facing down (a quarter turn).
  */
 export interface BeePlacement {
-  readonly type: BeeType;
+  readonly type: SwarmType;
   readonly u: number;
   readonly v: number;
   readonly heading: number;
@@ -129,16 +131,18 @@ const SCALE_VARIATION = 0.1;
  * inside one another.
  */
 const HEADING_TRIES = 8;
+/** Spare millimetres when a bee is moved off the ground of the court. */
+const COURT_PUSH_MARGIN = 0.1;
+/** Share of her half length a bee may start inside that ground before her place is dropped. */
+const COURT_EDGE_SHARE = 0.5;
 /** How many rows of the packing grid a body can reach across. */
 const NEAR_ROWS = 2;
-/** Points along the body, as fractions of its half length, that rest on the comb. */
-const BODY_POINTS = [-0.6, 0, 0.6] as const;
 /**
  * Share of each kind that tries to walk; narrow or crowded routes become
  * stationary. Drones gather near the edges, where most routes have no room for
  * their longer body, so more of them have to try for some to walk.
  */
-const WALKER_FRACTION: Record<BeeType, number> = { worker: 0.28, drone: 0.6 };
+const WALKER_FRACTION: Record<SwarmType, number> = { worker: 0.28, drone: 0.6 };
 /** Maximum route radius as a multiple of the cell pitch. */
 const WALK_RADIUS_CELLS = 2.5;
 /** Signed angular speed is 0.3–0.6 radians per second. */
@@ -181,65 +185,16 @@ function frameRole(
   return kind === 'super' ? 'super' : springFrameRole(frameNumber, dimensionsInUse);
 }
 
-/** How many bees, drones included, stand on one face of a frame (SPEC §5.2, R4.b). */
+/**
+ * How many bees stand on one face of a frame, with the drones and, on her face,
+ * the queen and her court (SPEC §5.2, R4.b).
+ */
 export function beesPerFace(
   kind: FrameKind,
   frameNumber: number,
   dimensionsInUse: HiveDimensions = dimensions,
 ): number {
   return BEES_PER_FACE[frameRole(kind, frameNumber, dimensionsInUse)];
-}
-
-/** The room one kind of bee takes on the comb, in millimetres. */
-interface BodySize {
-  readonly halfLength: number;
-  readonly halfWidth: number;
-  /** Farther apart than the sum of these, no two points along the bodies can touch. */
-  readonly touch: number;
-  /** From the centre to the farthest foot or end of the body, in any heading. */
-  readonly reach: number;
-}
-
-function bodySizes(dimensionsInUse: HiveDimensions): Record<BeeType, BodySize> {
-  const size = (bee: HiveDimensions['workerBee']): BodySize => ({
-    halfLength: beeLength(bee) / 2,
-    halfWidth: bee.abdomenWidth / 2,
-    touch: (Math.max(...BODY_POINTS) * beeLength(bee) + bee.abdomenWidth) / 2,
-    reach: (beeLength(bee) + bee.legSpan) / 2,
-  });
-  return { worker: size(dimensionsInUse.workerBee), drone: size(dimensionsInUse.droneBee) };
-}
-
-/** A body on the comb plane, in millimetres, with the direction it faces. */
-interface Body {
-  readonly size: BodySize;
-  readonly x: number;
-  readonly y: number;
-  readonly alongX: number;
-  readonly alongY: number;
-}
-
-function bodyAt(size: BodySize, x: number, y: number, heading: number): Body {
-  return { size, x, y, alongX: Math.cos(heading), alongY: -Math.sin(heading) };
-}
-
-/** How deep two bodies stand inside each other, in millimetres; 0 when apart. */
-function overlap(one: Body, other: Body): number {
-  const width = one.size.halfWidth + other.size.halfWidth;
-  let depth = 0;
-  for (const a of BODY_POINTS) {
-    for (const b of BODY_POINTS) {
-      const reach = a * one.size.halfLength;
-      const otherReach = b * other.size.halfLength;
-      const x = one.x - other.x + one.alongX * reach - other.alongX * otherReach;
-      const y = one.y - other.y + one.alongY * reach - other.alongY * otherReach;
-      const squared = x * x + y * y;
-      if (squared < width * width) {
-        depth += width - Math.sqrt(squared);
-      }
-    }
-  }
-  return depth;
 }
 
 const STILL_WALK: BeeWalk = { radius: 0, speed: 0, phase: 0 };
@@ -263,9 +218,9 @@ function walkGrid(
   bees: readonly BeePlacement[],
   size: { width: number; height: number },
   cellSize: number,
-  sizes: Record<BeeType, BodySize>,
+  sizes: Record<SwarmType, BodySize>,
 ): WalkGrid {
-  const clearance = (type: BeeType): number =>
+  const clearance = (type: SwarmType): number =>
     (NEIGHBOUR_CLEARANCE * sizes[type].halfWidth) / (2 * sizes.worker.halfWidth);
   const columns = Math.ceil(size.width / cellSize) + 1;
   const cells = new Map<number, number[]>();
@@ -291,7 +246,7 @@ function walkGrid(
     y,
     samples: Array(bees.length).fill(null),
     clearance: Float32Array.from(bees, (bee) => clearance(bee.type)),
-    maxClearance: Math.max(...BEE_TYPES.map(clearance)),
+    maxClearance: Math.max(...SWARM_TYPES.map(clearance)),
   };
 }
 
@@ -359,6 +314,38 @@ function routeConflicts(
   return conflicts;
 }
 
+/** Whether a route ever reaches the ground of the queen and her court. */
+function crossesCourt(
+  bee: BeePlacement,
+  x: number,
+  y: number,
+  court: QueenCourt,
+  sizes: Record<SwarmType, BodySize>,
+): boolean {
+  const { ground } = court;
+  const size = sizes[bee.type];
+  const reach = ground.radius + 2 * bee.walk.radius + size.reach;
+  if (Math.hypot(x - ground.x, y - ground.y) > reach) return false;
+  for (let sample = 0; sample < WALK_SAMPLES; sample += 1) {
+    const seconds = (sample * 2 * Math.PI) / (WALK_SAMPLES * Math.abs(bee.walk.speed));
+    const offset = beeOffsetAt(bee.walk, seconds);
+    const body = bodyAt(size, x + offset.x, y + offset.y, beeHeadingAt(bee, seconds));
+    if (court.intrusion(body) > 0) return true;
+  }
+  return false;
+}
+
+/** Moves a body straight outwards until it is clear of the court's ground. */
+function clearOfCourt(body: Body, { ground, intrusion }: QueenCourt): Body {
+  let clear = body;
+  for (let depth = intrusion(clear); depth > 0; depth = intrusion(clear)) {
+    const [dx, dy] = [clear.x - ground.x, clear.y - ground.y];
+    const push = (depth + COURT_PUSH_MARGIN) / Math.hypot(dx, dy);
+    clear = { ...clear, x: clear.x + dx * push, y: clear.y + dy * push };
+  }
+  return clear;
+}
+
 /** Selects a deterministic route with the least sampled overlap, or rests. */
 function chooseWalk(
   index: number,
@@ -367,8 +354,9 @@ function chooseWalk(
   grid: WalkGrid,
   size: { width: number; height: number },
   verticalMin: number,
-  sizes: Record<BeeType, BodySize>,
+  sizes: Record<SwarmType, BodySize>,
   dimensionsInUse: HiveDimensions,
+  court: QueenCourt | null,
   random: () => number,
 ): BeeWalk {
   const x = grid.x[index] as number;
@@ -401,6 +389,7 @@ function chooseWalk(
         speed,
         phase: bee.heading - (sign * Math.PI) / 2,
       };
+      if (court !== null && crossesCourt({ ...bee, walk: candidate }, x, y, court, sizes)) continue;
       const conflicts = routeConflicts(
         index,
         candidate,
@@ -424,18 +413,19 @@ function chooseWalk(
  * repeats, weighted so that drones gather on and around drone brood (R5.a).
  * No two drones get places side by side, where their longer bodies would stand
  * inside each other. `places` are the middles of the grid cells, row by row, in
- * millimetres on the face.
+ * millimetres on the face; the taken ones belong to the queen and her court.
  */
 function dronePlaces(
   places: readonly { x: number; y: number }[],
   columns: number,
-  share: number,
+  count: number,
+  isTaken: (index: number) => boolean,
   comb: Comb,
   random: () => number,
   dimensionsInUse: HiveDimensions,
 ): Set<number> {
   // Rounding with a draw lets a share below one bee per face leave most empty.
-  const wanted = Math.floor(places.length * share + random());
+  const wanted = Math.floor(count + random());
   const ranked = places.map(({ x, y }, index) => {
     const near = combContentShare(comb, 'droneBrood', x, y, DRONE_BROOD_REACH, dimensionsInUse);
     const weight = DRONE_STRAY_WEIGHT + (1 - DRONE_STRAY_WEIGHT) * near;
@@ -445,6 +435,7 @@ function dronePlaces(
   const chosen = new Set<number>();
   for (const { index } of ranked) {
     if (chosen.size >= wanted) break;
+    if (isTaken(index)) continue;
     const column = index % columns;
     const beside =
       (column > 0 && chosen.has(index - 1)) ||
@@ -456,12 +447,66 @@ function dronePlaces(
   return chosen;
 }
 
+/** The packing grid of a face: the middle of every place, in millimetres, row by row. */
+function packingGrid(count: number, size: { width: number; height: number }, verticalMin: number) {
+  const verticalSpan = 1 - verticalMin;
+  const aspect = (size.width / size.height) * (2 / verticalSpan);
+  const columns = Math.max(1, Math.round(Math.sqrt(count * aspect)));
+  const rows = Math.max(1, Math.ceil(count / columns));
+  const uStep = 2 / columns;
+  const vStep = verticalSpan / rows;
+  const places = Array.from({ length: count }, (_, index) => ({
+    x: ((-1 + ((index % columns) + 0.5) * uStep) * size.width) / 2,
+    y: ((verticalMin + (Math.floor(index / columns) + 0.5) * vStep) * size.height) / 2,
+  }));
+  return { columns, rows, uStep, vStep, places };
+}
+
+/**
+ * The packing grid of the queen's face: a little denser, so that leaving out the
+ * places on the ground of her court still gives `count` bees. Every row is full:
+ * a last row with a few bees would leave the top of the comb bare.
+ */
+function packingGridAround(
+  count: number,
+  court: QueenCourt,
+  size: { width: number; height: number },
+  verticalMin: number,
+  worker: BodySize,
+) {
+  const point: BodySize = {
+    ...worker,
+    halfLength: 0,
+    halfWidth: COURT_EDGE_SHARE * worker.halfLength,
+  };
+  for (let total = count; ;) {
+    const grid = packingGrid(total, size, verticalMin);
+    if (total < grid.columns * grid.rows) {
+      total = grid.columns * grid.rows;
+      continue;
+    }
+    const free = grid.places.flatMap((place, index) =>
+      court.intrusion(bodyAt(point, place.x, place.y, 0)) > 0 ? [] : [index],
+    );
+    if (free.length < count) {
+      // Every missing bee needs at least one place more.
+      total += count - free.length;
+      continue;
+    }
+    // Full rows give more places than needed: leave out a few, evenly spaced.
+    const upTo = (place: number): number => Math.floor((place * count) / free.length);
+    const kept = new Set(free.filter((_, place) => upTo(place + 1) > upTo(place)));
+    return { ...grid, isTaken: (index: number): boolean => !kept.has(index) };
+  }
+}
+
 /**
  * Places `count` bees on a jittered grid that fills the face evenly without
  * the clumps a purely random scatter gives. The grid follows the shape of the
  * covered area, so a wide comb gets more columns than rows. Every random value
  * comes from the seeded generator, so the same seed always gives the same swarm
- * (ADR 0004).
+ * (ADR 0004). On the queen's face the count includes her and her court, and the
+ * bees placed here never step on the ground those two cover.
  */
 function* placeBees(
   count: number,
@@ -472,32 +517,36 @@ function* placeBees(
   random: () => number,
   walkRandom: () => number,
   droneRandom: () => number,
+  court: QueenCourt | null,
   dimensionsInUse: HiveDimensions,
 ): Generator<'drones' | 'placement' | 'routes', BeePlacement[]> {
   const sizes = bodySizes(dimensionsInUse);
-  const verticalSpan = 1 - verticalMin;
-  const aspect = (size.width / size.height) * (2 / verticalSpan);
-  const columns = Math.max(1, Math.round(Math.sqrt(count * aspect)));
-  const rows = Math.max(1, Math.ceil(count / columns));
-  const uStep = 2 / columns;
-  const vStep = verticalSpan / rows;
-
-  const places = Array.from({ length: count }, (_, index) => ({
-    x: ((-1 + ((index % columns) + 0.5) * uStep) * size.width) / 2,
-    y: ((verticalMin + (Math.floor(index / columns) + 0.5) * vStep) * size.height) / 2,
-  }));
-  const drones = dronePlaces(places, columns, droneShare, comb, droneRandom, dimensionsInUse);
+  const { columns, uStep, vStep, places, isTaken } =
+    court === null
+      ? { ...packingGrid(count, size, verticalMin), isTaken: () => false }
+      : packingGridAround(count - 1 - court.members.length, court, size, verticalMin, sizes.worker);
+  const wantedDrones = count * droneShare;
+  const drones = dronePlaces(
+    places,
+    columns,
+    wantedDrones,
+    isTaken,
+    comb,
+    droneRandom,
+    dimensionsInUse,
+  );
   if (count > BEES_PLACED_WITH_DRONES) yield 'drones';
 
   const bees: BeePlacement[] = [];
   const bodies: Body[] = [];
-  for (let index = 0; index < count; index += 1) {
+  for (let index = 0; index < places.length; index += 1) {
+    if (isTaken(index)) continue;
     const row = Math.floor(index / columns);
     const column = index % columns;
 
     const jitteredU = -1 + (column + 0.5) * uStep + (random() - 0.5) * uStep * JITTER;
     const jitteredV = verticalMin + (row + 0.5) * vStep + (random() - 0.5) * vStep * JITTER;
-    const type: BeeType = drones.has(index) ? 'drone' : 'worker';
+    const type: SwarmType = drones.has(index) ? 'drone' : 'worker';
     const bodySize = sizes[type];
     // A drone is long enough to hang over the edge: keep all of it on the comb.
     const room = type === 'drone' ? 2 * bodySize.halfLength * (SCALE_MIN + SCALE_VARIATION) : 0;
@@ -512,7 +561,9 @@ function* placeBees(
     const near = bodies.slice(-NEAR_ROWS * columns).filter((other) => {
       const dx = other.x - x;
       const dy = other.y - y;
-      const reach = bodySize.touch + other.size.touch;
+      // Beside the court both may have been moved outwards, hence the longer look.
+      const moved = court === null ? 0 : 2 * bodySize.halfLength;
+      const reach = bodySize.touch + other.size.touch + moved;
       return dx * dx + dy * dy < reach * reach;
     });
     let heading = 0;
@@ -520,7 +571,8 @@ function* placeBees(
     let least = Infinity;
     for (let attempt = 0; attempt < HEADING_TRIES && least > 0; attempt += 1) {
       const candidate = random() * Math.PI * 2;
-      const turned = bodyAt(bodySize, x, y, candidate);
+      const standing = bodyAt(bodySize, x, y, candidate);
+      const turned = court === null ? standing : clearOfCourt(standing, court);
       let depth = 0;
       for (const other of near) {
         depth += overlap(turned, other);
@@ -536,8 +588,8 @@ function* placeBees(
     bodies.push(body);
     bees.push({
       type,
-      u,
-      v,
+      u: body.x === x ? u : (2 * body.x) / size.width,
+      v: body.y === y ? v : (2 * body.y) / size.height,
       heading,
       scale,
       rise: 0,
@@ -554,7 +606,18 @@ function* placeBees(
     const bee = bees[index] as BeePlacement;
     const { halfLength } = sizes[bee.type];
     const walk = intentions[index]
-      ? chooseWalk(index, bee, bees, grid, size, verticalMin, sizes, dimensionsInUse, walkRandom)
+      ? chooseWalk(
+          index,
+          bee,
+          bees,
+          grid,
+          size,
+          verticalMin,
+          sizes,
+          dimensionsInUse,
+          court,
+          walkRandom,
+        )
       : STILL_WALK;
     if (walk.radius > 0) {
       const positions = new Float32Array(ROUTE_CHECK_SECONDS.length * 2);
@@ -605,8 +668,10 @@ function* placeBees(
 
 /** Pure, deterministic preparation; each call performs only one bounded stage. */
 export interface FaceBeePreparation {
-  readonly stage: 'pending' | 'drones' | 'placement' | 'routes' | 'ready' | 'disposed';
+  readonly stage: 'pending' | 'court' | 'drones' | 'placement' | 'routes' | 'ready' | 'disposed';
   readonly bees: readonly BeePlacement[] | null;
+  /** The queen and her court, on the only face that has them; null elsewhere. */
+  readonly court: QueenCourt | null;
   step(): boolean;
   dispose(): void;
 }
@@ -624,7 +689,10 @@ export function prepareFaceBees(
   const count = beesPerFace(kind, frameNumber, dimensionsInUse);
   const verticalMin = role === 'side' ? combFoundationTop(dimensionsInUse) : -1;
   const seed = frameFaceSeed(kind, frameNumber, face, colonySeed);
-  function* steps(): Generator<'drones' | 'placement' | 'routes', BeePlacement[]> {
+  let court: QueenCourt | null = null;
+  function* steps(): Generator<'court' | 'drones' | 'placement' | 'routes', BeePlacement[]> {
+    court = faceQueenCourt(kind, frameNumber, face, colonySeed, dimensionsInUse);
+    if (court !== null) yield 'court';
     return yield* placeBees(
       count,
       DRONE_SHARE[role],
@@ -634,6 +702,7 @@ export function prepareFaceBees(
       mulberry32((seed ^ BEE_SEED_SALT) >>> 0),
       mulberry32((seed ^ WALK_SEED_SALT) >>> 0),
       mulberry32((seed ^ DRONE_SEED_SALT) >>> 0),
+      court,
       dimensionsInUse,
     );
   }
@@ -647,6 +716,9 @@ export function prepareFaceBees(
     get bees() {
       return bees;
     },
+    get court() {
+      return court;
+    },
     step(): boolean {
       if (stage === 'ready') return true;
       if (stage === 'disposed') return false;
@@ -659,6 +731,7 @@ export function prepareFaceBees(
       if (stage === 'disposed') return;
       work.return([]);
       bees = null;
+      court = null;
       stage = 'disposed';
     },
   };
@@ -667,8 +740,9 @@ export function prepareFaceBees(
 /**
  * The bees on one face of a frame, from the fixed spring colony and its single
  * seed (ADR 0004, SPEC §5.2). Pure and deterministic: the same face and seed
- * always give the same workers and drones in the same places. The queen comes
- * in a later slice.
+ * always give the same workers and drones in the same places. On the queen's face
+ * she and her court are not in the list: `faceQueenCourt` gives them, and the two
+ * together make `beesPerFace`.
  */
 export function faceBees(
   kind: FrameKind,

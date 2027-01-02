@@ -332,6 +332,31 @@ function combCellUnder(
   return { row, column };
 }
 
+/** The position in `comb.cells` of the cell under a point, in millimetres on the face. */
+export function combCellIndex(
+  comb: Comb,
+  point: { readonly x: number; readonly y: number },
+  dimensionsInUse: HiveDimensions = dimensions,
+): number {
+  const { row, column } = combCellUnder(comb, point.x, point.y, dimensionsInUse);
+  return row * comb.columns + column;
+}
+
+/** The middle of a cell, in millimetres from the centre of the face. */
+export function combCellCentre(
+  comb: Comb,
+  index: number,
+  dimensionsInUse: HiveDimensions = dimensions,
+): { x: number; y: number } {
+  const cellSize = combCellSize('worker', dimensionsInUse);
+  const row = Math.floor(index / comb.columns);
+  const column = index % comb.columns;
+  return {
+    x: (column + (row % 2) * 0.5 - (comb.columns - 1) / 2) * cellSize,
+    y: ((comb.rows - 1) / 2 - row) * combRowSpacing(cellSize),
+  };
+}
+
 /** How many cells one comb face holds, from the frame and comb measures. */
 function combGridFor(
   box: { frameWidth: number; frameHeight: number },

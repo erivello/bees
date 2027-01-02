@@ -18,6 +18,7 @@ import {
   type FrameKind,
 } from './comb';
 import { dimensions, beeLength } from './dimensions';
+import { faceQueenCourt, queenHome } from './queen';
 
 /** The central brood frames of the fixed spring colony, numbered from 1. */
 const CENTRAL_BROOD_FRAME = 5;
@@ -53,6 +54,23 @@ describe('frame bees (SPEC §5, ADR 0004)', () => {
       expect(preparation.bees).toBeNull();
       expect(preparation.step()).toBe(false);
     }
+  });
+
+  it('builds the queen and her court in a step of their own, on her face only', () => {
+    const { frameNumber, face } = queenHome();
+    const preparation = prepareFaceBees('brood', frameNumber, face);
+    expect(preparation.step()).toBe(false);
+    expect(preparation.stage).toBe('court');
+    expect(preparation.court?.stops).toEqual(faceQueenCourt('brood', frameNumber, face)?.stops);
+    expect(preparation.step()).toBe(false);
+    expect(preparation.stage).toBe('drones');
+    preparation.dispose();
+    expect(preparation.court).toBeNull();
+
+    const other = prepareFaceBees('brood', frameNumber, face === 'front' ? 'back' : 'front');
+    other.step();
+    expect(other.stage).toBe('drones');
+    expect(other.court).toBeNull();
   });
 
   it('can abandon placement or a route slice without producing a partial swarm', () => {

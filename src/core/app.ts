@@ -17,7 +17,9 @@ import { createRenderScheduler } from './render-scheduler';
 import { createShadowUpdates, type ShadowUpdates } from './shadow-updates';
 import { backendLabel, createRenderer, waitForGpu, type RendererBackend } from './renderer';
 import { applyMetalEnvironment, createDaylightEnvironment } from '../features/environment/daylight';
-import { BEE_TYPES, faceBees } from '../domain/bees';
+import { BEE_TYPES } from '../domain/bee-body';
+import { faceBees, SWARM_TYPES } from '../domain/bees';
+import { colonyQueenCourt } from '../domain/queen';
 import type { FrameKind } from '../domain/comb';
 import { shadowCastersBoundsMetres } from '../domain/shadow';
 import { createQualityEffects } from '../features/environment/quality-effects';
@@ -268,15 +270,19 @@ export async function createApp(
     // Warm the deterministic route selection during loading as well as the
     // shader pipeline: the first real brood lift then takes the warm path.
     const faceSwarm = faceBees('brood', 4, 'front');
-    const warmBees = BEE_TYPES.map((type) => {
+    const warmBees = SWARM_TYPES.map((type) => {
       const sample = faceSwarm.find((bee) => bee.type === type);
       if (!sample) throw new Error(`The warm-up brood face has no ${type}.`);
       return sample;
     });
+    // The queen and her court have materials and a motion of their own to warm.
+    // Built here once, the lift of her frame finds them ready.
+    const court = colonyQueenCourt();
+    faceBees('brood', court.frameNumber, court.face);
     // A sample of each kind of bee on each face compiles the bee materials with the comb,
     // so the first held frame does not stall on them (SPEC §12.1, R16).
     for (const face of ['front', 'back'] as const) {
-      combWarmUp.attachToFace(face, createBeeSwarm(warmBees, beeModels, 'brood', face));
+      combWarmUp.attachToFace(face, createBeeSwarm(warmBees, beeModels, 'brood', face, court));
     }
     combWarmUp.group.position.y = COMB_OFFSCREEN_Y;
     combWarmUp.group.traverse((object) => {

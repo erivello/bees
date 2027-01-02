@@ -33,7 +33,7 @@ import {
 } from '../../domain/model-contract';
 import { qualitySettings, type QualityTier } from '../../domain/quality';
 import { setFrameShadowCasting } from '../hive/frame-shadows';
-import { createBeeSwarm, disposeBeeSwarm, type BeeModels } from '../bees/bees';
+import { createBeeSwarm, disposeBeeSwarm, poseCourt, type BeeModels } from '../bees/bees';
 import { COMB_OFFSCREEN_Y, createIncrementalComb, type CombMesh } from '../comb/comb';
 import type { LoadedHive } from '../hive/hive';
 import type { Overlay } from '../ui/overlay';
@@ -471,7 +471,7 @@ export function createFrameInspection(options: FrameInspectionOptions): FrameIns
       prep.step();
       return;
     }
-    const swarm = createBeeSwarm(prep.bees, options.beeModels, frame.kind, face);
+    const swarm = createBeeSwarm(prep.bees, options.beeModels, frame.kind, face, prep.court);
     frame.comb.attachToFace(face, swarm);
     frame.bees.push(swarm);
     prep.dispose();
@@ -1190,6 +1190,7 @@ export function createFrameInspection(options: FrameInspectionOptions): FrameIns
         comb.updateFacing(camera.position);
       }
       if (held !== null) {
+        for (const swarm of held.bees) poseCourt(swarm, options.beeModels.seconds);
         if (!held.firstFaceBuilt) {
           // Keep the frame still until both comb and bees have submitted
           // their camera-facing face offscreen. The first two comb draws do

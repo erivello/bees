@@ -29,6 +29,7 @@ import {
   SUPER_FRAME_NODES,
 } from '../../domain/model-contract';
 import type { QualityTier } from '../../domain/quality';
+import { createQueenCourt, queenHome } from '../../domain/queen';
 import { createRenderScheduler } from '../../core/render-scheduler';
 import { COMB_OFFSCREEN_Y } from '../comb/comb';
 import type { Overlay } from '../ui/overlay';
@@ -56,6 +57,7 @@ interface Harness {
   setCanLiftSuper(value: boolean): void;
   setCanPutBack(value: boolean): void;
   setTier(value: QualityTier): void;
+  setBeeSeconds(value: number): void;
   fire(type: 'pointerdown' | 'pointermove' | 'pointerup', event: PointerEvent): void;
   wheel(deltaY: number): void;
 }
@@ -220,9 +222,13 @@ function createHarness(options: HarnessOptions = {}): Harness {
   let renderRequests = 0;
   // Two-part stand-ins for the bee GLBs, enough to check that bees are
   // instanced, one InstancedMesh per part.
+  let beeSeconds = 0;
   const beeModels: BeeModels = {
     advance: () => {},
     pause: () => {},
+    get seconds() {
+      return beeSeconds;
+    },
     parts: {
       worker: [
         {
@@ -243,6 +249,10 @@ function createHarness(options: HarnessOptions = {}): Harness {
           geometry: new BoxGeometry(0.002, 0.003, 0.011),
           material: new MeshBasicMaterial(),
         },
+      ],
+      queen: [
+        { geometry: new BoxGeometry(0.003, 0.004, 0.018), material: new MeshBasicMaterial() },
+        { geometry: new BoxGeometry(0.002, 0.003, 0.01), material: new MeshBasicMaterial() },
       ],
     },
   };
@@ -284,6 +294,9 @@ function createHarness(options: HarnessOptions = {}): Harness {
     },
     setTier(value: QualityTier): void {
       tier = value;
+    },
+    setBeeSeconds(value: number): void {
+      beeSeconds = value;
     },
     overlay: {
       get label(): string | null {
@@ -1535,6 +1548,94 @@ describe('rendering with live bees on the held frame (R6.b, ADR 0011)', () => {
     }
 
     harness.inspection.dispose();
+  });
+});
+
+describe('the queen in the hand (R8, R9)', () => {
+  const home = queenHome();
+  const court = createQueenCourt(home);
+
+  function queenMeshes(harness: Harness): InstancedMesh[] {
+    const found: InstancedMesh[] = [];
+    harness.frame.traverse((object) => {
+      if (object instanceof InstancedMesh && /_(queen|court)_/.test(object.name))
+        found.push(object);
+    });
+    return found;
+  }
+
+  /** Where the queen is drawn on her comb face, in millimetres. */
+  function drawnQueen(harness: Harness): { x: number; y: number } {
+    const matrix = new Matrix4();
+    queenMeshes(harness).at(-1)?.getMatrixAt(0, matrix);
+    const { y, z } = new Vector3().setFromMatrixPosition(matrix);
+    return { x: z / millimetresToMetres(1), y: y / millimetresToMetres(1) };
+  }
+
+  it('walks with her court on her own frame, before and after the rack', () => {
+    const harness = createHarness({ frameNumber: home.frameNumber });
+    liftFrame(harness);
+    advanceAnimationTime(LIFT_SECONDS);
+
+    const meshes = queenMeshes(harness);
+    const workers = court.members.length;
+    expect(meshes.map((mesh) => mesh.count)).toEqual([workers, workers, 1, 1]);
+    for (const mesh of meshes) expect(mesh.parent?.name).toBe(`Bees_${home.face}`);
+    const counts = (harness.frame.getObjectByName(`Bees_${home.face}`)?.children ?? []).map(
+      (mesh) => (mesh as InstancedMesh).count,
+    );
+    // Two parts for each bee, all of them within the thousand of the face.
+    expect(counts.reduce((total, count) => total + count, 0) / 2).toBe(1000);
+
+    const follows = (seconds: number): void => {
+      harness.setBeeSeconds(seconds);
+      harness.inspection.updateView();
+      expect(drawnQueen(harness).x).toBeCloseTo(court.queenAt(seconds).x, 3);
+      expect(drawnQueen(harness).y).toBeCloseTo(court.queenAt(seconds).y, 3);
+    };
+    follows(0);
+    follows(12);
+
+    expect(harness.inspection.hangFrame()).toBe(true);
+    advanceAnimationTime(5);
+    expect(harness.inspection.isHeld).toBe(false);
+    expect(harness.inspection.liftNextFrame()).toBe(true);
+    advanceAnimationTime(LIFT_SECONDS);
+    expect(queenMeshes(harness)).toEqual(meshes);
+    follows(20);
+
+    let disposed = 0;
+    meshes.forEach((mesh) => mesh.addEventListener('dispose', () => (disposed += 1)));
+    harness.inspection.dispose();
+    expect(disposed).toBe(4);
+  });
+
+  it('is on no other frame', () => {
+    const harness = createHarness({ frameNumber: home.frameNumber === 4 ? 5 : 4 });
+    liftFrame(harness);
+    advanceAnimationTime(LIFT_SECONDS);
+    expect(queenMeshes(harness)).toHaveLength(0);
+    harness.inspection.dispose();
+  });
+
+  it('keeps the draws before the rise, also when her face is prepared first', () => {
+    const draws = (frameNumber: number, face: 'front' | 'back'): number => {
+      const harness = createHarness({ tier: 'medium', frameNumber });
+      if (face === 'back') {
+        harness.camera.position.x = -2;
+        harness.camera.updateMatrixWorld(true);
+      }
+      expect(harness.inspection.liftNextFrame()).toBe(true);
+      let count = 0;
+      for (; harness.inspection.isPreparing; count += 1) {
+        expect(count).toBeLessThan(35);
+        harness.inspection.updateView();
+      }
+      harness.inspection.dispose();
+      return count;
+    };
+    expect(draws(home.frameNumber, 'front')).toBe(10);
+    expect(draws(home.frameNumber, 'back')).toBe(26);
   });
 });
 

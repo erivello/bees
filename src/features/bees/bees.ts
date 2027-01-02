@@ -1,5 +1,7 @@
 import {
   BufferGeometry,
+  Color,
+  DynamicDrawUsage,
   Float32BufferAttribute,
   DoubleSide,
   Group,
@@ -15,6 +17,9 @@ import { MeshStandardNodeMaterial, type Node } from 'three/webgpu';
 import {
   attribute,
   Fn,
+  materialColor,
+  max,
+  mix,
   normalLocal,
   positionGeometry,
   positionLocal,
@@ -32,13 +37,24 @@ import {
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { loadModel } from '../../core/assets';
 import { skipRaycast } from '../../core/pick';
-import { BEE_TYPES, type BeePlacement, type BeeType } from '../../domain/bees';
+import type { BeeType } from '../../domain/bee-body';
+import { SWARM_TYPES, type BeePlacement } from '../../domain/bees';
 import { combFaceSize, type FrameFace, type FrameKind } from '../../domain/comb';
 import { dimensions, millimetresToMetres, type HiveDimensions } from '../../domain/dimensions';
+import {
+  QUEEN_BIRTH_YEAR,
+  queenMarkColour,
+  type CourtPose,
+  type QueenCourt,
+  type QueenMarkColour,
+} from '../../domain/queen';
 import {
   DRONE_BEE_MATERIALS,
   DRONE_BEE_MODEL_FILE,
   DRONE_BEE_NODES,
+  QUEEN_BEE_MATERIALS,
+  QUEEN_BEE_MODEL_FILE,
+  QUEEN_BEE_NODES,
   WORKER_BEE_MATERIALS,
   WORKER_BEE_MODEL_FILE,
   WORKER_BEE_NODES,
@@ -56,7 +72,20 @@ const ANTENNA_FREQUENCY = 7;
 const ANTENNA_SWAY = 0.00065;
 const WALK_RADIUS_THRESHOLD_METRES = 0.0001;
 const MAX_CLOCK_STEP_SECONDS = 0.05;
-const PART = { body: 0, legs: 1, antennae: 2, wings: 3 } as const;
+/** For the queen and her court, whose walk is not a circle: gait phase per metre walked. */
+const GAIT_PHASE_PER_METRE = 1200;
+/** Metres per second at which the steps of the queen and her court reach full size. */
+const FULL_STEP_SPEED = 0.002;
+const PART = { body: 0, legs: 1, antennae: 2, wings: 3, mark: 4 } as const;
+
+/** The marking paints (SPEC §5.1); the texture under them is white. */
+const MARK_PAINTS: Record<QueenMarkColour, string> = {
+  white: '#f2f0e8',
+  yellow: '#f2c414',
+  red: '#cf2a22',
+  green: '#1f9a48',
+  blue: '#2f86ff',
+};
 
 /** Time advances only for visible frames, without catching up after a pause. */
 export interface BeeClock {
@@ -110,6 +139,11 @@ const BEE_CONTRACTS = {
     nodes: DRONE_BEE_NODES,
     materials: DRONE_BEE_MATERIALS,
   },
+  queen: {
+    file: QUEEN_BEE_MODEL_FILE,
+    nodes: QUEEN_BEE_NODES,
+    materials: QUEEN_BEE_MATERIALS,
+  },
 } as const;
 type BeeContract = (typeof BEE_CONTRACTS)[BeeType];
 
@@ -125,6 +159,8 @@ export interface BeePart {
  */
 export interface BeeModels {
   readonly parts: Readonly<Record<BeeType, readonly BeePart[]>>;
+  /** The time of the shared clock, which also poses the queen and her court. */
+  readonly seconds: number;
   /** Advances the shared shader clock only by visible, bounded frame time. */
   advance(seconds: number): void;
   pause(): void;
@@ -138,24 +174,48 @@ export interface BeeModels {
  * swarm must not free them.
  */
 export async function loadBeeModels(): Promise<BeeModels> {
-  const [worker, drone] = await Promise.all([
+  const [worker, drone, queen] = await Promise.all([
     loadModel(BEE_CONTRACTS.worker.file),
     loadModel(BEE_CONTRACTS.drone.file),
+    loadModel(BEE_CONTRACTS.queen.file),
   ]);
-  return createBeeModels({ worker, drone });
+  return createBeeModels({ worker, drone, queen });
 }
 
 /** Prepares the loaded bees; they all move by one clock and one shader. */
 export function createBeeModels(models: Readonly<Record<BeeType, Group>>): BeeModels {
   const animation = createBeeAnimation();
+  const queen = mergeBeeParts(models.queen, BEE_CONTRACTS.queen, animation.vertexMotion);
+  paintMark(queen);
   return {
     parts: {
       worker: mergeBeeParts(models.worker, BEE_CONTRACTS.worker, animation.vertexMotion),
       drone: mergeBeeParts(models.drone, BEE_CONTRACTS.drone, animation.vertexMotion),
+      queen,
+    },
+    get seconds() {
+      return animation.seconds;
     },
     advance: animation.advance,
     pause: animation.pause,
   };
+}
+
+/**
+ * Paints the queen's mark in the colour of her year of birth, which is colony
+ * data: the model only says where the dot is. Everything else keeps its texture,
+ * so the mark costs no draw call of its own.
+ */
+function paintMark(parts: readonly BeePart[]): void {
+  const paint = uniform(new Color(MARK_PAINTS[queenMarkColour(QUEEN_BIRTH_YEAR)]));
+  const marked = step(PART.mark - 0.5, attribute('beePart', 'float'));
+  for (const { material } of parts) {
+    if (material.name === QUEEN_BEE_MATERIALS.body) {
+      (material as MeshStandardNodeMaterial).colorNode = vec3(materialColor).mul(
+        mix(vec3(1), paint, marked),
+      );
+    }
+  }
 }
 
 /** Merges the nodes of a loaded bee by material, in the contract's order. */
@@ -191,7 +251,9 @@ function mergeBeeParts(
           ? PART.antennae
           : name === nodes.wings
             ? PART.wings
-            : PART.body;
+            : 'mark' in nodes && name === nodes.mark
+              ? PART.mark
+              : PART.body;
     geometry.setAttribute(
       'beePart',
       new Float32BufferAttribute(
@@ -227,6 +289,7 @@ function mergeBeeParts(
 /** The TSL motion every bee material shares, and the clock that drives it. */
 interface BeeAnimation {
   readonly vertexMotion: Node<'vec3'>;
+  readonly seconds: number;
   advance(seconds: number): void;
   pause(): void;
 }
@@ -241,12 +304,19 @@ function createBeeAnimation(): BeeAnimation {
   const partCode = attribute('beePart', 'float');
   const legs = step(PART.legs - 0.5, partCode).sub(step(PART.antennae - 0.5, partCode));
   const antennae = step(PART.antennae - 0.5, partCode).sub(step(PART.wings - 0.5, partCode));
-  const wings = step(PART.wings - 0.5, partCode);
+  const wings = step(PART.wings - 0.5, partCode).sub(step(PART.mark - 0.5, partCode));
+  // The queen and her court are posed by their matrices, so their motion holds
+  // something else: body heading, gait phase, minus one minus the size of the
+  // steps, and scale. A radius is never negative, so its sign tells them apart.
+  const posed = step(motion.z, -0.5);
+  const stepSize = motion.z.add(1).negate();
+  const turnSpeed = motion.y.mul(posed.oneMinus());
+  const radius = max(motion.z, 0);
   const animatedPosition = (shaderTime: typeof time) => {
-    // motion = initial route angle, signed angular speed, radius (metres),
+    // For the bees with a route, motion = initial route angle, signed angular speed, radius (metres),
     // body scale. The matrix already points the bee along the initial tangent.
-    const angle = motion.x.add(shaderTime.mul(motion.y));
-    const initialHeading = motion.x.add(sign(motion.y).mul(Math.PI / 2));
+    const angle = motion.x.add(shaderTime.mul(turnSpeed));
+    const initialHeading = motion.x.add(sign(turnSpeed).mul(Math.PI / 2));
     const startY = cos(initialHeading)
       .mul(positionGeometry.x)
       .negate()
@@ -255,17 +325,16 @@ function createBeeAnimation(): BeeAnimation {
       .mul(positionGeometry.x)
       .negate()
       .add(cos(initialHeading).mul(positionGeometry.z));
-    const turn = shaderTime.mul(motion.y);
+    const turn = shaderTime.mul(turnSpeed);
     const turnCos = cos(turn);
     const turnSin = sin(turn);
-    const walkY = sin(angle).sub(sin(motion.x)).mul(motion.z).negate();
-    const walkZ = cos(angle).sub(cos(motion.x)).mul(motion.z);
+    const walkY = sin(angle).sub(sin(motion.x)).mul(radius).negate();
+    const walkZ = cos(angle).sub(cos(motion.x)).mul(radius);
     const gait = sin(
-      angle
-        .mul(GAIT_PHASE_PER_ROUTE_RADIAN)
+      mix(angle.mul(GAIT_PHASE_PER_ROUTE_RADIAN), motion.y, posed)
         .add(positionGeometry.z.mul(GAIT_PHASE_PER_BODY_METRE))
         .add(step(0, positionGeometry.x).mul(Math.PI)),
-    ).mul(step(WALK_RADIUS_THRESHOLD_METRES, motion.z));
+    ).mul(step(WALK_RADIUS_THRESHOLD_METRES, radius).add(stepSize.mul(posed)));
     const feelers = sin(shaderTime.mul(ANTENNA_FREQUENCY).add(motion.x));
     const flutter = sin(shaderTime.mul(WING_FREQUENCY).add(motion.x));
     const forward = gait.mul(legs).mul(GAIT_STEP).div(motion.w);
@@ -286,7 +355,7 @@ function createBeeAnimation(): BeeAnimation {
   const vertexMotion = Fn(() => {
     // Instancing has already rotated normalLocal into the face. Turn it again
     // by the walk angle before normal maps and lighting read it, in every pass.
-    const turn = time.mul(motion.y);
+    const turn = time.mul(turnSpeed);
     const rotatedNormal = turnInPlane(normalLocal.y, normalLocal.z, cos(turn), sin(turn));
     normalLocal.assign(vec3(normalLocal.x, rotatedNormal.x, rotatedNormal.y));
     positionPrevious.addAssign(animatedPosition(previousTime));
@@ -295,6 +364,9 @@ function createBeeAnimation(): BeeAnimation {
 
   return {
     vertexMotion,
+    get seconds() {
+      return beeClock.current;
+    },
     advance(seconds: number): void {
       beeClock.advance(seconds);
       previousTime.value = beeClock.previous;
@@ -360,14 +432,21 @@ const scratchMatrix = new Matrix4();
  * its body turned by the seeded heading in the comb plane.
  */
 function beeMatrix(bee: BeePlacement, layout: FaceLayout): Matrix4 {
-  scratchPosition.set(
+  return standingMatrix(
     layout.surface + millimetresToMetres(bee.rise),
     (bee.v * layout.height) / 2,
     (bee.u * layout.width) / 2,
+    bee.heading,
+    bee.scale,
   );
-  scratchHeading.setFromAxisAngle(HEADING_AXIS, bee.heading);
+}
+
+/** The shared matrix of a bee standing at a point of the face, in metres. */
+function standingMatrix(x: number, y: number, z: number, heading: number, scale: number): Matrix4 {
+  scratchPosition.set(x, y, z);
+  scratchHeading.setFromAxisAngle(HEADING_AXIS, heading);
   scratchQuaternion.multiplyQuaternions(scratchHeading, BEE_BASE_ROTATION);
-  scratchScale.setScalar(bee.scale);
+  scratchScale.setScalar(scale);
   return scratchMatrix.compose(scratchPosition, scratchQuaternion, scratchScale);
 }
 
@@ -382,19 +461,87 @@ export function createBeeSwarm(
   models: BeeModels,
   kind: FrameKind,
   face: FrameFace,
+  court: QueenCourt | null = null,
   dimensionsInUse: HiveDimensions = dimensions,
 ): Group {
   const layout = faceLayout(kind, dimensionsInUse);
   const group = new Group();
   group.name = `Bees_${face}`;
-  for (const type of BEE_TYPES) {
+  for (const type of SWARM_TYPES) {
     const sameKind = bees.filter((bee) => bee.type === type);
     // Many super faces have no drone: they must not pay for empty draws.
     if (sameKind.length > 0) {
       group.add(...beeMeshes(sameKind, models.parts[type], layout, `${type}_${face}`));
     }
   }
+  if (court !== null) {
+    const queen = posedMeshes(1, models.parts.queen, `queen_${face}`);
+    const workers = posedMeshes(court.members.length, models.parts.worker, `court_${face}`);
+    group.add(...workers, ...queen);
+    courtPosers.set(group, (seconds) => {
+      poseMeshes(workers, layout, (index) => {
+        const member = court.members[index] as QueenCourt['members'][number];
+        return { pose: court.memberAt(member, seconds), scale: member.scale };
+      });
+      poseMeshes(queen, layout, () => ({ pose: court.queenAt(seconds), scale: 1 }));
+    });
+    poseCourt(group, models.seconds);
+  }
   return group;
+}
+
+/** How to move the queen and her court, for the one swarm that has them. */
+const courtPosers = new WeakMap<Group, (seconds: number) => void>();
+
+/**
+ * Moves the queen and her court to where they stand at a time of the bees' clock;
+ * does nothing for a swarm without them. They pause, turn and follow each other,
+ * which no circular route can say, and they are a dozen: so their matrices are
+ * written for each draw, while the shader moves the rest of the face.
+ */
+export function poseCourt(swarm: Group, seconds: number): void {
+  courtPosers.get(swarm)?.(seconds);
+}
+
+/** Meshes for bees whose matrices change at every draw. */
+function posedMeshes(count: number, parts: readonly BeePart[], label: string): InstancedMesh[] {
+  const motion = new InstancedBufferAttribute(new Float32Array(count * 4), 4);
+  motion.setUsage(DynamicDrawUsage);
+  return instancedParts(count, parts, motion, label).map((mesh) => {
+    mesh.instanceMatrix.setUsage(DynamicDrawUsage);
+    return mesh;
+  });
+}
+
+function poseMeshes(
+  meshes: readonly InstancedMesh[],
+  layout: FaceLayout,
+  poseOf: (index: number) => { readonly pose: CourtPose; readonly scale: number },
+): void {
+  const [first] = meshes;
+  if (first === undefined) return;
+  const motion = first.geometry.getAttribute('beeMotion') as InstancedBufferAttribute;
+  for (let index = 0; index < first.count; index += 1) {
+    const { pose, scale } = poseOf(index);
+    const matrix = standingMatrix(
+      layout.surface + millimetresToMetres(pose.rise),
+      millimetresToMetres(pose.y),
+      millimetresToMetres(pose.x),
+      pose.heading,
+      scale,
+    );
+    for (const mesh of meshes) mesh.setMatrixAt(index, matrix);
+    const pace = Math.min(1, millimetresToMetres(pose.speed) / FULL_STEP_SPEED);
+    motion.setXYZW(
+      index,
+      pose.heading,
+      millimetresToMetres(pose.stride) * GAIT_PHASE_PER_METRE,
+      -1 - pace,
+      scale,
+    );
+  }
+  motion.needsUpdate = true;
+  for (const mesh of meshes) mesh.instanceMatrix.needsUpdate = true;
 }
 
 /** The instanced meshes of one kind of bee on a face, one per part. */
@@ -404,9 +551,6 @@ function beeMeshes(
   layout: FaceLayout,
   label: string,
 ): InstancedMesh[] {
-  const matrices = bees.map((bee) => beeMatrix(bee, layout).clone());
-  // The merged vertex buffers stay shared; only the per-swarm motion attribute
-  // and a light geometry wrapper are private to each face.
   const motion = new Float32Array(bees.length * 4);
   bees.forEach((bee, index) => {
     motion.set(
@@ -414,24 +558,39 @@ function beeMeshes(
       index * 4,
     );
   });
+  const meshes = instancedParts(bees.length, parts, new InstancedBufferAttribute(motion, 4), label);
+  bees.forEach((bee, index) => {
+    const matrix = beeMatrix(bee, layout);
+    for (const mesh of meshes) mesh.setMatrixAt(index, matrix);
+  });
+  return meshes;
+}
+
+/**
+ * One InstancedMesh per part, still without matrices. The merged vertex buffers
+ * stay shared; only the motion attribute and a light geometry wrapper are
+ * private to each face.
+ */
+function instancedParts(
+  count: number,
+  parts: readonly BeePart[],
+  motion: InstancedBufferAttribute,
+  label: string,
+): InstancedMesh[] {
   return parts.map((part, index) => {
     const geometry = new BufferGeometry();
     geometry.setIndex(part.geometry.getIndex());
     for (const [name, buffer] of Object.entries(part.geometry.attributes)) {
       geometry.setAttribute(name, buffer);
     }
-    geometry.setAttribute('beeMotion', new InstancedBufferAttribute(motion, 4));
-    const mesh = new InstancedMesh(geometry, part.material, bees.length);
+    geometry.setAttribute('beeMotion', motion);
+    const mesh = new InstancedMesh(geometry, part.material, count);
     mesh.name = `BeePart_${index}_${label}`;
     mesh.castShadow = false;
     mesh.receiveShadow = false;
     // Bees do not answer rays yet: identifying one arrives with a later slice,
     // so a tap still reaches the cell under the swarm (R15).
     mesh.raycast = skipRaycast;
-    for (let bee = 0; bee < matrices.length; bee += 1) {
-      mesh.setMatrixAt(bee, matrices[bee] as Matrix4);
-    }
-    mesh.instanceMatrix.needsUpdate = true;
     // The seeded path stays inside the face, but the static instance bounds do
     // not include shader motion. The comb face controls visibility instead.
     mesh.frustumCulled = false;

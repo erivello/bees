@@ -197,7 +197,7 @@ export interface HardwareDimensions {
   cornerClipProud: number;
 }
 
-/** Measures of one kind of bee; worker and drone share the same list. */
+/** Measures of one kind of bee; worker, drone and queen share the same list. */
 export interface BeeDimensions {
   /** Length of the abdomen along the body, about half the bee. */
   abdomenLength: number;
@@ -239,6 +239,12 @@ export interface BeeDimensions {
   antennaReach: number;
   /** Length of the hair on the thorax. */
   furLength: number;
+}
+
+/** The queen also carries the dot of paint that marks her year of birth. */
+export interface QueenBeeDimensions extends BeeDimensions {
+  /** Diameter of the mark on top of the thorax. */
+  markDiameter: number;
 }
 
 export interface CombDimensions {
@@ -325,6 +331,7 @@ export interface HiveDimensions {
   hardware: HardwareDimensions;
   workerBee: BeeDimensions;
   droneBee: BeeDimensions;
+  queenBee: QueenBeeDimensions;
   comb: CombDimensions;
   frameRack: FrameRackDimensions;
   inspection: InspectionDimensions;
@@ -571,6 +578,10 @@ function readBee(source: Record<string, unknown>): BeeDimensions {
   };
 }
 
+function readQueenBee(source: Record<string, unknown>): QueenBeeDimensions {
+  return { ...readBee(source), markDiameter: readPositiveNumber(source, 'markDiameter') };
+}
+
 function readComb(source: Record<string, unknown>): CombDimensions {
   return {
     cellSize: readPositiveNumber(source, 'cellSize'),
@@ -619,6 +630,7 @@ export function parseDimensions(source: unknown): HiveDimensions {
     hardware: readHardware(readSubObject(record, 'hardware')),
     workerBee: readBee(readSubObject(record, 'workerBee')),
     droneBee: readBee(readSubObject(record, 'droneBee')),
+    queenBee: readQueenBee(readSubObject(record, 'queenBee')),
     comb: readComb(readSubObject(record, 'comb')),
     frameRack: readFrameRack(readSubObject(record, 'frameRack')),
     inspection: readInspection(readSubObject(record, 'inspection')),
