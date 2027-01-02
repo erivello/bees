@@ -1120,6 +1120,111 @@ describe('moving the close-up view of a held frame (SPEC §6.3)', () => {
     }
   });
 
+  /** Whether the near plane of the camera cuts the frame, its bees or its lugs. */
+  function cutsFrame(harness: Harness): boolean {
+    const { camera } = harness;
+    const { comb, droneBee, broodBox } = dimensions;
+    const standing = comb.droneCappingHeight + droneBee.bodyHeight + droneBee.furLength;
+    const half = new Vector3(
+      comb.midribThickness / 2 + comb.cellDepth + standing,
+      broodBox.frameHeight / 2,
+      broodBox.topBarLength / 2,
+    ).multiplyScalar(millimetresToMetres(1));
+    camera.updateMatrixWorld(true);
+    pivotOf(harness).updateWorldMatrix(true, false);
+    const inside = (world: Vector3): boolean => {
+      const { x, y, z } = pivotOf(harness).worldToLocal(world);
+      const slack = 1e-9;
+      return (
+        Math.abs(x) < half.x - slack && Math.abs(y) < half.y - slack && Math.abs(z) < half.z - slack
+      );
+    };
+    if (inside(camera.position.clone())) return true;
+    for (let x = -1; x <= 1; x += 0.25) {
+      for (let y = -1; y <= 1; y += 0.25) {
+        if (inside(new Vector3(x, y, -1).unproject(camera))) return true;
+      }
+    }
+    return false;
+  }
+
+  /** The closest zoom, with the view moved towards one corner of the frame. */
+  function closeOffCentre(harness: Harness, [x, y]: Point): void {
+    for (let index = 0; index < 20; index += 1) harness.wheel(-500);
+    for (let index = 0; index < 4; index += 1) rightDrag(harness, [400, 300], [400 + x, 300 + y]);
+  }
+
+  const CORNERS: Point[] = [
+    [0, 0],
+    [-90, 0],
+    [90, 0],
+    [-300, -200],
+    [300, 200],
+  ];
+
+  for (const corner of CORNERS) {
+    it(`never puts the camera in the frame as it turns, view moved by ${corner.join(', ')}`, () => {
+      const harness = heldHarness();
+      closeOffCentre(harness, corner);
+      const point = centreOnFrame(harness);
+      const close = distance(harness);
+      let farthest = close;
+      let cuts = 0;
+
+      // A full turn in small steps, tipping the frame a little as it goes.
+      const turn = (deltaX: number, deltaY: number): void => {
+        harness.fire('pointerdown', pointer({}));
+        harness.fire('pointermove', pointer({ clientX: 400 + deltaX, clientY: 300 + deltaY }));
+        harness.fire('pointerup', pointer({ clientX: 400 + deltaX, clientY: 300 + deltaY }));
+        if (cutsFrame(harness)) cuts += 1;
+        farthest = Math.max(farthest, distance(harness));
+      };
+      for (let index = 0; index < 200; index += 1) turn(4, 0);
+      for (let index = 0; index < 400; index += 1) turn(4, 3);
+
+      expect(cuts).toBe(0);
+      expect(farthest).toBeGreaterThan(close);
+      expect(centreOnFrame(harness).distanceTo(point)).toBeLessThan(1e-9);
+    });
+  }
+
+  it('goes back to the chosen distance once the frame is past edge-on', () => {
+    const harness = heldHarness();
+    closeOffCentre(harness, [-90, 0]);
+    const close = distance(harness);
+    const turnBy = (degrees: number): void => {
+      const clientX = 400 + (degrees * Math.PI) / 180 / 0.008;
+      harness.fire('pointerdown', pointer({}));
+      harness.fire('pointermove', pointer({ clientX }));
+      harness.fire('pointerup', pointer({ clientX }));
+    };
+    turnBy(90);
+    expect(distance(harness)).toBeGreaterThan(close);
+    turnBy(90);
+    expect(distance(harness)).toBeCloseTo(close, 9);
+  });
+
+  for (const button of ['Gira', 'Appendi al cavalletto', 'Rimetti il telaino']) {
+    it(`keeps the camera out of the frame while «${button}» turns it`, () => {
+      for (const tilt of [0, 100, 190, 300]) {
+        const harness = heldHarness();
+        closeOffCentre(harness, [-300, -200]);
+        harness.fire('pointerdown', pointer({}));
+        harness.fire('pointermove', pointer({ clientX: 400 + tilt, clientY: 340 }));
+        harness.fire('pointerup', pointer({ clientX: 400 + tilt, clientY: 340 }));
+
+        harness.overlay.press(button);
+        const seconds = button === 'Gira' ? TURN_SECONDS : UPRIGHT_SECONDS;
+        for (let time = 0; time < seconds - 0.02; time += 0.02) {
+          advanceAnimationTime(0.02);
+          expect(cutsFrame(harness)).toBe(false);
+        }
+        harness.inspection.dispose();
+        activeInspections.length = 0;
+      }
+    });
+  }
+
   it('centres the view on «Gira», keeping the zoom', () => {
     const harness = heldHarness();
     harness.wheel(-300, { clientX: 500, clientY: 250 });

@@ -14,7 +14,7 @@ import {
 } from 'three';
 import type { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { t } from '../../core/i18n';
-import { ScenePicker, isPartOf, skipRaycast } from '../../core/pick';
+import { ScenePicker, canvasCoordinates, isPartOf, skipRaycast } from '../../core/pick';
 import { dimensions, millimetresToMetres } from '../../domain/dimensions';
 import {
   isCellContent,
@@ -26,10 +26,12 @@ import {
 import { prepareFaceBees, type FaceBeePreparation } from '../../domain/bees';
 import { cellInfoKeys } from '../../domain/cell-info';
 import {
+  cameraScale,
   clampZoom,
   moveCloseUp,
   type CloseUpView,
   type FrameExtent,
+  type FramePoint,
 } from '../../domain/close-up-view';
 import { frameRackSlotPosition, nextFreeFrameRackSlot } from '../../domain/frame-rack';
 import {
@@ -254,8 +256,6 @@ interface HeldFrame {
   readonly cameraOffset: Vector3;
   /** The point of the frame in the middle of the view, and the zoom. */
   view: CloseUpView;
-  /** The part of the frame the middle of the view can move over. */
-  readonly extent: FrameExtent;
   /** The camera-facing face is built; its offscreen draw runs on this tick. */
   firstFaceBuilt: boolean;
   /** Both faces have had a complete draw; turn and rack can be offered. */
@@ -613,13 +613,6 @@ export function createFrameInspection(options: FrameInspectionOptions): FrameIns
       savedTarget,
       cameraOffset,
       view: { centre: { y: 0, z: 0 }, zoom: 1 },
-      extent: {
-        halfHeight: halfFrame,
-        halfWidth: millimetresToMetres(box.frameWidth) / 2,
-        faceDepth: millimetresToMetres(
-          dimensions.comb.midribThickness / 2 + dimensions.comb.cellDepth,
-        ),
-      },
       firstFaceBuilt: fromRack,
       bothFacesSubmitted: fromRack,
       otherFaceBuilt: fromRack,
@@ -750,6 +743,7 @@ export function createFrameInspection(options: FrameInspectionOptions): FrameIns
       new Vector3(slotPosition.x, slotPosition.y + hanging.halfFrame, slotPosition.z),
     );
     const startQuaternion = hanging.pivot.quaternion.clone();
+    const { centre } = hanging.view;
     const turn = { progress: 0 };
 
     const timeline = gsap.timeline();
@@ -762,8 +756,10 @@ export function createFrameInspection(options: FrameInspectionOptions): FrameIns
         progress: 1,
         duration: UPRIGHT_DURATION_SECONDS,
         ease: 'sine.inOut',
-        onUpdate: () =>
-          hanging.pivot.quaternion.slerpQuaternions(startQuaternion, rackQuaternion, turn.progress),
+        onUpdate: () => {
+          hanging.pivot.quaternion.slerpQuaternions(startQuaternion, rackQuaternion, turn.progress);
+          recentre(hanging, centre, turn.progress);
+        },
       },
       0,
     );
@@ -846,16 +842,12 @@ export function createFrameInspection(options: FrameInspectionOptions): FrameIns
     const turning = held;
     const start = turning.pivot.quaternion.clone();
     const yaw = new Quaternion();
-    const { centre, zoom } = turning.view;
+    const { centre } = turning.view;
     const turn = { progress: 0 };
     const apply = (): void => {
       yaw.setFromAxisAngle(WORLD_UP, Math.PI * turn.progress);
       turning.pivot.quaternion.copy(start).premultiply(yaw);
-      // Cubed, so the view is almost centred by the time the frame is edge-on:
-      // its near end would otherwise swing through a close camera.
-      const left = (1 - turn.progress) ** 3;
-      turning.view = { centre: { y: centre.y * left, z: centre.z * left }, zoom };
-      placeCamera(turning);
+      recentre(turning, centre, turn.progress);
     };
 
     const timeline = gsap.timeline();
@@ -886,6 +878,7 @@ export function createFrameInspection(options: FrameInspectionOptions): FrameIns
     hideHeldControls();
 
     const startQuaternion = returning.pivot.quaternion.clone();
+    const { centre } = returning.view;
     const neutralQuaternion = new Quaternion();
     const returnCentre = homeCentre(returning.home, returning.halfFrame);
     const turn = { progress: 0 };
@@ -906,6 +899,7 @@ export function createFrameInspection(options: FrameInspectionOptions): FrameIns
             neutralQuaternion,
             turn.progress,
           );
+          recentre(returning, centre, turn.progress);
         },
       },
       0,
@@ -998,25 +992,59 @@ export function createFrameInspection(options: FrameInspectionOptions): FrameIns
     return new Vector3(0, y, z).applyQuaternion(frame.pivot.quaternion).add(frame.pivot.position);
   }
 
+  /** How far the view reaches over the frame, and where the camera cannot go. */
+  function frameExtent({ kind, halfFrame }: HeldFrame): FrameExtent {
+    const box = kind === 'super' ? dimensions.superBox : dimensions.broodBox;
+    const { comb, droneBee } = dimensions;
+    const faceDepth = comb.midribThickness / 2 + comb.cellDepth;
+    // The tallest thing on the comb is a drone standing on a drone capping.
+    const standing = comb.droneCappingHeight + droneBee.bodyHeight + droneBee.furLength;
+    // From the camera to a corner of its near plane, which cuts what it enters.
+    const halfView = Math.tan(MathUtils.degToRad(camera.fov) / 2);
+    const clearance = camera.near * Math.hypot(1, halfView, halfView * camera.aspect);
+    return {
+      halfHeight: halfFrame,
+      halfWidth: millimetresToMetres(box.frameWidth) / 2,
+      faceDepth: millimetresToMetres(faceDepth),
+      keepOut: {
+        x: millimetresToMetres(faceDepth + standing) + clearance,
+        y: halfFrame + clearance,
+        z: millimetresToMetres(box.topBarLength) / 2 + clearance,
+      },
+    };
+  }
+
   /**
    * Points the close-up camera at the middle of the view. It always looks the
-   * same way, so only its position follows the view and the turned frame.
+   * same way, so only its position follows the view and the turned frame, and
+   * it never stands inside the frame.
    */
   function placeCamera(frame: HeldFrame): void {
+    const offset = frame.cameraOffset
+      .clone()
+      .applyQuaternion(frame.pivot.quaternion.clone().invert());
+    const scale = cameraScale(frame.view, offset, frameExtent(frame));
     controls.target.copy(viewCentre(frame));
-    camera.position.copy(controls.target).addScaledVector(frame.cameraOffset, frame.view.zoom);
+    camera.position.copy(controls.target).addScaledVector(frame.cameraOffset, scale);
     camera.lookAt(controls.target);
+  }
+
+  /**
+   * Brings the view back to the middle of the frame while the frame turns on its
+   * own. Cubed, so it is almost centred by the time the frame is edge-on, where
+   * the camera would otherwise have to back away farther.
+   */
+  function recentre(frame: HeldFrame, from: FramePoint, progress: number): void {
+    const left = (1 - progress) ** 3;
+    frame.view = { centre: { y: from.y * left, z: from.z * left }, zoom: frame.view.zoom };
+    placeCamera(frame);
   }
 
   /** The ray through a point of the page, in the axes of a turned frame. */
   function frameRay(point: Vector2, toFrame: Quaternion): Vector3 {
-    const rect = domElement.getBoundingClientRect();
+    const { x, y } = canvasCoordinates(point.x, point.y, domElement, new Vector2());
     const halfHeight = Math.tan(MathUtils.degToRad(camera.fov) / 2);
-    return new Vector3(
-      (((point.x - rect.left) / rect.width) * 2 - 1) * halfHeight * camera.aspect,
-      (1 - ((point.y - rect.top) / rect.height) * 2) * halfHeight,
-      -1,
-    )
+    return new Vector3(x * halfHeight * camera.aspect, y * halfHeight, -1)
       .applyQuaternion(camera.quaternion)
       .applyQuaternion(toFrame);
   }
@@ -1045,7 +1073,7 @@ export function createFrameInspection(options: FrameInspectionOptions): FrameIns
         to: frameRay(to, toFrame),
         zoom,
       },
-      held.extent,
+      frameExtent(held),
     );
     placeCamera(held);
     options.requestRender();

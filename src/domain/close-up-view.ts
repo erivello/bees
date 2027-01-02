@@ -19,7 +19,7 @@ export interface FramePoint {
   readonly z: number;
 }
 
-/** What the close-up camera looks at, and from how far. */
+/** What the close-up camera looks at, and the distance the user chose. */
 export interface CloseUpView {
   /** The point of the frame in the middle of the view. */
   readonly centre: FramePoint;
@@ -33,6 +33,8 @@ export interface FrameExtent {
   readonly halfWidth: number;
   /** From the middle plane to the cell openings, where the viewer points. */
   readonly faceDepth: number;
+  /** Half the size of the box around the frame the camera must stay out of. */
+  readonly keepOut: Point3;
 }
 
 /**
@@ -59,6 +61,28 @@ export function clampZoom(zoom: number): number {
 }
 
 /**
+ * How far the camera stands from the centre of the view, as a multiple of
+ * `offset` (the camera offset at zoom 1, in the frame's axes). It is the zoom,
+ * unless that would put the camera inside the frame: seen almost edge-on, the
+ * frame reaches from the centre of the view towards the camera, which then
+ * backs out along its own line of sight to the edge of the keep-out box.
+ */
+export function cameraScale(view: CloseUpView, offset: Point3, extent: FrameExtent): number {
+  const { centre, zoom } = view;
+  const { keepOut } = extent;
+  const exit = (position: number, direction: number, limit: number): number =>
+    direction === 0 ? Infinity : (limit - Math.sign(direction) * position) / Math.abs(direction);
+  return Math.max(
+    zoom,
+    Math.min(
+      exit(0, offset.x, keepOut.x),
+      exit(centre.y, offset.y, keepOut.y),
+      exit(centre.z, offset.z, keepOut.z),
+    ),
+  );
+}
+
+/**
  * Moves the close-up view so the point of the comb under the pointer before the
  * step is under it after the step too (SPEC §6.3). The centre never leaves the
  * frame: because it is a point of the frame itself, that holds however the
@@ -71,6 +95,8 @@ export function moveCloseUp(
 ): CloseUpView {
   const { cameraOffset: offset, from, to } = move;
   const zoom = clampZoom(move.zoom);
+  const scale = cameraScale(view, offset, extent);
+  const nextScale = cameraScale({ centre: view.centre, zoom }, offset, extent);
   const distance = Math.hypot(offset.x, offset.y, offset.z);
   const side = Math.sign(offset.x);
 
@@ -81,20 +107,20 @@ export function moveCloseUp(
     (-side * ray.x) / Math.hypot(ray.x, ray.y, ray.z) >= MIN_FACING;
   if (Math.abs(offset.x) / distance >= MIN_FACING && facesFrame(from) && facesFrame(to)) {
     const surface = side * extent.faceDepth;
-    fromReach = (surface - offset.x * view.zoom) / from.x;
-    toReach = (surface - offset.x * zoom) / to.x;
+    fromReach = (surface - offset.x * scale) / from.x;
+    toReach = (surface - offset.x * nextScale) / to.x;
   } else {
     // Almost edge-on: grab the plane facing the camera instead, and keep only
     // the part of the movement that runs along the frame.
     const depth = (ray: Point3): number =>
       -(ray.x * offset.x + ray.y * offset.y + ray.z * offset.z) / distance;
-    fromReach = (distance * view.zoom) / depth(from);
-    toReach = (distance * zoom) / depth(to);
+    fromReach = (distance * scale) / depth(from);
+    toReach = (distance * nextScale) / depth(to);
   }
 
   const moved = (axis: 'y' | 'z'): number =>
     view.centre[axis] +
-    offset[axis] * (view.zoom - zoom) +
+    offset[axis] * (scale - nextScale) +
     from[axis] * fromReach -
     to[axis] * toReach;
   return {
